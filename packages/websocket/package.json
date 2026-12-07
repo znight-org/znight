@@ -74,8 +74,8 @@
   "devDependencies": {
     "@znight/compiler": "workspace:*",
     "@znight/testing": "workspace:*",
-    "hono": "4.13.18",
-    "ws": "8.23.0",
+    "hono": "4.13.23",
+    "ws": "8.23.1",
     "zod": "catalog:"
   },
   "znight": {
