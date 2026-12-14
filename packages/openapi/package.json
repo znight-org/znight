@@ -95,12 +95,12 @@
     "@znight/compiler": "workspace:*",
     "@znight/testing": "workspace:*",
     "zod": "catalog:",
-    "valibot": "1.5.0",
-    "@valibot/to-json-schema": "1.8.0",
+    "valibot": "1.6.0",
+    "@valibot/to-json-schema": "1.8.1",
     "arktype": "2.2.9",
     "yaml": "2.9.1",
     "@seriousme/openapi-schema-validator": "2.12.0",
-    "@cfworker/json-schema": "4.1.6",
+    "@cfworker/json-schema": "4.1.8",
     "vite": "catalog:"
   },
   "znight": {
