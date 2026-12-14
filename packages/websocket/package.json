@@ -75,7 +75,7 @@
     "@znight/compiler": "workspace:*",
     "@znight/testing": "workspace:*",
     "hono": "4.13.18",
-    "ws": "8.23.0",
+    "ws": "8.23.2",
     "zod": "catalog:"
   },
   "znight": {
