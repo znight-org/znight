@@ -28,6 +28,10 @@ class AsyncTickGuard implements GraphQLGuard {
 
 class Ticks {
   constructor(readonly pubsub: PubSub<Events>) {}
+  /** Not an event stream (a server bug that types did not catch): graphql-js quotes it in its error. */
+  notAStream(): unknown {
+    return { passwordHash: 'abc123' }
+  }
   now(): number {
     return 0
   }
@@ -63,6 +67,7 @@ function metadata() {
           field('tickStream', 'Int', bind(Ticks, 'tickStream', { operation: 'subscription' })),
           field('deafTicks', 'Int', bind(Ticks, 'deafTicks', { operation: 'subscription' })),
           field('failing', 'Int', bind(Ticks, 'failing', { operation: 'subscription' })),
+          field('notAStream', 'Int', bind(Ticks, 'notAStream', { operation: 'subscription' })),
           field('guardedTicks', 'Int', bind(Ticks, 'ticks', { operation: 'subscription', guards: [AsyncTickGuard] }), {
             args: [{ name: 'deny', type: 'Boolean' }],
           }),
@@ -175,6 +180,20 @@ describe('subscriptions', () => {
     expect(first.value?.errors?.[0]?.extensions).toEqual({ code: 'FORBIDDEN' })
     expect(await stream.next()).toEqual({ done: true, value: undefined })
     expect(booted.plugin.activeSubscriptions).toBe(0)
+  })
+
+  it('masks and logs the value of a resolver that gives no event stream', async () => {
+    await using booted = await boot(metadata())
+    const stream = await booted.plugin.subscribe({ query: 'subscription { notAStream }' })
+    const first = await stream.next()
+    expect(first.value?.errors).toEqual([
+      expect.objectContaining({ message: 'Unexpected error.', extensions: { code: 'INTERNAL_SERVER_ERROR' } }),
+    ])
+    expect(JSON.stringify(first)).not.toContain('abc123')
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+    expect(booted.logs.entries.find(entry => entry.level === 'error')?.context?.['err']).toMatchObject({
+      message: expect.stringContaining('Subscription field must return Async Iterable'),
+    })
   })
 
   it('ends with a final error result when the source fails', async () => {

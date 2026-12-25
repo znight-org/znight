@@ -636,8 +636,8 @@ GraphQLPlugin.configure({
   coordinate }` (effective metadata, schema coordinate `Query.books`), `operation`
   (`GraphQLContext`), `parentType`, `field`, `args`, `parent`, `info`, `http`.
 - Guards run global (`GraphQLPlugin.configure({ guards })`), then class `@UseGuard`, then method
-  `@UseGuard`. `false` fails the field with `FORBIDDEN`; a thrown error is mapped like any error
-  ([Errors](#errors)). Guards stay synchronous until one returns a promise.
+  `@UseGuard`. Only `true` lets the field through, anything else fails it with `FORBIDDEN`; a thrown
+  error is mapped like any error ([Errors](#errors)). Guards stay synchronous until one returns a promise.
 - Global guards run on **root fields** and on **field resolvers carrying their own metadata** (a
   route decorator on the method or its class). Other field resolvers are covered by the decision
   of the root field the selection descends from; plain property fields never run guards.
@@ -679,7 +679,8 @@ Every error of `errors[]` is resolved in this order:
    `exposeErrors: true`, the original message is sent). This includes the errors graphql-js raises
    while completing a resolver's value, whose message holds that value: a built-in scalar or an enum
    that cannot represent it (`String cannot represent value: { passwordHash: ... }`), a list value
-   that is not iterable, a union value that resolves to no member.
+   that is not iterable, a union value that resolves to no member, a subscription resolver that
+   gives no event stream.
 
 `HttpException` headers (`www-authenticate`) are not sent from field errors: one response carries
 many fields. Request errors (parse, validation, variables, limits) are never logged above `debug`.

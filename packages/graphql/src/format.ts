@@ -204,12 +204,13 @@ export class ErrorFormatter {
 /**
  * What graphql-js raises while completing a resolver's value: a built-in scalar or an enum that
  * cannot represent it (`String cannot represent value: { passwordHash: ... }`), a list value that
- * is not iterable, a union or interface value that resolves to no member. A server bug whose message
- * holds the value, masked and logged like any unexpected error. graphql-js throws plain
- * `GraphQLError`s without code there, told apart from the ones of user code by their message.
+ * is not iterable, a union or interface value that resolves to no member, a subscription resolver
+ * that gives no event stream. A server bug whose message holds the value, masked and logged like any
+ * unexpected error. graphql-js throws plain `GraphQLError`s without code there, told apart from the
+ * ones of user code by their message.
  */
 const COMPLETION_ERROR =
-  /^(?:(?:Int|Float|String|Boolean|ID) cannot represent |Enum "[^"]*" cannot represent |Expected Iterable, but did not find one for field "|Abstract type "|Runtime Object type ")/
+  /^(?:(?:Int|Float|String|Boolean|ID) cannot represent |Enum "[^"]*" cannot represent |Expected Iterable, but did not find one for field "|Expected value of type "[^"]*" but got: |Subscription field must return Async Iterable\. |Abstract type "|Runtime Object type ")/
 
 function isCompletionError(error: GraphQLError): boolean {
   return (

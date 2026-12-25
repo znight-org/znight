@@ -658,8 +658,8 @@ GraphQLPlugin.configure({
   `TestApp` of resolver tests, whose GraphQL chain has no such guard now fails to boot: register
   the guard in `GraphQLPlugin.configure({ guards })`, or pass `enforcement: 'warn'` where the
   missing guard is intended (tests that check resolvers without authorization).
-- A guard returning `false` gives `FORBIDDEN` on that field only; other fields of the response
-  still resolve. Guards run once per call (once per item of a list), so keep them cheap.
+- A guard returning anything but `true` gives `FORBIDDEN` on that field only; other fields of the
+  response still resolve. Guards run once per call (once per item of a list), so keep them cheap.
 - Subscription guards run once, when the subscription starts.
 
 ## Report errors {#errors}
