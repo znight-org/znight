@@ -9,7 +9,9 @@
  *   import routes and to load compiler extensions.
  *
  * tsconfig `paths` come from the nearest tsconfig of the importing file (`tsconfig: 'auto'`), from
- * a fixed tsconfig file, or are disabled (`false`).
+ * a fixed tsconfig file, or are disabled (`false`). They are looked up first, by a resolver that
+ * never enters a package: oxc-resolver adds the `customConditions` of a tsconfig to the condition
+ * names, and packages must be resolved with the conditions of the mode only.
  */
 
 import type { NapiResolveOptions, ResolveResult } from 'oxc-resolver'
@@ -78,11 +80,19 @@ const SCAN_EXTENSIONS = [
 ]
 const RUNTIME_EXTENSIONS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts', '.json', '.node']
 
-/** oxc-resolver wrapper with a scan and a runtime condition set sharing one cache. */
+/** The resolvers of a mode, in lookup order. */
+interface ModeResolvers {
+  /** tsconfig `paths`, aliases and relative specifiers; `undefined` when tsconfig files are disabled. */
+  readonly paths: ResolverFactory | undefined
+  /** Aliases, relative specifiers and packages, without any tsconfig. */
+  readonly packages: ResolverFactory
+}
+
+/** oxc-resolver wrapper with a scan and a runtime condition set sharing their caches. */
 export class ModuleResolver {
   readonly options: ModuleResolverOptions
-  readonly #scan: ResolverFactory
-  readonly #runtime: ResolverFactory
+  readonly #scan: ModeResolvers
+  readonly #runtime: ModeResolvers
   readonly #memo = new Map<string, ModuleResolution>()
 
   constructor(options: ModuleResolverOptions) {
@@ -92,13 +102,12 @@ export class ModuleResolver {
       alias[entry.find] = [entry.replacement]
     }
     const common: NapiResolveOptions = {
-      ...tsconfigOption(options.tsconfig),
       alias,
       builtinModules: true,
       symlinks: true,
       nodePath: false,
     }
-    this.#scan = new ResolverFactory({
+    const scan: NapiResolveOptions = {
       ...common,
       conditionNames: [...options.scanConditions],
       extensions: SCAN_EXTENSIONS,
@@ -109,14 +118,22 @@ export class ModuleResolver {
         '.cjs': ['.cts', '.d.cts', '.cjs'],
       },
       mainFields: ['types', 'typings', 'module', 'main'],
-    })
-    this.#runtime = this.#scan.cloneWithOptions({
+    }
+    const runtime: NapiResolveOptions = {
       ...common,
       conditionNames: [...options.runtimeConditions],
       extensions: RUNTIME_EXTENSIONS,
       extensionAlias: { '.js': ['.ts', '.tsx', '.js'], '.mjs': ['.mts', '.mjs'], '.cjs': ['.cts', '.cjs'] },
       mainFields: ['module', 'main'],
-    })
+    }
+    const tsconfig = options.tsconfig === false ? undefined : pathsOptions(options.tsconfig)
+    const paths = tsconfig && new ResolverFactory({ ...scan, ...tsconfig })
+    const packages = new ResolverFactory(scan)
+    this.#scan = { paths, packages }
+    this.#runtime = {
+      paths: paths?.cloneWithOptions({ ...runtime, ...tsconfig }),
+      packages: packages.cloneWithOptions(runtime),
+    }
   }
 
   /**
@@ -130,12 +147,13 @@ export class ModuleResolver {
       return cached
     }
     if (isBunBuiltin(specifier)) return { kind: 'builtin', specifier }
-    const factory = mode === 'scan' ? this.#scan : this.#runtime
-    const result =
-      this.options.tsconfig === 'auto'
-        ? factory.resolveFileSync(fromFile, specifier)
-        : factory.sync(dirName(fromFile), specifier)
-    const resolution = toResolution(this.#withDeclarations(factory, mode, fromFile, specifier, result))
+    const resolution = toResolution(
+      this.#lookup(mode, fromFile, specifier, factory =>
+        this.options.tsconfig === 'auto'
+          ? factory.resolveFileSync(fromFile, specifier)
+          : factory.sync(dirName(fromFile), specifier),
+      ),
+    )
     this.#memo.set(key, resolution)
     return resolution
   }
@@ -150,11 +168,28 @@ export class ModuleResolver {
     if (cached) {
       return cached
     }
-    const factory = mode === 'scan' ? this.#scan : this.#runtime
-    const result = factory.sync(directory, specifier)
-    const resolution = toResolution(this.#withDeclarations(factory, mode, `${directory}/index.ts`, specifier, result))
+    const resolution = toResolution(
+      this.#lookup(mode, `${directory}/index.ts`, specifier, factory => factory.sync(directory, specifier)),
+    )
     this.#memo.set(key, resolution)
     return resolution
+  }
+
+  /** Runs `resolve` on the `paths` resolver of the mode, then on its `packages` resolver. */
+  #lookup(
+    mode: ResolutionMode,
+    fromFile: string,
+    specifier: string,
+    resolve: (factory: ResolverFactory) => ResolveResult,
+  ): ResolveResult {
+    const { paths, packages } = mode === 'scan' ? this.#scan : this.#runtime
+    if (paths !== undefined) {
+      const mapped = resolve(paths)
+      if (mapped.path !== undefined) return this.#withDeclarations(paths, mode, fromFile, specifier, mapped)
+      // the import may rely on the `paths` of that tsconfig: report why they cannot be read
+      if (mapped.error?.startsWith('Failed to load tsconfig')) return mapped
+    }
+    return this.#withDeclarations(packages, mode, fromFile, specifier, resolve(packages))
   }
 
   /**
@@ -178,16 +213,21 @@ export class ModuleResolver {
   /** Clears the oxc-resolver cache and the memo (call on file create/unlink and config changes). */
   clearCache(): void {
     this.#memo.clear()
-    this.#scan.clearCache()
-    this.#runtime.clearCache()
+    for (const { paths, packages } of [this.#scan, this.#runtime]) {
+      paths?.clearCache()
+      packages.clearCache()
+    }
   }
 }
 
-function tsconfigOption(tsconfig: ModuleResolverOptions['tsconfig']): Pick<NapiResolveOptions, 'tsconfig'> {
-  if (tsconfig === false) {
-    return {}
+/** Options of a `paths` resolver: the tsconfig, and no way into a package (`node_modules`, `exports`, `imports`). */
+function pathsOptions(tsconfig: 'auto' | string): NapiResolveOptions {
+  return {
+    tsconfig: tsconfig === 'auto' ? 'auto' : { configFile: tsconfig, references: 'auto' },
+    modules: [],
+    exportsFields: [],
+    importsFields: [],
   }
-  return { tsconfig: tsconfig === 'auto' ? 'auto' : { configFile: tsconfig, references: 'auto' } }
 }
 
 /**

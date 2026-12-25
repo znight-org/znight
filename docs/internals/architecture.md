@@ -424,8 +424,9 @@ oxc-resolver configured with: the nearest tsconfig of each importing file (`path
 also to `.d.ts`/`.d.mts`/`.d.cts`), and two condition sets: **scan conditions** (`conditions` option
 \+ `types, import, node, default`; may include `@znight/source`, used to find sources to analyse)
 and **runtime conditions** (default `node, import, default`; used for import routes and loading
-extensions). A bare specifier resolving to JavaScript falls back to its `@types` package. The
-resolver cache is cleared on file create/unlink/rename and on any
+extensions). These sets are the only conditions: the `customConditions` of a tsconfig do not apply,
+list them in the `conditions` option instead. A bare specifier resolving to JavaScript falls back to
+its `@types` package. The resolver cache is cleared on file create/unlink/rename and on any
 `package.json`/`tsconfig*.json`/lockfile change.
 
 ### 4.4 Types

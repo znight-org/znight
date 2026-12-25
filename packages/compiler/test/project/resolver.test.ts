@@ -137,6 +137,29 @@ describe('ModuleResolver options', () => {
     expect(pathOf(resolver().resolve(main, '~/a.ts'))).toBe(`${dir.root}/src/a.ts`)
   })
 
+  it('the customConditions of the tsconfig do not apply to packages', () => {
+    const conditions = { scanConditions: DEFAULT_SCAN_CONDITIONS }
+    // the tsconfig.json of the fixture application sets customConditions: ["@znight/source"]
+    for (const tsconfig of ['auto', `${APP}/tsconfig.json`]) {
+      const modules = resolver({ ...conditions, tsconfig })
+      expect(pathOf(modules.resolve(MAIN, '@fixture/lib'))).toBe(`${LIB}/dist/index.d.mts`)
+      expect(pathOf(modules.resolve(MAIN, '@fixture/lib', 'runtime'))).toBe(`${LIB}/dist/index.mjs`)
+      expect(pathOf(modules.resolve(MAIN, '@app/users/user.service.ts'))).toBe(`${APP}/src/users/user.service.ts`)
+    }
+  })
+
+  it('reports a tsconfig that cannot be parsed', () => {
+    const broken = tempDir({ 'tsconfig.json': '{ "compilerOptions": ', 'src/main.ts': '', 'src/a.ts': '' })
+    try {
+      expect(resolver().resolve(`${broken.root}/src/main.ts`, '~/a.ts')).toMatchObject({
+        kind: 'not-found',
+        message: expect.stringContaining('tsconfig.json'),
+      })
+    } finally {
+      broken.cleanup()
+    }
+  })
+
   it('tsconfig: false disables paths', () => {
     expect(resolver({ tsconfig: false }).resolve(main, '~/a.ts').kind).toBe('not-found')
   })
