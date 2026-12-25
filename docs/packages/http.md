@@ -68,7 +68,8 @@ This page is the reference. To learn how to build an API, read the guides:
   always stays on the same origin) is applied the same way on every adapter.
 - Routes match the **raw** request path: dot segments are not resolved (`/files/a/../b` gives
   `ctx.params['*'] = 'a/../b'`), so never build file paths from parameters without the `root`
-  option of `HttpResponse.file()`. Exception: `Bun.serve()` gives the Hono adapter a normalised URL.
+  option of `HttpResponse.file()`. Exception: the Hono adapter routes the normalised URL on Bun, and
+  on Node.js when your `app` has middleware or routes of its own. A target holding a `#` is a `400`.
 - Paths can be built from constants: ``@Controller(`${API_V1}/users`)`` is evaluated at build time.
 
 How to write controllers: [Controllers and routes](/guide/http#controllers).

@@ -1986,8 +1986,14 @@ not call `next()` gets the same reply as in the general pipeline.
   routes a normalised path, the plugin routes the raw path itself through its route table.
   Parameters are extracted and percent-decoded by Znight from the raw path on every adapter
   (malformed encoding → 400); the most specific route wins (static > param > wildcard).
-  **Impl.** deviation: the Hono adapter on Bun only receives the WHATWG-normalised URL from
-  `Bun.serve()` (`/files/%2e%2e/x` is routed as `/x`). Trailing-slash policy `strict` (default) /
+  The path Znight routes MUST be the one the native router selected its middleware with, otherwise a
+  request could reach a route of `/admin/*` without the middleware of `/admin/*`. Hence a request
+  target holding a fragment (`#`, invalid in RFC 9112 but let through by the HTTP parsers; native
+  routers end the path there) is answered 400 on every adapter, never routed, and the Hono adapter
+  routes the WHATWG-normalised URL (`/files/%2e%2e/x` is routed as `/x`) as soon as its `app` has
+  middleware or routes of its own.
+  **Impl.** deviation: the Hono adapter on Bun only receives the normalised URL from `Bun.serve()`
+  and always routes it. Trailing-slash policy `strict` (default) /
   `ignore` / `redirect` (308) applied on every adapter; the redirect `location` always stays on the
   same origin (a backslash, a control character or a space of the raw path is percent-encoded and
   leading slashes are collapsed: `/\evil.com/` → `/%5Cevil.com`).
@@ -2409,7 +2415,10 @@ once the server holds the blob (its file opened), which releases the request sco
 the file). An adapter MUST NOT rethrow a failure to write a reply into its framework's error handler
 (the request would be served twice): it releases the body and answers a plain 500. When its native
 router misses a request (normalised path...), it calls the fallback handler, which routes the raw
-path. **Impl.** adapter specifics: Fastify serves a Znight route from the `onRequest` hook of the
+path (`AdapterRequest.url`), so `url` MUST NOT differ from the path the native middleware matched
+when there is any. **Impl.** adapter specifics: the Fastify instance created by the adapter has the
+`requestTimeout` of `http.createServer()` (5 minutes; Fastify's default is none) unless `options` sets
+one; Fastify serves a Znight route from the `onRequest` hook of the
 Znight context when nothing else would run before the handler (no `preParsing`, `preValidation` or
 `preHandler` hook, schema, later `onRequest` hook, `onRoute` wrapper of the handler, nor
 subscriber of the `fastify.request.handler` tracing channel), so Fastify never parses its content
@@ -2948,6 +2957,9 @@ Secret-store contract (normative for the five loaders above):
   to the others is aborted and the loader stops waiting for them. Vault retries network errors,
   timeouts, HTTP 429, 5xx and bodies that are not JSON (`retries`, `retryDelayMs`: finite numbers
   from 0, ZNIGHT012 otherwise; backoff capped at 30 s); the SDK loaders keep the retries of their SDK.
+  Vault redirects (a standby answering with the address of the active server) are followed by the
+  loader itself, token included, at most 3 per request; one from `https:` to another protocol MUST
+  be refused before anything is sent there (a `ConfigLoaderError`, not retried).
 - **Errors.** `cannot read secret "<id>": <provider status>: <message>` (or `timed out after <n>
   ms`), with the original error as `cause` and hints for permissions, credentials and missing
   secrets. Vault's provider status is `HTTP <status>`, and once its retries are spent the message
@@ -2982,7 +2994,9 @@ skips the check.
 
 Secrets: `@Secret` values, and values read from a `secret` layer, are masked (`[REDACTED]`) by
 non-enumerable `toJSON`, `toString` and `util.inspect.custom` installed on the instance (methods the class defines are kept) and in error
-messages; the property itself keeps the real value. A `ConfigSource` never prints its values.
+messages; the property itself keeps the real value. A `ConfigSource` never prints its values. The
+error message of any other field hides the credentials of a connection string
+(`postgres://user:password@host` is shown as `postgres://[REDACTED]@host`).
 
 ### 9.4 Observability (`@znight/observability`)
 
@@ -3602,7 +3616,9 @@ below; absent: the built-in transport); unknown keys and invalid values are ZNIG
   `enforcement: 'warn'`): as for HTTP routes, `known` also holds the groups enforced by the guard
   classes of the application (the classes of `metadata.providers` with a `canResolve()` or
   `canActivate()` method, in a GraphQL chain or not), so that a decision of a group only an
-  HTTP-only guard enforces is reported, with a hint naming those guards. A guard class without `canResolve()` is ZNIGHT066; a global guard or
+  HTTP-only guard enforces is reported, with a hint naming those guards. At run time only `true`
+  (or a promise of `true`) lets a field through, as for HTTP and message guards: any other value is
+  `FORBIDDEN`. A guard class without `canResolve()` is ZNIGHT066; a global guard or
   mapper class that is not a provider is ZNIGHT001. The `types` of every result mapper (a class's
   `static types`, an instance's `types` property or its class's) MUST be a non-empty array of names of
   object types of the section, ZNIGHT066 otherwise (every problem in one error).
@@ -3662,8 +3678,8 @@ below; absent: the built-in transport); unknown keys and invalid values are ZNIG
   `BAD_REQUEST`; 5xx masked) → masked `Unexpected error.` / `INTERNAL_SERVER_ERROR`, logged once at
   `error` with `requestId`, `coordinate` and `path` (unmasked with `exposeErrors`). The errors
   graphql-js raises while completing a resolver's value (a built-in scalar or an enum that cannot
-  represent it, a list that is not iterable, an abstract type resolving to no member) are not user
-  `GraphQLError`s: they hold the value and are masked and logged. Request errors
+  represent it, a list that is not iterable, an abstract type resolving to no member, a subscription
+  resolver giving no event stream) are not user `GraphQLError`s: they hold the value and are masked and logged. Request errors
   carry `GRAPHQL_PARSE_FAILED`, `GRAPHQL_VALIDATION_FAILED`, `BAD_USER_INPUT`, `QUERY_TOO_COMPLEX`
   or `BAD_REQUEST` and are not logged above `debug`.
 - **Errors as data (normative, RFC 0008):** a resolver-backed field _carries results_ when its
@@ -3992,7 +4008,10 @@ are ZNIGHT050):
   answered before the hook), handler selection (`UNKNOWN_EVENT`, outcome `unhandled`), message
   guards (plugin, class, method; `FORBIDDEN`, outcome `rejected`), `invoke` bounded by
   `handlerTimeoutMs` (`TIMEOUT`), reply `{ id, data }` or `{ id, error }` / `$error`; the plugin
-  `exceptionMappers` run first. Close codes and limits are those of RFC 0003 §5.8 and §8.6. An
+  `exceptionMappers` run first. Close codes and limits are those of RFC 0003 §5.8 and §8.6. A 5xx
+  `HttpException` is an unexpected failure: without `exposeErrors`, its message and `details` are
+  neither sent (`{ code: 'INTERNAL', message: 'Internal error' }`) nor used as the close reason of
+  `@OnConnect` (whose code stays `4000 + status`). An
   inbound event name that does not match the event name grammar (other than `$ping`) is a
   `BAD_FRAME` ("Invalid event name"), whatever the codec: it never reaches a handler, and the hook
   event carries no `event`. A codec

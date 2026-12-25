@@ -167,8 +167,10 @@ Static segments accept letters, digits and `- . _ ~ ! $ & ' + , ; = @`. Anything
 at boot for hand-written metadata). Matching is case-sensitive, on the raw (percent-encoded)
 request path: dot segments are not resolved (`GET /files/a/../b` gives `ctx.params['*']` = `a/../b`,
 `/files/%2e%2e/x` gives `../x`), so never build file paths from parameters without `root` (see
-[Downloads](#downloads)). The Hono adapter on Bun is the exception: `Bun.serve()` only gives it the
-WHATWG-normalised URL (`/files/a/../b` arrives as `/files/b`).
+[Downloads](#downloads)). The Hono adapter is the exception, on Bun and as soon as your `app` has
+middleware or routes of its own: it routes the WHATWG-normalised URL (`/files/a/../b` arrives as
+`/files/b`), the one Hono selects its middleware with. A request target holding a `#` is answered
+`400` on every adapter: it is never valid, and native routers and Znight would not see the same path.
 
 When several routes match a path, the most specific one wins on every adapter: static segments
 beat parameters, which beat the wildcard (`/users/me` before `/users/:id`).
@@ -1812,6 +1814,11 @@ HttpPlugin.configure({ adapter: fastifyAdapter({ instance }) })
 | `notFound` | `'znight'` or `'instance'`: who answers the URLs no route matches (see below). Default: detected from `instance` |
 | `options`  | Options of the instance created otherwise (`https`, timeouts...; see `trustProxy` below)                         |
 
+The instance Znight creates cuts a request that is not received within 5 minutes
+(`requestTimeout: 300_000`, the default of Node.js and so of the other adapters); set another value in
+`options`. Your own `instance` keeps its settings, and Fastify's default is no limit: set
+`requestTimeout` on it unless a proxy in front of the application enforces one.
+
 Znight routes are registered in an encapsulated context with their own body handling and error
 handler, so your other routes keep Fastify's parsers. A `content-type` Fastify cannot parse (`foo`,
 an empty one) never reaches Fastify's parsers for Znight routes, which then answer like on the other
@@ -1924,8 +1931,10 @@ gets the stream). With `adapter.fetch` (your own server), they are streams.
 
 `Bun.serve()` gives the adapter the WHATWG-normalised URL only: dot segments are resolved before
 routing (`/files/%2e%2e/x` is `/x`), unlike the other adapters. On Node.js the raw request target is
-used, but `@hono/node-server` answers 400 itself, before Znight, when the path holds a backslash
-(2.1.6+) or an encoded dot segment such as `/files/%2e%2e/x` (2.2.0+).
+used, unless your `app` has middleware or routes of its own: Hono selects them with the normalised
+URL, so Znight routes that one too, and no request reaches a route without the middleware of its path.
+`@hono/node-server` answers 400 itself, before Znight, when the path holds a backslash (2.1.6+) or an
+encoded dot segment such as `/files/%2e%2e/x` (2.2.0+).
 
 ### Optional peer dependencies
 
