@@ -190,6 +190,7 @@ boot therefore shuts down cleanly.
 - `Application stopped` is logged at the end.
 - If the shutdown fails, `process.exitCode` is `1`.
 - A **second** signal exits at once, with code `130`.
+- Under `bun --watch` and `bun --hot`, the process also exits when the shutdown is complete: one `Ctrl+C` is enough.
 
 An explicit `app.stop()` never touches the exit code: your code decides.
 

@@ -7,6 +7,12 @@ import { describe, expect, it } from 'bun:test'
 class FakeProcess extends EventEmitter implements ProcessLike {
   exitCode: number | string | null | undefined = undefined
   readonly exits: (number | undefined)[] = []
+  readonly execArgv: readonly string[]
+
+  constructor(execArgv: readonly string[] = []) {
+    super()
+    this.execArgv = execArgv
+  }
 
   exit(code?: number): void {
     this.exits.push(code)
@@ -123,6 +129,34 @@ describe('signal handling', () => {
     proc.send('SIGINT')
     expect(proc.exits).toEqual([130])
     await until(() => app.state === 'stopped')
+  })
+
+  it('exits once the event loop is empty after a signal under bun --watch and bun --hot', async () => {
+    for (const flag of ['--watch', '--hot']) {
+      const proc = new FakeProcess(['--smol', flag])
+      const app = await create(proc)
+      await app.start()
+      proc.send('SIGINT')
+      await until(() => app.state === 'stopped')
+      expect(proc.exits).toEqual([]) // never before the event loop is empty
+      proc.emit('beforeExit', 0)
+      expect(proc.exits).toStrictEqual([undefined]) // no code: `process.exitCode` is kept
+    }
+  })
+
+  it('leaves the end of the process alone without a watcher or without a signal', async () => {
+    const plain = new FakeProcess()
+    const signalled = await create(plain)
+    await signalled.start()
+    plain.send('SIGINT')
+    await until(() => signalled.state === 'stopped')
+    expect(plain.listenerCount('beforeExit')).toBe(0)
+
+    const watched = new FakeProcess(['--watch'])
+    const stopped = await create(watched)
+    await stopped.start()
+    await stopped.stop()
+    expect(watched.listenerCount('beforeExit')).toBe(0) // a script: the watcher waits for a change
   })
 
   it('can listen to custom signals or be disabled', async () => {

@@ -181,7 +181,9 @@ it loads the new module. A failed stop is logged, not thrown at the HMR runtime.
 
 On `SIGINT`/`SIGTERM` the application stops gracefully and logs `Application stopped` once, at `info`
 (at `debug` after an explicit `app.stop()`). `process.exitCode` is set to `1` when this shutdown fails,
-and a second signal forces `process.exit(130)`. An explicit `app.stop()` never touches the exit code.
+and a second signal forces `process.exit(130)`. Under `bun --watch` and `bun --hot`, which keep a
+finished process alive, the process exits once the shutdown is complete. An explicit `app.stop()` never
+touches the exit code nor ends the process.
 
 `app.state` is one of `created`, `starting`, `ready`, `stopping`, `stopped` or `failed`.
 
