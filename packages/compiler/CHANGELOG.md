@@ -1,5 +1,15 @@
 # @znight/compiler
 
+## 0.9.3
+
+### Patch Changes
+
+- 1e493a5: Compile faster: only the declaration files of the package entries an application needs are read, and resolved paths and `export *` targets are reused (examples/rest-api: 500 ms to 310 ms).
+- 49e8700: Update magic-string from ^1.4.5 to ^1.5.3, oxc-parser from ^0.158.0 to ^0.164.0, oxc-resolver from ^11.24.2 to ^11.25.1.
+- 49e8700: Packages are resolved with the conditions of the compiler only, whatever version of oxc-resolver is installed: since 11.25, it also applied the `customConditions` of the nearest tsconfig, so a project setting them could have the sources of a package analysed instead of its declarations, and providers went missing (ZNIGHT001).
+- Updated dependencies [afadd62]
+  - @znight/core@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes

@@ -1,5 +1,22 @@
 # @znight/websocket
 
+## 0.9.3
+
+### Patch Changes
+
+- d085849: The `details` of a 5xx `HttpException`, and its message as the close reason of `@OnConnect`, are no longer sent to clients unless `exposeErrors` is set.
+- Updated dependencies [1e493a5]
+- Updated dependencies [afadd62]
+- Updated dependencies [49e8700]
+- Updated dependencies [49e8700]
+- Updated dependencies [1e493a5]
+- Updated dependencies [1e493a5]
+- Updated dependencies [d085849]
+- Updated dependencies [49e8700]
+  - @znight/compiler@0.9.3
+  - @znight/core@0.9.3
+  - @znight/http@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes
