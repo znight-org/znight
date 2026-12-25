@@ -298,6 +298,10 @@ Kubernetes secret), or `VAULT_TOKEN`. Other auth methods (AppRole, Kubernetes, c
 Vault agent writing the token file. `VAULT_*` settings are read from the values loaded by the
 previous loaders first, then from the environment.
 
+**Redirects.** A standby server answers with the address of the active one: the loader follows it
+with the token, at most three times. A redirect from `https:` to `http:` (often a wrong `api_addr` on
+the servers) fails, and the token is not sent there.
+
 **Keys.** Each secret's key/value pairs become values (`{ DB_PASSWORD: '...' }` matches
 `@Secret('DB_PASSWORD')`, nested values match key paths), at the root or under `key`. Origin:
 `vault:<mount>/<path>`.

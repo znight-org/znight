@@ -130,6 +130,45 @@ function readFailure(
   return new ConfigLoaderError('vault', `cannot read secret "${label}": ${reason}`, options)
 }
 
+/** Redirects followed per read: a standby server answers with the address of the active one. */
+const MAX_REDIRECTS = 3
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
+
+/**
+ * `GET url`, following the redirects of a Vault cluster itself, like the official client: `fetch`
+ * would send the token header along to any address, in clear text when an `https:` server redirects
+ * to `http:` (a standby whose `api_addr` is wrong). That downgrade is refused.
+ */
+async function request(
+  fetchImpl: typeof fetch,
+  target: string,
+  init: { readonly headers: Record<string, string>; readonly signal: AbortSignal },
+  label: string,
+): Promise<Response> {
+  let url = target
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetchImpl(url, { ...init, redirect: 'manual' })
+    const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get('location') : null
+    if (location === null) return response
+    await response.body?.cancel()
+    if (!URL.canParse(location, url)) {
+      throw readFailure(label, `HTTP ${response.status}: redirected to an invalid address`)
+    }
+    const next = new URL(location, url)
+    if (next.protocol !== 'https:' && (next.protocol !== 'http:' || url.startsWith('https:'))) {
+      throw readFailure(
+        label,
+        `HTTP ${response.status}: redirected from ${new URL(url).origin} to ${next.protocol}//${next.host}, the token is not sent over an unencrypted connection`,
+        { hints: ['Check api_addr on the Vault servers: a standby redirects to the api_addr of the active one'] },
+      )
+    }
+    if (redirects === MAX_REDIRECTS) {
+      throw readFailure(label, `HTTP ${response.status}: redirected more than ${MAX_REDIRECTS} times`)
+    }
+    url = next.href
+  }
+}
+
 /**
  * The JSON body of a secret response. A body that does not parse (truncated, a proxy page...) is a
  * retryable failure reported without the parser message, which quotes the payload: the secret.
@@ -256,10 +295,12 @@ export function vault(options: VaultLoaderOptions): ConfigLoader {
           // another path failed: the loader already rejected
           if (cancel.aborted) throw cancel.reason
           try {
-            const response = await fetchImpl(`${address}${location.apiPath}`, {
-              headers,
-              signal: AbortSignal.any([cancel, AbortSignal.timeout(timeoutMs)]),
-            })
+            const response = await request(
+              fetchImpl,
+              `${address}${location.apiPath}`,
+              { headers, signal: AbortSignal.any([cancel, AbortSignal.timeout(timeoutMs)]) },
+              location.label,
+            )
             if (response.status === 404) {
               await response.body?.cancel()
               if (location.optional) return undefined
