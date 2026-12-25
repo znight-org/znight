@@ -5,18 +5,21 @@ outline: [ 2, 2 ]
 
 # Error codes
 
-Every problem Znight can detect has a stable code, shared by the compiler (build-time diagnostics)
-and the runtime (`ZnightError`). Messages link here: each code has its own anchor
-(`/reference/error-codes#znight001`).
+Every problem Znight can detect has a stable code, the same at build time and at runtime. Find yours in the
+table: its section explains what it means, shows an example and tells you how to fix it.
 
-Codes `ZNIGHT001` to `ZNIGHT029` belong to the core, the compiler and the features of the first
-release (HTTP, messaging, configuration, observability). From `ZNIGHT030`, each package owns a block
-of ten: `ZNIGHT030`–`039` for `@znight/openapi`, `ZNIGHT040`–`049` for `@znight/schedule`,
-`ZNIGHT050`–`059` for [`@znight/websocket`](/packages/websocket) ([RFC 0003](../../rfcs/0003-websocket.md)),
-`ZNIGHT060`–`069` for [`@znight/graphql`](/packages/graphql) ([RFC 0005](../../rfcs/0005-graphql.md),
-[RFC 0007](../../rfcs/0007-graphql-schema-first.md) for schema-first), `ZNIGHT070`–`079` for
-[`@znight/events`](/packages/events) ([RFC 0011](../../rfcs/0011-application-events.md)).
-Codes are allocated in order inside a block, so the numbering has gaps between blocks.
+Each package owns a block of codes, so the numbering has gaps:
+
+| Block                     | Package                                                |
+| ------------------------- | ------------------------------------------------------ |
+| `ZNIGHT001` – `ZNIGHT029` | core, compiler, http, messaging, config, observability |
+| `ZNIGHT030` – `ZNIGHT039` | [`@znight/openapi`](/packages/openapi)                 |
+| `ZNIGHT040` – `ZNIGHT049` | [`@znight/schedule`](/packages/schedule)               |
+| `ZNIGHT050` – `ZNIGHT059` | [`@znight/websocket`](/packages/websocket)             |
+| `ZNIGHT060` – `ZNIGHT069` | [`@znight/graphql`](/packages/graphql)                 |
+| `ZNIGHT070` – `ZNIGHT079` | [`@znight/events`](/packages/events)                   |
+
+## All codes {#all-codes}
 
 | Code                    | Meaning                                             | Severity                                             | Reported                   |
 | ----------------------- | --------------------------------------------------- | ---------------------------------------------------- | -------------------------- |
@@ -127,9 +130,12 @@ export class NotificationService {
    = hint: EmailService (src/email/email.service.ts:1) is not a provider: add @Injectable()
 ```
 
-The message includes a **near-miss analysis**: a class with the same name in another file (both
-import paths shown), an undecorated class, a matching class excluded by `include`/`exclude`, a class
-with the right name but no `implements` clause, candidates removed by a qualifier.
+The hint points to the **near misses**:
+
+- a class with the same name in another file, with both import paths;
+- a class without decorator, or excluded by `include` or `exclude`;
+- a class with the right name but no `implements` clause;
+- candidates that a qualifier removed.
 
 **At startup**, a value expected from a plugin or from `providers` was not supplied:
 
@@ -241,11 +247,12 @@ export class ReportRepository {
 - Name them (`@Provides({ name: 'replica' })`) and select with `@Inject('replica')`.
 - Or mark the default one `@Primary()` (`@Provides({ primary: true })`).
 
-**At runtime**, the same code reports conflicting registrations: two plugins registering the same
-token, `registerValue()` on a compiled provider (use `override()`), the same plugin added twice to
-`Application.create()`, or one `HttpPlugin.configure()` instance used by a second application while
-the first one still runs (call `HttpPlugin.configure()` once per application; an instance can serve
-another application once the previous one stopped).
+**At runtime**, the same code reports conflicting registrations:
+
+- two plugins register the same token, or the same plugin is added twice;
+- `registerValue()` targets a compiled provider: use `override()`;
+- a second application uses a `HttpPlugin.configure()` instance while the first one still runs: call
+  `configure()` once per application.
 
 ## ZNIGHT005: Invalid decorator usage {#znight005}
 
@@ -289,11 +296,13 @@ export const Service = Injectable // ⚠ ZNIGHT005 (warning): @Service() is igno
 export { Injectable as Service } from '@znight/core'
 ```
 
-**At runtime**, the same code reports invalid runtime inputs: a plugin without a `name`, an invalid
-provider definition passed to `register()`, an interceptor without an `intercept()` method, an
-interceptor returning a promise for a synchronous method (in development), a negative or `NaN`
-shutdown budget (`shutdown.timeoutMs` / `hookTimeoutMs`; `Infinity` means no limit), or invalid
-options of the observability interceptors and metrics.
+**At runtime**, the same code reports invalid inputs:
+
+- a plugin without a `name`, or an invalid provider definition passed to `register()`;
+- an interceptor without an `intercept()` method, or one that returns a promise for a synchronous method
+  (in development);
+- a negative or `NaN` shutdown budget: use `Infinity` for no limit;
+- invalid options of the observability interceptors and metrics.
 
 ## ZNIGHT006: Missing required configuration value {#znight006}
 
@@ -378,12 +387,12 @@ export class CheckoutService {
 - Or qualify: `@Named('paypal')` on the class, `@Inject('paypal')` on the parameter.
 - Or inject the concrete class, or all of them with `PaymentGateway[]`.
 
-**At runtime**, `container.get('UserService')` with a display name shared by several providers
-reports the same code: use the class or the full token. A class that is not a registered key
-(`container.get(PaymentGateway)` for an abstract class without alias) is looked up by its name too,
-but only among the candidates of its class hierarchy (candidates whose class is unknown, such as a
-plugin value, count only when none matches): ZNIGHT008 then means several providers of that
-hierarchy share the name.
+**At runtime**, `container.get()` reports the same code when several providers match:
+
+- `container.get('UserService')`: several providers share this display name. Use the class or the full
+  token.
+- `container.get(PaymentGateway)`, for an abstract class without alias: several providers of its class
+  hierarchy share its name ([how it is looked up](/packages/core#container)).
 
 ## ZNIGHT009: Invalid lifecycle hook {#znight009}
 
@@ -576,10 +585,9 @@ plugin's `register()` hook.
 
 ## ZNIGHT017: Unvalidated input {#znight017}
 
-A non-primitive `@Body()`, `@Query()` (whole query), `@Message()` or WebSocket `@Payload()` parameter
-has no schema, or every cookie (`@Cookie()`) is injected into a type other than
-`Record<string, string>`: its type is only a compile-time promise, nothing checks what clients
-actually send.
+An input has a structured type but no schema. Its type is only a promise: nothing checks what clients actually
+send. The rule covers `@Body()`, `@Query()` for the whole query, `@Message()` and the WebSocket `@Payload()`.
+`@Cookie()` for every cookie needs a schema too, unless its type is `Record<string, string>`.
 
 ```ts
 @Post('/')
@@ -672,10 +680,9 @@ provider that needs the container injects `Container` from `@znight/core`. `meta
 `createApplication` are short names: when the import is unexpected, check that your editor did not
 add it as an auto-import in place of the binding you meant.
 
-The check does not depend on the generated file being on disk (fresh checkout): relative imports
-and imports through an alias of a directory (`@/.znight/container.generated.js` with tsconfig
-`paths: { "@/*": ["./src/*"] }`, package `imports`, Vite aliases) are recognised before the file
-exists. An alias pointing at the generated file itself is only recognised once the file exists.
+The check works on a fresh checkout, before the generated file exists. It recognises relative imports, and
+imports through the alias of a directory (`@/.znight/container.generated.js`). An alias pointing at the generated
+file itself is recognised only once the file exists.
 
 ## ZNIGHT021: Lifecycle hook or shutdown step failed or timed out {#znight021}
 
@@ -747,14 +754,14 @@ export class BookController {
 The related locations point to the definition of the group (`The "access" group is required`) and
 to the controller.
 
-**At startup**, `HttpPlugin` checks the routes again, plugin routes included: every route needs a
-decision of every required group, and each decision must be enforced by a guard of the route's chain
-(global, controller or route guards) listing the group's decorators in its static `enforces`. This
-catches a forgotten `guards: [AuthGuard]` in an entrypoint or a test, and routes the compiler did
-not check (the routes of other plugins, which take their decisions from `meta`). Decisions of a
-group that is not required (`@RateLimit()`) are checked as soon as a guard class of the application
-declares the group in its `enforces`, even a guard registered in no chain: forgetting it everywhere
-is reported, with a hint naming that guard. All routes are reported in one error:
+**At startup**, `HttpPlugin` checks the routes again, those of other plugins included:
+
+- every route needs a decision of every required group;
+- a guard of its chain must enforce each decision, by listing its decorator in its static `enforces`.
+
+This catches a forgotten `guards: [AuthGuard]` in an entrypoint or a test. A group that is not required,
+such as `@RateLimit()`, is checked as soon as a guard class of the application enforces it, even if that
+guard is registered nowhere. All routes are reported in one error:
 
 ```txt
 ZNIGHT023: HttpPlugin: No guard enforces the required "access" group on 9 routes: GET /books (BookController.list), POST /books (BookController.create), ...
@@ -808,17 +815,23 @@ export class BookController {
 }
 ```
 
-**At startup**, `OpenApiPlugin` reports with the same code: invalid plugin options
-(`Invalid OpenApiPlugin option "ui": expected ...`), an application without `HttpPlugin`
-(`OpenApiPlugin serves its routes through HttpPlugin, which is not registered`), metadata without
-an OpenAPI section (`The metadata has no OpenAPI section (metadata.extensions.openapi)`: import
-`@znight/openapi` in a scanned file and regenerate), a prebuilt `document: { file }` that is not an
-OpenAPI 3.1 document, and `yaml` or `assets: 'local'` without the optional package they need.
-Warnings: declared relative `servers` (or those of a prebuilt file) that do not end with the HTTP
-prefix, a prebuilt document (`document: { file }`) generated from other metadata than the running
-application's, and a prebuilt document without `servers` under an HTTP prefix: it is served with
-`[{ url: prefix }]`, but clients generated from the file would call the wrong paths (emit it with
-`znight openapi --prefix /api` or `znight build --openapi --openapi-prefix /api`).
+**At startup**, `OpenApiPlugin` reports the same code:
+
+| Message or situation                                                          | Fix                                                       |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `Invalid OpenApiPlugin option "ui": expected ...`                             | Correct the option                                        |
+| `OpenApiPlugin serves its routes through HttpPlugin, which is not registered` | Add `HttpPlugin`                                          |
+| `The metadata has no OpenAPI section (metadata.extensions.openapi)`           | Import `@znight/openapi` in a scanned file and regenerate |
+| A prebuilt `document: { file }` that is not an OpenAPI 3.1 document           | Emit it again with `znight openapi`                       |
+| `yaml` or `assets: 'local'` without the optional package they need            | Install the package                                       |
+
+And these warnings, about `servers` and prebuilt documents:
+
+- relative `servers` do not end with the HTTP prefix;
+- the prebuilt document comes from another build of the application;
+- the prebuilt document has no `servers`, and the application has an HTTP prefix. It is served correctly, but
+  clients generated from the file would call the wrong paths. Emit it with `znight openapi --prefix /api`, or
+  `znight build --openapi --openapi-prefix /api`.
 
 ## ZNIGHT031: Undocumented response {#znight031}
 
@@ -897,14 +910,14 @@ the same name in different folders collide.
 
 ## ZNIGHT034: Schema name conflict {#znight034}
 
-Two different schemas would get the same name in `components.schemas`. At build time, two
-declarations with the same name (two `Book` interfaces in different modules), or a declaration named
-like an exported schema (except `export interface User extends z.infer<typeof User> {}`, documented
-by the schema `User`); when the document is assembled, two different schemas of one direction
-(request or response) under one name: a definition hoisted from the `$defs` of a converted schema
-(named after its id, `.meta({ id: 'Address' })`), or the `XInput` variant of a schema, that clashes
-with another component. Anonymous definitions (Zod's `__schema0`) are scoped to their schema and
-never clash.
+Two different schemas would get the same name in `components.schemas`.
+
+**At build time**, two declarations have the same name, such as two `Book` interfaces in different modules, or a
+declaration is named like an exported schema. One exception:
+`export interface User extends z.infer<typeof User> {}` is documented by the schema `User`.
+
+**When the document is assembled**, a name taken from a converted schema clashes with another component: a
+definition with an id (`.meta({ id: 'Address' })`), or the `XInput` variant of a schema.
 
 ```ts
 // src/catalog/book.ts
@@ -988,10 +1001,11 @@ point `decisions` at the route decorators your routes use.
 
 ## ZNIGHT037: Schema conversion failed {#znight037}
 
-A schema of the application (`@Body(S)`, `@Query(S)`, `@ApiResponse(200, { schema })`...) could not
-be converted to JSON Schema while the document was assembled: at boot (or on the first request with
-`build: 'first-request'`), when `znight openapi` writes the file, or in a test. The message names
-the schema, its library, the direction (input or output) and its source location.
+A schema of the application (`@Body(S)`, `@Query(S)`, `@ApiResponse(200, { schema })`...) could not be
+converted to JSON Schema. The document is assembled at boot, when `znight openapi` writes the file, or in a
+test. The message names the schema, its library, the direction (input or output) and its source location.
+
+The causes:
 
 - No converter answers: the library implements neither Standard JSON Schema nor a built-in
   fallback.
@@ -1048,16 +1062,16 @@ export class DigestJobs {
   = hint: Fields: [second] minute hour day-of-month month day-of-week
 ```
 
-**At startup**, `SchedulePlugin` reports with the same code what only the runtime knows: invalid
-plugin options, invalid `jobs` overrides (`{ 'digest.daily': { cron: '...' } }`), hand-written
-metadata, and a time zone the runtime's `Intl` does not know. **At runtime**, `parseCron`,
+**At startup**, `SchedulePlugin` reports the same code for what only the runtime knows: invalid plugin options or
+`jobs` overrides (`{ 'digest.daily': { cron: '...' } }`), and a time zone that the runtime's `Intl` does not know. **At runtime**, `parseCron`,
 `parseDuration`, `registry.addCron` / `addInterval` / `addTimeout` and `reschedule` throw it for
 invalid values (an `InvalidScheduleError` with `field`, `start` and `end`).
 
-**How to fix**: follow the message and the hint. Cron expressions have 5 fields (6 with seconds),
-durations are a number of milliseconds or a number with a unit (`'500ms'`, `'30s'`, `'5m'`, `'1h'`,
-`'1d'`), and time zones are IANA names (`'Europe/Paris'`), `'UTC'`, `'local'` or an offset
-(`'+02:00'`).
+**How to fix**: follow the message and the hint. What is valid:
+
+- **Cron expressions** have 5 fields, or 6 with seconds first.
+- **Durations** are milliseconds, or a number with a unit: `'500ms'`, `'30s'`, `'5m'`, `'1h'`, `'1d'`.
+- **Time zones** are IANA names (`'Europe/Paris'`), `'UTC'`, `'local'`, or an offset (`'+02:00'`).
 
 ## ZNIGHT041: Duplicate job {#znight041}
 
@@ -1119,12 +1133,13 @@ ZNIGHT043: Job 'invoices.send' requires a lock (lock: true) but SchedulePlugin h
 It is reported at startup, and by `registry.addCron()` (and the other `add*` methods) for a dynamic
 job declaring `lock: true`.
 
-**How to fix**: configure a store shared by the instances
-(`SchedulePlugin.configure({ lock: { store: new PostgresLockStore(db) } })`: the
-[`@znight/schedule` README](../../packages/schedule/README.md#one-runner-across-instances)
-describes the contract, the conformance scenarios and tested Postgres and Redis recipes), or
-`memoryLockStore()` for a
-single instance and tests. Remove `lock: true` if every instance may run the job.
+**How to fix**
+
+- With several instances, configure a store they share:
+  `SchedulePlugin.configure({ lock: { store: new PostgresLockStore(db) } })`. The guide has tested
+  [Postgres](/guide/scheduling#postgres-lock-store) and [Redis](/guide/scheduling#redis-lock-store) recipes.
+- With a single instance, and in tests, use `memoryLockStore()`.
+- If every instance may run the job, remove `lock: true`.
 
 ## ZNIGHT044: Job aborted {#znight044}
 
@@ -1148,9 +1163,12 @@ async flush(ctx: JobContext): Promise<void> {
 }
 ```
 
-**How to fix**: nothing is wrong with the scheduler. Check `ctx.signal` between steps and pass it to
-the APIs that accept one, so an aborted run stops quickly; raise `maxDuration` if runs are
-legitimately slower; keep the lock `ttl` comfortably above the time a heartbeat may be delayed.
+**How to fix**: nothing is wrong with the scheduler.
+
+- Check `ctx.signal` between steps, and pass it to the APIs that accept one, so that an aborted run stops
+  quickly.
+- Raise `maxDuration` if your runs are legitimately slower.
+- Keep the `ttl` of the lock well above the time a heartbeat may be delayed.
 
 ## ZNIGHT050: Invalid gateway {#znight050}
 
@@ -1168,9 +1186,12 @@ required handler parameter.
 
 ## ZNIGHT051: WebSocket transport unavailable {#znight051}
 
-Gateways exist but cannot be served by the HTTP server: no `HttpPlugin` in the application, an
-adapter without upgrade support, the `ws` package missing on Node.js, a transport that does not match
-the server, or upgrade routes added after the server started listening.
+Gateways exist, but the HTTP server cannot serve them:
+
+- the application has no `HttpPlugin`, or its adapter does not support upgrades;
+- the `ws` package is missing on Node.js;
+- the transport does not match the server;
+- upgrade routes were added after the server started listening.
 
 ```txt
 ZNIGHT051: WebSocketPlugin needs HttpPlugin: gateways are served by the HTTP server
@@ -1224,10 +1245,13 @@ export interface Book {
    = hint: Expose a URL (coverUrl: string), hide the property with /** @gqlHidden */, or declare a scalar: export const Base64 = scalar<Uint8Array>('Base64', { ... })
 ```
 
-**How to fix**: follow the hint. Hide what clients must not see with `/** @gqlHidden */`, name
-anonymous types, use `Int` / `Float` / `ID` / `JSONValue` from `@znight/graphql` where a plain
-TypeScript type is not precise enough, declare a `scalar<T>()` for a type with its own wire format,
-and annotate the return type of every resolver method.
+**How to fix**: follow the hint.
+
+- Hide what clients must not see with `/** @gqlHidden */`.
+- Name anonymous types.
+- Use `Int`, `Float`, `ID` or `JSONValue` of `@znight/graphql` where a plain type is not precise enough.
+- Declare a `scalar<T>()` for a type with its own wire format.
+- Annotate the return type of every resolver method.
 
 ## ZNIGHT061: GraphQL name conflict {#znight061}
 
@@ -1303,10 +1327,12 @@ export class BookResolver {
    = hint: Declare the parent object first: author(@Parent() parent: ParentType, ...)
 ```
 
-**How to fix**: follow the message. A field resolver declares the object it extends with
-`@Parent()`, a subscription is an `async *` generator or returns `pubsub.subscribe(...)`, every
-decorated method is declared on the `@Resolver()` class itself (it may call methods of a base
-class), and a package exposing resolvers is published as a source library.
+**How to fix**: follow the message. The rules are:
+
+- a field resolver declares the object it extends with `@Parent()`;
+- a subscription is an `async *` generator, or returns `pubsub.subscribe(...)`;
+- every decorated method is declared on the `@Resolver()` class itself; it may call methods of a base class;
+- a package exposing resolvers is published as a source library.
 
 ## ZNIGHT063: Invalid GraphQL input {#znight063}
 
@@ -1356,10 +1382,12 @@ export interface NewBookInput {
    = hint: GraphQL needs two types: declare `export interface MoneyInput extends Money {}` and use it in NewBookInput
 ```
 
-**How to fix**: declare a separate input type (`interface MoneyInput extends Money {}` keeps the
-fields in one place), keep inputs to plain data (no getters, no unions, arrays for lists), make one
-field of a cycle nullable, write defaults of the argument's type, and deprecate only optional
-arguments.
+**How to fix**
+
+- Declare a separate input type. `interface MoneyInput extends Money {}` keeps the fields in one place.
+- Keep inputs to plain data: no getters, no unions, arrays for lists.
+- Make one field of a cycle nullable.
+- Write defaults of the argument's type, and deprecate only optional arguments.
 
 ## ZNIGHT064: Unresolvable abstract type {#znight064}
 
@@ -1589,11 +1617,13 @@ export class BookResolver {
   = hint: Return a value in every case, or make Query.book nullable in the SDL (Book)
 ```
 
-Output positions (return types, the properties of returned objects, `@Parent()` types) must be
-assignable to the SDL type; input positions (`@Args` parameters, input objects) must accept every
-value graphql-js passes: a nullable argument without default may be omitted (`undefined`), one with
-a default may be `null`. `any`, `unknown` and missing annotations are not checked, nor arguments
-validated by a Standard Schema (their type is the schema output).
+**What is checked**
+
+- **Outputs** (return types, the properties of returned objects, `@Parent()` types) must be assignable to the
+  SDL type.
+- **Inputs** (`@Args` parameters, input objects) must accept every value graphql-js passes. A nullable argument
+  may be omitted (`undefined`), and one with a default may be `null`.
+- `any`, `unknown`, missing annotations and arguments validated by a Standard Schema are not checked.
 
 **How to fix**: change the TypeScript type (graphql-codegen's types conform), or the SDL when the
 TypeScript type is right. Add the missing resolver or property the message names.
@@ -1643,8 +1673,11 @@ export class WelcomeMail {
 A detached listener runs after the publication, in a fresh scope, once the request may be over: the
 request values of the publisher (`HttpContext`, `InboundMessage`, `JobContext`) do not exist there.
 
-**How to fix**: declare the event as an exported class (a family of events as subclasses of a base
-class the listener can listen to), give the method exactly one parameter typed with that class, and
-pass what a detached listener needs in the event. Migrating from `@nestjs/event-emitter`: replace the
-string name with the class, as the [migration guide](/guide/migrating-from-nestjs#application-events)
-shows.
+**How to fix**
+
+- Declare the event as an exported class, and a family of events as subclasses of a base class.
+- Give the method exactly one parameter, typed with that class.
+- Pass what a detached listener needs in the event.
+
+Coming from `@nestjs/event-emitter`? Replace the string name with the class, as the
+[migration guide](/guide/migrating-from-nestjs#application-events) shows.

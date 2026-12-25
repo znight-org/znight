@@ -4,21 +4,16 @@ description: "@znight/openapi - OpenAPI 3.1 documents generated from your contro
 
 # @znight/openapi <Badge type="tip" text="available" />
 
-An **OpenAPI 3.1** document for your `@znight/http` application, without describing the API twice.
-Paths, parameters, coercion types, defaults, schemas, statuses, uploads and access decisions come
-from the code that already runs; a few `@Api*` decorators and your JSDoc add what cannot be
-inferred.
+An **OpenAPI 3.1** document for your `@znight/http` application, without describing the API twice. Paths,
+parameters, schemas, statuses and access decisions come from the code that already runs. Your JSDoc and a few
+`@Api*` decorators add what cannot be inferred.
 
-1. **At build time**, the compiler extension reads the route table, the handler signatures, their
-   JSDoc and the annotated return types, turns TypeScript types into JSON Schema 2020-12 and checks
-   everything: a response that cannot be documented, a `bigint` in a JSON response, a duplicate
-   operation id or an unknown OAuth scope is a build error with a location and a hint.
-2. **When the document is assembled**, the schemas only their library knows (Zod, Valibot, ArkType...)
-   are converted by that library, through [Standard JSON Schema](https://standardschema.dev/json-schema):
-   input schemas for requests, output schemas for responses. The compiler never runs your code.
-3. **At runtime**, `OpenApiPlugin` serves `GET /openapi.json` (precomputed bytes, strong ETag) and,
-   when you choose one with `ui`, an API reference UI (Scalar or Swagger UI) through `@znight/http`,
-   identically on the node, Fastify, Express and Hono adapters, on Node.js 24+ and Bun 1.3+.
+::: tip Guide
+This page is the reference. To document an API step by step (operations, security, emitting the file in CI, typed
+clients, contract tests), read the [OpenAPI guide](/guide/openapi).
+:::
+
+## Installation {#installation}
 
 ```sh
 npm install @znight/openapi
@@ -37,24 +32,27 @@ const app = await createApplication({
 await app.start() // GET /openapi.json, GET /docs (Scalar)
 ```
 
-`ui` has no default: `OpenApiPlugin.configure()` serves the document only, without an API
-reference page.
+Nothing else is needed. The document has one operation per route, and its title, version and description come from
+`package.json`.
 
-::: tip UI packages are optional
-Nothing is bundled: `@scalar/api-reference` and `swagger-ui-dist` are optional peer dependencies of
-`@znight/openapi`, never installed for you. With a `ui`, the page loads the package from
-`node_modules` when you installed it, otherwise the jsDelivr copy pinned by the release, with
-Subresource Integrity.
+`ui` has no default: without it, the plugin serves the document only.
+
+::: details Where the UI is loaded from
+`@scalar/api-reference` and `swagger-ui-dist` are optional peer dependencies, never installed for you. When you
+installed the package, the page loads it from `node_modules`. Otherwise, it loads the jsDelivr copy pinned by the
+release, with Subresource Integrity.
 :::
 
-Nothing else is needed: the title, version and description come from `package.json`, there is one
-operation per route, and the compiler extension is discovered because a scanned file imports
-`@znight/openapi`.
+## How it works {#how-it-works}
 
-::: tip Guide
-This page is the reference. To document an API step by step (operations, security, emitting the
-file in CI, typed clients, contract tests), read the [OpenAPI guide](/guide/openapi).
-:::
+1. **At build time**, the compiler extension reads the routes, the handler signatures, their JSDoc and the
+   annotated return types. It turns TypeScript types into JSON Schema 2020-12 and checks everything. A duplicate
+   operation id or a `bigint` in a JSON response is a build error, with a location and a hint.
+2. **When the document is assembled**, your schemas (Zod, Valibot, ArkType...) are converted by their own library,
+   through [Standard JSON Schema](https://standardschema.dev/json-schema). Requests use the input schema,
+   responses the output schema. The compiler never runs your code.
+3. **At runtime**, `OpenApiPlugin` serves `GET /openapi.json` (precomputed bytes, strong ETag) and the UI you
+   chose. It works the same on every HTTP adapter, on Node.js 24+ and Bun 1.3+.
 
 ## What is inferred
 
@@ -71,26 +69,25 @@ file in CI, typed clients, contract tests), read the [OpenAPI guide](/guide/open
 | Route decisions (`@Public()`, `@Roles(...)`)                           | `security`, through the `decisions` of the document                          |
 | Routes that coerce, validate, read a body or upload files              | the standard `400`, `413` and `415` error responses                          |
 
-Return types must be **annotated**: the compiler reads types, it does not infer them from method
-bodies. A route whose success response cannot be documented is
-[`ZNIGHT031`](/reference/error-codes#znight031), unless an `@ApiResponse` covers it.
+### Annotate return types {#return-types}
 
-The success response follows what the serialiser sends:
+The compiler reads types. It does not infer them from method bodies. A route whose success response cannot be
+documented is [`ZNIGHT031`](/reference/error-codes#znight031), unless an `@ApiResponse` covers it.
 
-- strings, string literals and string enums are `text/plain`, the rest `application/json` (a
-  `string | null` return gets both);
-- `HttpResponse<A> | HttpResponse<B>` documents `A | B`, its status chosen at runtime (declare the
-  other 2XX with `@ApiResponse`);
-- `T | undefined` adds an empty `204`, which the runtime sends for `undefined` (not on POST nor
-  with `@HttpCode`);
-- `HttpResponse.sse()` is a `200` `text/event-stream` response, even on POST (unless `@HttpCode`);
-- a body with `@HttpCode(204)` or `304` is an error
-  ([`ZNIGHT035`](/reference/error-codes#znight035)): the body would never be sent.
+| Return type                           | Documented response                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| A string, string literal, string enum | `text/plain`                                                                          |
+| `string \| null`                      | `text/plain` and `application/json`                                                   |
+| Any other value                       | `application/json`                                                                    |
+| `HttpResponse<A> \| HttpResponse<B>`  | `A \| B`; declare the other 2XX statuses with `@ApiResponse`                          |
+| `T \| undefined`                      | An extra empty `204` (not on POST, nor with `@HttpCode`)                              |
+| `HttpResponse.sse()`                  | A `200` `text/event-stream`, even on POST (unless `@HttpCode`)                        |
+| A body with `@HttpCode(204)` or 304   | An error, [`ZNIGHT035`](/reference/error-codes#znight035): the body would not be sent |
 
 ## Documenting operations
 
-JSDoc gives the summary, the description and the deprecation of each operation; the decorators add
-what the signature does not say. A complete controller: [Document operations](/guide/openapi#operations).
+JSDoc gives the summary, the description and the deprecation of each operation. The decorators add what the
+signature does not say. The guide has a complete controller: [Document operations](/guide/openapi#operations).
 
 | Decorator                                                     | Purpose                                                                    |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -127,9 +124,10 @@ export const Bearer = securityScheme('bearer', { type: 'http', scheme: 'bearer',
 export class BookshelfApi {}
 ```
 
-The title and description come from the JSDoc of the class. Schemes are declared with
-`securityScheme()` and referenced by value, so a typo is a compile error; `decisions` map the
-[route decisions](/guide/security#route-decisions) of your guards to OpenAPI security requirements.
+- The title and the description come from the JSDoc of the class.
+- `securityScheme()` declares a scheme. You reference it by value, so a typo is a compile error.
+- `decisions` maps the [route decisions](/guide/security#route-decisions) of your guards to OpenAPI security
+  requirements.
 
 ## Plugin options
 
@@ -145,9 +143,8 @@ The title and description come from the JSDoc of the class. Schemes are declared
 | `document`       | `'build'`         | `{ file }` serves an `openapi.json` emitted at build time: no conversion at boot |
 | `meta`, `guards` | `[]`              | Route metadata and guards of the documentation routes                            |
 
-The documentation routes go through the same pipeline as your controllers: the `http:request`
-hook, the global guards, then the `guards` of the option. When your application has a required
-access group, give them a decision:
+The documentation routes go through the same pipeline as your controllers: the `http:request` hook, the global
+guards, then the `guards` of the option. When your application requires an access decision, give them one:
 
 ```ts
 OpenApiPlugin.configure({ meta: [Public.meta()] }) // the documentation is public
@@ -158,8 +155,8 @@ the [package README](../../packages/openapi/README.md).
 
 ## Emitting `openapi.json`
 
-The document can also be written at build time, without starting the application: commit it, and
-an API change shows up in the pull request diff; clients are generated from the file.
+The document can also be written at build time, without starting the application. Commit it, and an API change
+shows up in the diff of the pull request. Generate your clients from the same file.
 
 ```sh
 znight openapi                      # writes openapi.json at the project root
@@ -170,22 +167,39 @@ znight build --openapi              # after the bundle: dist/openapi.json, next 
 znight build --openapi --openapi-prefix /api # the same, with the HTTP prefix as servers default
 ```
 
-Paths in the document never contain the HTTP prefix: it belongs to `servers`. When `HttpPlugin`
-has a `prefix` and `@OpenApiDocument` declares no `servers`, pass the prefix when you emit the file
-(`--prefix` for `znight openapi`, `--openapi-prefix` for `znight build --openapi`, `prefix` for the
-`openapi()` Vite plugin): the file then has the `servers` of the document the application serves,
-and clients generated from it call the right paths. `--openapi-prefix` needs `--openapi`, and when
-your Vite config registers its own `openapi()` plugin, the CLI warns that the flags do not apply:
-set `openapi({ output, prefix })` there instead.
+Nothing is instantiated: the compiler generates the container, and a child process assembles the document from it.
+The file is byte-identical on Node.js and Bun.
 
-Emission compiles the application like `znight generate` (compile errors stop it before any module
-runs), then loads the generated module in a child process and assembles the document with the same
-function as the plugin: nothing is instantiated, and the file is byte-identical on Node.js and Bun.
-The `openapi()` Vite plugin of `@znight/openapi/vite` does the same after each build, and
-`emitOpenApi()` of `@znight/openapi/emit` is the programmatic API. With
-`openapi({ output: ['openapi.json', 'dist/openapi.json'], check: process.env['CI'] === 'true' })`,
-a CI build fails when the committed `openapi.json` is stale and never writes it, while
-`dist/openapi.json` (inside `build.outDir`, a build artifact) is always written.
+### With an HTTP prefix {#http-prefix}
+
+Paths in the document never contain the HTTP prefix: it belongs to `servers`. When `HttpPlugin` has a `prefix` and
+`@OpenApiDocument` declares no `servers`, pass the prefix when you emit the file. Clients generated from it then
+call the right paths.
+
+| You emit with               | Pass the prefix as                    |
+| --------------------------- | ------------------------------------- |
+| `znight openapi`            | `--prefix /api`                       |
+| `znight build --openapi`    | `--openapi-prefix /api`               |
+| The `openapi()` Vite plugin | `openapi({ output, prefix: '/api' })` |
+
+When your Vite config registers its own `openapi()` plugin, the flags of `znight build` do not apply, and the CLI
+warns about it.
+
+### From Vite or a script {#vite-and-script}
+
+The `openapi()` Vite plugin of `@znight/openapi/vite` writes the document after each build. In CI, let it check the
+committed file instead:
+
+```ts
+openapi({ output: ['openapi.json', 'dist/openapi.json'], check: process.env['CI'] === 'true' })
+```
+
+The build then fails when `openapi.json` is stale, and never writes it. `dist/openapi.json` is a build artifact,
+inside `build.outDir`, so it is always written.
+
+`emitOpenApi()` of `@znight/openapi/emit` is the programmatic API.
+
+### Serve the emitted file {#serve-the-file}
 
 In production, serve the emitted file to skip the schema conversion at boot:
 
@@ -193,17 +207,17 @@ In production, serve the emitted file to skip the schema conversion at boot:
 OpenApiPlugin.configure({ document: { file: new URL('./openapi.json', import.meta.url) } })
 ```
 
-The plugin options `info`, `servers`, `filter` and `transform` apply to the file as to a build. A
-file emitted from another build of the application is reported at boot, and so is a file without
-`servers` under an HTTP prefix: it is then served with `[{ url: prefix }]`
-([`ZNIGHT030`](/reference/error-codes#znight030) warnings).
+The plugin options `info`, `servers`, `filter` and `transform` still apply. Two problems are reported at boot, as
+[`ZNIGHT030`](/reference/error-codes#znight030) warnings:
+
+- the file was emitted from another build of the application;
+- the file has no `servers` while the application has an HTTP prefix. It is then served with `[{ url: prefix }]`.
 
 ## Testing
 
-Moved to [Test the contract](/guide/openapi#testing) in the OpenAPI guide: the `OpenApi` provider
-gives the document in `TestApp`, and `validateResponse()` of `@znight/openapi/testing` checks a
-response (status, media type, required headers, JSON body) against it, with the optional peer
-`@cfworker/json-schema`.
+In `TestApp`, the `OpenApi` provider gives the document. `validateResponse()` of `@znight/openapi/testing` checks a
+response against it: status, media type, required headers and JSON body. It needs the optional peer
+`@cfworker/json-schema`. The guide shows both: [Test the contract](/guide/openapi#testing).
 
 ## Diagnostics
 

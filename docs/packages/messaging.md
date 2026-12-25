@@ -4,16 +4,13 @@ description: "@znight/messaging - message consumers with typed handlers, retries
 
 # @znight/messaging <Badge type="tip" text="available" />
 
-Message consumers for Znight. Consumers are providers whose handlers are analysed by the compiler;
-the `MessagingPlugin` subscribes them through a driver: RabbitMQ, Amazon SQS, Kafka, Google Cloud
-Pub/Sub, NATS JetStream, Azure Service Bus, Redis Streams, or in memory for tests. Runs on Node.js 24+ and Bun 1.3+.
+Message consumers for Znight: typed handlers, retries with backoff and dead letters. The same code runs on
+RabbitMQ, Amazon SQS, Kafka, Google Cloud Pub/Sub, NATS JetStream, Azure Service Bus or Redis Streams, and
+in memory for tests. It runs on Node.js 24+ and Bun 1.3+.
 
 ```sh
-npm install @znight/messaging amqplib   # or @aws-sdk/client-sqs, @platformatic/kafka, @google-cloud/pubsub,
-                                        # @nats-io/jetstream + @nats-io/transport-node, @azure/service-bus, ioredis
+npm install @znight/messaging amqplib   # and the client of your broker: see Drivers
 ```
-
-::: code-group
 
 ```ts [src/main.ts]
 import { MessagingPlugin } from '@znight/messaging'
@@ -25,8 +22,6 @@ const app = await createApplication({
 })
 await app.start()
 ```
-
-:::
 
 ::: tip Guide
 This page is the reference. To write consumers and workers step by step (validation, failures,
@@ -46,105 +41,139 @@ export class OrderConsumer {
 }
 ```
 
-A complete consumer, with `@OnError` and `NonRetryableError`: [Write a consumer](/guide/messaging#consumers).
+A complete consumer, with `@OnError` and `NonRetryableError`:
+[Write a consumer](/guide/messaging#consumers).
 
-| Decorator                                                                                         | Target | Description                                                                                                      |
-| ------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
-| `@Consumer(queue)` / `@Consumer({ queue, scope?, concurrency?, deadLetter?, ...driver options })` | class  | A provider (singleton by default, `scope: 'request'` for one instance per message) consuming `queue`             |
-| `@OnMessage(type?)`                                                                               | method | Handles messages of `type` (exact, or a pattern where `*` matches anything); without `type`, the default handler |
-| `@Retry({ attempts, backoff?, delay?, maxDelay? })`                                               | method | Retry policy: `attempts` counts the first delivery; `backoff` is `'fixed'` or `'exponential'` (default)          |
-| `@OnError()`                                                                                      | method | `(error, message) => void \| 'ack'` when a message will not be retried anymore                                   |
-| `@Message(schema?)`                                                                               | param  | The payload, validated by a Standard Schema (Zod, Valibot...) when given                                         |
-| `@Headers(name?)`                                                                                 | param  | All headers, or one header                                                                                       |
-| `@Ctx()`                                                                                          | param  | The `InboundMessage`                                                                                             |
+| Decorator                                           | Target | Description                                                                     |
+| --------------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
+| `@Consumer(queue)`, `@Consumer(options)`            | class  | A provider that consumes `queue`                                                |
+| `@OnMessage(type?)`                                 | method | Handles the messages of `type`; without `type`, the default handler             |
+| `@Retry({ attempts, backoff?, delay?, maxDelay? })` | method | The retry policy                                                                |
+| `@OnError()`                                        | method | `(error, message) => void \| 'ack'`, when a message will not be retried anymore |
+| `@Message(schema?)`                                 | param  | The payload, validated by a Standard Schema (Zod, Valibot...) when given        |
+| `@Headers(name?)`                                   | param  | All headers, or one header                                                      |
+| `@Ctx()`                                            | param  | The `InboundMessage`                                                            |
 
-The compiler checks consumers ([`ZNIGHT011`](/reference/error-codes#znight011)): a consumer needs a
-handler, two handlers cannot match the same type, retry options must be valid, a queue is consumed
-by a single `@Consumer` class. A `@Message()` parameter without schema is
-[`ZNIGHT017`](/reference/error-codes#znight017) (a warning, an error with `strictValidation`).
+- **`@Consumer` options**: `queue`, `scope`, `concurrency`, `deadLetter`, and the options of the driver.
+  A consumer is a singleton. `scope: 'request'` gives one instance per message.
+- **`@OnMessage` types** are exact, or patterns where `*` matches anything (`'order.*'`).
+- **`@Retry`**: `attempts` counts the first delivery. `backoff` is `'exponential'` (default) or `'fixed'`.
+
+The compiler checks consumers ([`ZNIGHT011`](/reference/error-codes#znight011)): a consumer has a handler,
+two handlers never match the same type, and one class consumes each queue. A `@Message()` parameter without
+schema is [`ZNIGHT017`](/reference/error-codes#znight017): a warning, or an error with `strictValidation`.
 
 ## Delivery semantics
 
-Delivery is **at least once**: handlers must be idempotent. The delivery diagram, failures and
-idempotency are explained in the guide ([Handle failures](/guide/messaging#failures)); the rules:
+Delivery is **at least once**: the same message can arrive twice, so handlers must be idempotent. The guide
+explains [failures and idempotency](/guide/messaging#failures). The rules:
 
-1. Each delivery runs in its own [request scope](/guide/scopes#request-scopes) (`InboundMessage` is a
-   request-scoped external) through the `messaging:message` hook.
+1. Each delivery runs in its own [request scope](/guide/scopes#request-scopes), where `InboundMessage` is
+   injectable.
 2. The handler is selected by `message.type`: exact match, then patterns, then the default handler.
-3. Success → **ack**.
-4. A retryable failure with attempts left → **retry** as `attempt + 1`, attempts being counted by the
-   broker (`ApproximateReceiveCount`, `x-delivery-count`, `deliveryAttempt`, `deliveryCount`) or an `x-znight-attempt` header. Short
-   delays are waited in process (within the driver's budget) and the message is then redelivered
-   through the broker; longer ones use the broker's native mechanism (SQS visibility timeout,
-   RabbitMQ delay queues, Kafka retry topic, Pub/Sub ack deadline, Service Bus scheduled copy, Redis Streams delayed sorted set). The application refuses to boot
-   ([`ZNIGHT011`](/reference/error-codes#znight011)) if a `@Retry` policy cannot be honoured by the
-   driver.
-5. A terminal failure — last attempt, `NonRetryableError`, schema failure (`MessageValidationError`),
-   undecodable body, no matching handler — runs `@OnError`: returning `'ack'` drops the message,
-   anything else (or a throw) **dead-letters** it. The original message is acked only once the
-   dead-letter publish is confirmed; if that publish fails, the message is released and redelivered.
+3. A handler that succeeds **acks** the message.
+4. A handler that fails is **retried**, while attempts are left.
+5. A failure that cannot be retried **dead-letters** the message, after `@OnError`.
 
-The dead-letter copy keeps the body, type, id and headers and adds `x-znight-dead-letter-reason`,
-`x-znight-error`, `x-znight-original-queue` and `x-znight-attempts`. On shutdown, consumers stop
-receiving, in-process retry delays are aborted (those messages are released to the broker),
-`message.signal` is aborted and in-flight handlers are awaited: messages are never dropped.
+### Retries {#retries}
+
+A short delay is waited in the process. A longer one uses the native mechanism of the broker, listed in
+[Drivers](#drivers). The broker counts the attempts, or an `x-znight-attempt` header does.
+
+The application refuses to boot when the driver cannot honour a `@Retry` policy
+([`ZNIGHT011`](/reference/error-codes#znight011)).
+
+### Dead letters {#dead-letters}
+
+These failures are terminal: the last attempt, a `NonRetryableError`, a payload that its schema rejects
+(`MessageValidationError`), a body that cannot be decoded, a message without a matching handler.
+
+`@OnError` runs first. When it returns `'ack'`, the message is dropped. Otherwise the message goes to the
+dead-letter queue, with its body, type, id and headers, plus:
+
+| Header                        | Value                       |
+| ----------------------------- | --------------------------- |
+| `x-znight-dead-letter-reason` | Why it was dead-lettered    |
+| `x-znight-error`              | The error                   |
+| `x-znight-original-queue`     | Where it came from          |
+| `x-znight-attempts`           | How many times it was tried |
+
+The original is acked only once the dead letter is confirmed. If that publish fails, the message is
+released and redelivered.
+
+### Shutdown {#shutdown}
+
+On shutdown, consumers stop receiving and `message.signal` is aborted. Messages waiting for a retry are given
+back to the broker, and the handlers in flight are awaited. No message is dropped.
 
 ## Publishing
 
-`MessageBroker` is provided by the plugin; inject it anywhere ([how](/guide/messaging#publish)).
-`publish(queue, payload, { type?, headers?, key?, delay?, id?, contentType? })` resolves with `{ id }`
-once the broker **confirmed** the message; `key` is the Kafka partition key, the SQS FIFO group or the
-Pub/Sub ordering key or the Service Bus session id, `delay` is not supported by Kafka nor Pub/Sub (Redis Streams supports it through a sorted set).
+Inject `MessageBroker`, provided by the plugin ([how](/guide/messaging#publish)). `publish(queue, payload,
+options?)` resolves with `{ id }` once the broker has **confirmed** the message.
+
+| Option                  | Description                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `type`, `headers`, `id` | The type, the headers and the id of the message                                       |
+| `contentType`           | The content type of the body                                                          |
+| `key`                   | Kafka partition key, SQS FIFO group, Pub/Sub ordering key, Service Bus session id     |
+| `delay`                 | Delayed delivery, at most 15 minutes on SQS; not supported by Kafka, Pub/Sub and NATS |
+
+## Plugin options
+
+`MessagingPlugin.configure(options)`, or a function of the container. Invalid options fail the boot with
+[`ZNIGHT011`](/reference/error-codes#znight011).
+
+| Option                  | Default                                        | Description                                              |
+| ----------------------- | ---------------------------------------------- | -------------------------------------------------------- |
+| `driver`                | required                                       | The [driver](#drivers) of your broker                    |
+| `codec`                 | JSON                                           | How payloads are encoded and decoded                     |
+| `consume`               | `true`                                         | `false` for a process that only publishes                |
+| `defaults.retry`        | 3 attempts, exponential from 1 s, at most 30 s | The policy without `@Retry`; `false`: a single attempt   |
+| `defaults.concurrency`  | `1`                                            | Messages of a consumer handled at once                   |
+| `defaults.deadLetter`   | the name chosen by the driver                  | `(queue) => name`, or `false`                            |
+| `defaults.requeueDelay` | 1 s                                            | Pause before releasing a message whose settlement failed |
+
+A process with consumers stays alive after `app.start()`, whatever the driver. It stops through `app.stop()`
+or a signal.
 
 ## Drivers
 
-| Driver                    | Import                                | Peer dependency                                 | Native delayed retries     |
-| ------------------------- | ------------------------------------- | ----------------------------------------------- | -------------------------- |
-| In memory                 | `@znight/messaging/memory`            | —                                               | in process                 |
-| RabbitMQ                  | `@znight/messaging/rabbitmq`          | `amqplib`                                       | TTL + dead-letter exchange |
-| Amazon SQS                | `@znight/messaging/sqs`               | `@aws-sdk/client-sqs`                           | visibility timeout         |
-| Kafka                     | `@znight/messaging/kafka`             | `@platformatic/kafka`                           | retry topic                |
-| Google Cloud Pub/Sub      | `@znight/messaging/pubsub`            | `@google-cloud/pubsub`                          | ack deadline (≤ 600 s)     |
-| NATS JetStream            | `@znight/messaging/nats`              | `@nats-io/jetstream`, `@nats-io/transport-node` | `nak(delay)`               |
-| Azure Service Bus         | `@znight/messaging/azure-service-bus` | `@azure/service-bus`                            | scheduled messages         |
-| Redis Streams (or Valkey) | `@znight/messaging/redis`             | `ioredis`                                       | delayed sorted set         |
+| Driver                                  | Import                                | Peer dependency                                 | Delayed retries            |
+| --------------------------------------- | ------------------------------------- | ----------------------------------------------- | -------------------------- |
+| In memory                               | `@znight/messaging/memory`            | —                                               | in process                 |
+| [RabbitMQ](#rabbitmq)                   | `@znight/messaging/rabbitmq`          | `amqplib`                                       | TTL + dead-letter exchange |
+| [Amazon SQS](#sqs)                      | `@znight/messaging/sqs`               | `@aws-sdk/client-sqs`                           | visibility timeout         |
+| [Kafka](#kafka)                         | `@znight/messaging/kafka`             | `@platformatic/kafka`                           | retry topic                |
+| [Google Cloud Pub/Sub](#pubsub)         | `@znight/messaging/pubsub`            | `@google-cloud/pubsub`                          | ack deadline (≤ 600 s)     |
+| [NATS JetStream](#nats-jetstream)       | `@znight/messaging/nats`              | `@nats-io/jetstream`, `@nats-io/transport-node` | `nak(delay)`               |
+| [Azure Service Bus](#azure-service-bus) | `@znight/messaging/azure-service-bus` | `@azure/service-bus`                            | scheduled messages         |
+| [Redis Streams, Valkey](#redis-streams) | `@znight/messaging/redis`             | `ioredis`                                       | delayed sorted set         |
 
-A driver implements
-`MessagingDriver { name, capabilities, connect(), subscribe(), publish(), close(), deadLetterName() }`;
-`capabilities` (`nativeDelay`, `maxNativeDelayMs`, `maxInProcessDelayMs`, `deliveryCount`,
-`maxPublishDelayMs`) let the plugin validate retry policies at boot. OCI Streaming and Azure Event Hubs work
-through the Kafka driver ([below](#oracle-cloud-infrastructure-streaming)); for another broker,
-[write your own driver](#writing-your-own-driver).
+OCI Streaming and Azure Event Hubs work [through the Kafka driver](#oracle-cloud-infrastructure-streaming).
+For another broker, [write your own driver](#writing-your-own-driver).
 
-`MessagingPlugin.configure({ driver, defaults?, codec?, consume? })`: `defaults.retry` (3 attempts,
-exponential from 1 s, capped at 30 s; `false` = a single attempt), `defaults.concurrency` (1),
-`defaults.deadLetter` (`(queue) => name` or `false`), `defaults.requeueDelay` (1 s); `consume: false`
-for publish-only processes. Options may be a function of the container; invalid options fail
-`Application.create()` with [`ZNIGHT011`](/reference/error-codes#znight011).
+What follows is what to know about each one. Every option is in the
+[package README](../../packages/messaging/README.md#drivers).
 
-While consumers are subscribed (from `onStart` to the end of `onStop`), the plugin keeps the process
-alive: a worker whose only ingress is a consumer does not exit after `app.start()`, whatever the
-driver (the in-memory one holds no socket), and stops through `app.stop()` or a signal.
+### RabbitMQ {#rabbitmq}
 
-Driver highlights (details in the
-[package README](https://github.com/znight-org/znight/tree/main/packages/messaging#drivers)):
+- **Delayed messages** go through 32 delay levels shared by the whole virtual host (`znight.delays.0` to
+  `.31`, option `delayLevelPrefix`). Retries use one queue per delay of your `@Retry` policies.
+- **Quorum queues**: on RabbitMQ 4+, the queues Znight declares get `x-delivery-limit: -1`, because Znight
+  counts the attempts. An existing queue without it logs a warning recommending a `delivery-limit` policy.
+- **Reconnection**: lost connections, closed channels and cancelled consumers are recovered with backoff.
 
-- **RabbitMQ**: delayed publications go through 32 delay levels shared by every queue of the
-  virtual host (`znight.delays.0` to `.31`, option `delayLevelPrefix`), never a queue per delay;
-  retries use per-delay queues bounded by your `@Retry` policies. On RabbitMQ 4+, declared quorum
-  queues get `x-delivery-limit: -1` (Znight counts the attempts; an existing queue without it gets a
-  warning recommending a `delivery-limit` policy). Lost connections, closed channels and consumers
-  cancelled by the broker are recovered, with backoff, until every consumer consumes again.
-- **Kafka**: records fetched again after a rebalance are skipped (commits never move back), and the
-  retry stream has its own back-pressure, so waiting retries never pause the main topic.
-- **SQS**: the lease extension stops before each settlement, so it never overrides a retry delay.
-- **Pub/Sub**: `publish(queue)` targets a topic and `@Consumer(queue)` a subscription (same name by
-  default, `topics` / `subscriptions` to map them). Attempts come from `deliveryAttempt` (subscriptions
-  with a dead-letter policy). `retries: 'znight'` (default) applies `@Retry` and publishes Znight dead
-  letters; `retries: 'subscription'` nacks every failure so that the subscription's retry and
-  dead-letter policies own redelivery, never both layers at once (a consumer can only take the
-  ownership back, with `@Consumer({ queue, retries: 'znight' })`). No delayed publishing; topics and
-  subscriptions are only created with `provision: true` (`PUBSUB_EMULATOR_HOST` targets the emulator).
+### Amazon SQS {#sqs}
+
+The visibility of a message is extended while its handler runs. The extension stops before each settlement,
+so it never overrides a retry delay.
+
+### Kafka {#kafka}
+
+- Records fetched again after a rebalance are skipped: commits never move back.
+- The retry stream has its own back-pressure, so waiting retries never pause the main topic.
+
+### Google Cloud Pub/Sub {#pubsub}
 
 ```ts
 import { MessagingPlugin } from '@znight/messaging'
@@ -156,20 +185,21 @@ MessagingPlugin.configure({
 })
 ```
 
-- **Azure Service Bus**: `publish(queue)` sends to a queue or a topic, `@Consumer(queue)` receives
-  from a queue, a topic subscription (`orders/billing`) or a dead-letter sub-queue
-  (`orders/$deadletterqueue`); `entities` / `subscriptions` map the names. Peek-lock receives, the
-  lock renewed while a message is handled; attempts combine the delivery count and
-  `x-znight-attempt`. `retries: 'znight'` (default) abandons for an immediate retry, schedules a
-  copy on the queue for a delayed one (a subscription keeps the message locked during the delay
-  instead), and dead-letters to the entity's native sub-queue; `retries: 'entity'` abandons every
-  retryable failure so that `maxDeliveryCount` and the sub-queue own redelivery, and dead-letters
-  terminal failures (non-retryable, validation, decoding, no handler) to the sub-queue at once.
-  Delayed publishing schedules the message; `key` is the session id (session-enabled entities are
-  refused for now). Connection string, or `fullyQualifiedNamespace` with a credential
-  (`DefaultAzureCredential` of `@azure/identity` by default). Entities are checked with the
-  administration client and only created with `provision: true`; the opt-in tests run the
-  conformance kit against the Service Bus emulator.
+`publish(queue)` targets a topic, and `@Consumer(queue)` a subscription. They have the same name unless you
+map them with `topics` and `subscriptions`.
+
+| `retries`            | Who owns redelivery                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| `'znight'` (default) | Znight applies `@Retry` and publishes the dead letters                                |
+| `'subscription'`     | Every failure is nacked; the retry and dead-letter policies of the subscription apply |
+
+- The two never add up. A consumer can take the ownership back with
+  `@Consumer({ queue, retries: 'znight' })`.
+- The attempts come from `deliveryAttempt`, which Pub/Sub sets on subscriptions with a dead-letter policy.
+- Topics and subscriptions are created only with `provision: true`.
+- `PUBSUB_EMULATOR_HOST` targets the emulator. There is no delayed publishing.
+
+### Azure Service Bus {#azure-service-bus}
 
 ```ts
 import { MessagingPlugin } from '@znight/messaging'
@@ -183,20 +213,25 @@ MessagingPlugin.configure({
 })
 ```
 
-- **Redis Streams** (Redis 7.0+ or Valkey): `publish(queue)` adds an entry to the stream `queue`
-  (body, `id`, `type`, `key`, `content-type`, `timestamp` and `h:<header>` fields) and
-  `@Consumer(queue)` reads it through a consumer group (`znight`, or `@Consumer({ queue, group })`),
-  created at subscribe time. Redis has no redelivery policy, so Znight owns retries and dead letters:
-  a retry, a release or a dead letter adds a copy and acknowledges the original in one Lua script.
-  Retries and releases go to the retry stream of the group (`<queue>:retry:<group>`, with its delayed
-  sorted set), read next to the queue stream, so the other groups of a fan-out never see them; dead
-  letters go to the stream `<queue>.dlq`. Entries left pending by a crashed consumer are claimed back
-  (`XAUTOCLAIM`) after `claimIdleMs`, and their deliveries count as attempts. Delayed publishing goes
-  through the sorted set `<queue>:delayed`. A housekeeping pass trims what every group acknowledged
-  (`XTRIM MINID`, `keepAcknowledged: true` keeps it) and removes the consumers of crashed processes.
-  `maxLength` caps the streams (`MAXLEN ~`, regardless of the consumers: size it above any backlog),
-  `replicas` waits for replicas (`WAIT`). Built on ioredis, the most widespread Node.js Redis client;
-  Redis Cluster is not supported.
+`publish(queue)` sends to a queue or a topic. `@Consumer(queue)` receives from a queue, a topic subscription
+(`orders/billing`) or a dead-letter sub-queue (`orders/$deadletterqueue`). `entities` and `subscriptions`
+map the names.
+
+| `retries`            | Who owns redelivery                                                              |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `'znight'` (default) | Znight applies `@Retry`, and dead-letters to the native sub-queue                |
+| `'entity'`           | Every retryable failure is abandoned; `maxDeliveryCount` and the sub-queue apply |
+
+- **Delayed retries** are a scheduled copy on the queue. On a topic subscription, the message stays locked
+  during the delay instead.
+- **Terminal failures** go to the sub-queue at once, in both modes.
+- **Connection**: a connection string, or `fullyQualifiedNamespace` with a credential
+  (`DefaultAzureCredential` of `@azure/identity` by default).
+- **Entities** are checked at boot, and created only with `provision: true`.
+- **Sessions**: `key` is the session id of published messages. Consuming session-enabled entities is refused
+  for now.
+
+### Redis Streams {#redis-streams}
 
 ```ts
 import { MessagingPlugin } from '@znight/messaging'
@@ -207,12 +242,24 @@ MessagingPlugin.configure({
 })
 ```
 
-### NATS JetStream
+Redis 7.0+ or Valkey, through ioredis. Redis Cluster is not supported.
 
-`publish(queue)` publishes to a **subject** (the queue name, or `subjects` to map it) that a
-**stream** must capture, and resolves on the JetStream acknowledgement; the message id is the
-`Nats-Msg-Id`, so the stream deduplicates a message published twice. `@Consumer(queue)` reads a
-**durable pull consumer**, `<durablePrefix>-<queue>`, on the stream capturing the subject.
+`publish(queue)` adds an entry to the stream `queue`. `@Consumer(queue)` reads it through a consumer group:
+`znight`, or the one of `@Consumer({ queue, group })`.
+
+| Key                     | Holds                                                           |
+| ----------------------- | --------------------------------------------------------------- |
+| `<queue>`               | The messages                                                    |
+| `<queue>:retry:<group>` | The retries of a group, so that the other groups never see them |
+| `<queue>:delayed`       | The messages published with a `delay`                           |
+| `<queue>.dlq`           | The dead letters                                                |
+
+- **Crashed consumers**: their pending entries are claimed back after `claimIdleMs`, and count as attempts.
+- **Trimming**: what every group has acknowledged is removed, unless `keepAcknowledged: true`.
+- **`maxLength`** caps the streams whether or not the messages were consumed. Size it above any backlog.
+- **`replicas`** makes a write wait for that many replicas.
+
+### NATS JetStream
 
 ```ts
 import { MessagingPlugin } from '@znight/messaging'
@@ -227,36 +274,32 @@ MessagingPlugin.configure({
 })
 ```
 
-- **Consumers** are created when missing (explicit acks, `max_deliver: -1`, `ack_wait` 30 s,
-  `consumerConfig` for the rest) and only checked when they exist: a pull consumer with explicit
-  acks, filtering exactly the subject of the queue, whose `max_deliver` allows every attempt, or the
-  boot fails with [`ZNIGHT011`](/reference/error-codes#znight011). A stream named with `streams` or
-  `@Consumer({ stream })` must capture the subject. `@Consumer({ queue, durable, stream })` names them
-  for one consumer. Streams are only created with `provision: true` (one per missing subject).
-- **Settlements**: a confirmed double ack; retries are `nak(delay)`, and the attempts are JetStream's
-  delivery count; dead letters are a copy on `<queue>.dlq` (deduplicated per consumer, then
-  `term()`); releases are `nak()`. The ack wait is extended while a handler runs, and `concurrency`
-  bounds the messages each process fetches.
-- **`max_ack_pending`** bounds all replicas together, and a message waiting for a delayed retry
-  keeps its slot until it is redelivered: with long `@Retry` delays, raise it through
-  `consumerConfig` so that waiting retries never stop new deliveries.
-- **`max_deliver`**: when a consumer has a finite one, the driver listens to the `MAX_DELIVERIES`
-  advisories and dead-letters the messages JetStream stopped delivering (releases and expired ack
-  waits count as deliveries). Advisories are not stored: one published while no replica listens is
-  lost, and its message stays in the stream undelivered. Keep `-1` unless you need that bound.
-- **Headers** are NATS headers (trace context included); `Nats-*` headers reach JetStream on publish
-  (`Nats-TTL`...) and are hidden from handlers. No delayed publishing; order per subject with
-  `concurrency: 1`. On stop, the pull request in flight ends, the messages in flight are settled, and
-  the connection the driver created is drained.
+`publish(queue)` publishes to a **subject**: the queue name, or the one `subjects` maps it to. A **stream**
+must capture that subject. JetStream drops a message published twice with the same id.
 
-Every option is in the
-[package README](https://github.com/znight-org/znight/tree/main/packages/messaging#nats-jetstream).
+`@Consumer(queue)` reads a **durable pull consumer** named `<durablePrefix>-<queue>`.
+
+- **Consumers** are created when missing. An existing one is checked at boot: a pull consumer with explicit
+  acks, on the subject of the queue, whose `max_deliver` allows every attempt. Otherwise the boot fails with
+  [`ZNIGHT011`](/reference/error-codes#znight011).
+- **Streams** are created only with `provision: true`. `@Consumer({ queue, durable, stream })` names them
+  for one consumer.
+- **Dead letters** are a copy on `<queue>.dlq`.
+- **Headers** are NATS headers. You can publish `Nats-*` headers such as `Nats-TTL`; handlers do not see them.
+- **Limits**: no delayed publishing. Order is kept per subject with `concurrency: 1`.
+
+::: warning Two consumer settings to check
+
+- **`max_ack_pending`** bounds all the replicas together, and a message waiting for a retry keeps its slot.
+  With long `@Retry` delays, raise it through `consumerConfig`, or waiting retries stop new deliveries.
+- **`max_deliver`**: keep `-1`. With a finite value, JetStream stops delivering a message by itself. The
+  driver then dead-letters it, but only if a replica is listening at that moment.
+  :::
 
 ### Oracle Cloud Infrastructure Streaming
 
-OCI Streaming exposes a Kafka-compatible endpoint, so the Kafka driver works with it: point
-`bootstrapBrokers` at the stream pool and authenticate with SASL `PLAIN` over TLS, the user being
-`<tenancy>/<user>/<stream pool OCID>` and the password an auth token.
+OCI Streaming exposes a Kafka-compatible endpoint, so the Kafka driver works with it. The user is
+`<tenancy>/<user>/<stream pool OCID>` and the password an auth token:
 
 ```ts
 import { kafka } from '@znight/messaging/kafka'
@@ -270,69 +313,59 @@ kafka({
 })
 ```
 
-The topics the driver uses are streams of that pool: the consumed topics, the retry topic of each
-consumer group (`<group>.retry`) and the dead-letter topics (`<topic>.dlq`). Create them beforehand,
-or let `createTopics` create them where the pool allows it. Azure Event Hubs, Kafka-compatible too,
-works the same way. OCI Queue has no first-party driver ([RFC 0014](../../rfcs/0014-messaging-drivers.md)):
-a third-party driver can cover it.
+The topics are streams of that pool. Create them beforehand, or let `createTopics` do it where the pool
+allows it:
 
-### Writing your own driver
+- the topics you consume;
+- `<group>.retry`, the retry topic of each consumer group;
+- `<topic>.dlq`, the dead-letter topics.
 
-A driver is an object implementing `MessagingDriver`; its types are exported from
-`@znight/messaging` and the contract is public ([RFC 0014](../../rfcs/0014-messaging-drivers.md),
-[specification §9.2](/contributing/architecture)). Drivers are runtime-only: no compiler extension, no manifest, just a package
-exporting a factory that applications pass to `MessagingPlugin.configure({ driver })`.
+Azure Event Hubs, Kafka-compatible too, works the same way. OCI Queue has no first-party driver
+([RFC 0014](../../rfcs/0014-messaging-drivers.md)).
 
-| Member                            | What it does                                                                                                                                                   |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                            | Short name (`acme`), exposed as `InboundMessage.driver`.                                                                                                       |
-| `capabilities`                    | `nativeDelay`, `maxNativeDelayMs`, `maxInProcessDelayMs`, `deliveryCount` (`'native'` or `'header'`), `maxPublishDelayMs` (`0`: no delayed publishing).        |
-| `connect({ logger })`             | Opens the connection, in `onBootstrap`. The logger is for background failures (lost connection, polling errors).                                               |
-| `subscribe(queue, handler, opts)` | Verifies the queue and its dead-letter destination, then calls `handler(delivery)` for each message, with at most `opts.concurrency` pending handler promises. |
-| `publish(queue, message)`         | Resolves once the broker **confirmed** the message; `message.delayMs > 0` asks for a delayed delivery.                                                         |
-| `deadLetterName(queue)`           | Default dead-letter destination (`orders.dlq`, `orders-dlq`...).                                                                                               |
-| `close()`                         | Closes the subscriptions and the connection, in `onDispose`. Idempotent.                                                                                       |
+## Concurrency
 
-**Lifecycle.** `connect` runs once in `onBootstrap`, after the plugin validated every `@Retry` policy
-against `capabilities` (ZNIGHT011 otherwise: the runtime never asks for more than the driver
-declares). `onStart` subscribes each consumer, with `SubscribeOptions` (`consumer`, `concurrency`,
-`deadLetterQueue`, `maxAttempts`, `retryDelays`, and the driver options of `@Consumer({ queue,
-...options })`). On stop, the runtime calls `subscription.cancel()` (stop receiving), releases the
-deliveries waiting for an in-process retry, waits for the handlers in flight, then calls
-`subscription.close()`; `close()` comes last, in `onDispose`.
+`@Consumer({ queue, concurrency })` bounds how many messages of a consumer are handled at once. The default is
+1, or `defaults.concurrency`. Each delivery has its own request scope
+([Concurrency and per-message scope](/guide/messaging#concurrency)).
 
-**Settlement.** Each `DriverDelivery` (`id`, `body`, `contentType`, `headers`, `type`, `key`,
-`attempt`, `redelivered`, `timestamp`, `raw`) gets exactly one settlement, possibly followed by
-`release()` when it failed, and each one resolves once the broker acknowledged it:
+## Testing
 
-- `ack()`: the message was handled.
-- `retry({ attempt, delayMs })`: redeliver it as attempt `attempt` after `delayMs`. The copy (or the
-  native redelivery) must be durable before the original is settled: at-least-once, never
-  at-most-once. Waits up to `maxInProcessDelayMs` happen in the runtime, which then asks for
-  `delayMs: 0`.
-- `deadLetter({ queue, reason, error, attempt })`: publish the copy to `queue` with
-  `deadLetterHeaders(headers, request, originalQueue)` (the original headers minus
-  `x-znight-attempt`, plus the reason, the error, the original queue and the attempts), then settle
-  the original. `queue` is `undefined` when dead-lettering is disabled: reject the message natively
-  (so that a broker dead-letter policy applies) or discard it. A subscription whose broker
-  dead-letters by its own policy reports `nativeDeadLetter: true`.
-- `release()`: give the message back for a later redelivery without settling it. Never lose it.
+Use the in-memory driver, `memory()`, to test an application without a broker. Its methods drive and inspect
+the messages: `send()`, `idle()`, `settlements()`, `published()`, `deadLetters()`, `pending()` and `fail()`.
 
-**Attempts.** `attempt` is 1-based: the broker's delivery count (`deliveryCount: 'native'`), or the
-`x-znight-attempt` header of the copies `retry` publishes (`deliveryCount: 'header'`, read it with
-`attemptFromHeaders()`), or both combined.
+[Testing](/guide/messaging#testing) in the guide covers it, along with unit tests of handlers and integration
+tests against real brokers.
 
-**Headers and trace context.** Carry every header verbatim, both ways, as strings: Znight's
-(`x-znight-*`), the application's, and the trace context `@znight/observability` writes in the
-`messaging:publish` hook (`traceparent`, `tracestate`, whatever the configured propagator writes), which it reads back on delivery.
-A broker that renames headers maps them back. `id`, `type`, `key`, `contentType` and `timestamp`
-survive the round trip, in message properties or in `x-znight-*` headers (`MessagingHeaders`).
+## Writing your own driver
 
-**Shutdown.** `cancel()` stops receiving. `close()` waits for the deliveries in flight to settle and
-gives back what was received but not handed to the runtime.
+A driver is an object implementing `MessagingDriver`. It is runtime-only: a package exporting a factory, which
+applications pass to `MessagingPlugin.configure({ driver })`. The contract is public
+([RFC 0014](../../rfcs/0014-messaging-drivers.md), [specification §9.2](/contributing/architecture)).
 
-A minimal driver over an in-process broker (a real driver holds a client instead), run by the
-conformance kit in this package's tests:
+| Member                            | What it does                                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `name`                            | Short name (`acme`), exposed as `InboundMessage.driver`                                        |
+| `capabilities`                    | What the broker can do (below)                                                                 |
+| `connect({ logger })`             | Opens the connection. The logger is for background failures                                    |
+| `subscribe(queue, handler, opts)` | Verifies the queue and its dead-letter destination, then calls `handler(delivery)` per message |
+| `publish(queue, message)`         | Resolves once the broker **confirmed** the message; `message.delayMs > 0` asks for a delay     |
+| `deadLetterName(queue)`           | Default dead-letter destination (`orders.dlq`, `orders-dlq`...)                                |
+| `close()`                         | Closes the subscriptions and the connection. Idempotent                                        |
+
+| Capability            | Meaning                                                               |
+| --------------------- | --------------------------------------------------------------------- |
+| `nativeDelay`         | The broker can delay a redelivery                                     |
+| `maxNativeDelayMs`    | The longest delay it accepts                                          |
+| `maxInProcessDelayMs` | The longest retry delay the runtime waits in the process              |
+| `deliveryCount`       | `'native'`: the broker counts the attempts; `'header'`: a header does |
+| `maxPublishDelayMs`   | The longest publishing delay; `0` for no delayed publishing           |
+
+### A minimal driver {#minimal-driver}
+
+This one runs over an in-process broker; a real driver holds a client instead. It passes the conformance kit.
+
+::: details The code of the driver
 
 <!-- sample: packages/messaging/test/testing/local-driver.ts -->
 
@@ -489,12 +522,55 @@ function toDelivery(broker: LocalBroker, queue: string, message: OutboundMessage
 }
 ```
 
-**Conformance kit.** `describeDriverConformance()` of `@znight/messaging/testing` registers the
-scenarios every first-party driver passes: publishing and consuming with type routing, headers and
-trace context; retries in-process then native; dead letters (last attempt, non-retryable error,
-validation) and their headers; concurrency; pending retries released on stop and redelivered after a
-restart; delayed publishing honoured, or refused when `maxPublishDelayMs` is `0`. It takes the
-`describe` and `it` of your test framework (`bun:test`, Vitest, Jest) and asserts with `node:assert`:
+:::
+
+### Lifecycle {#driver-lifecycle}
+
+1. The plugin validates every `@Retry` policy against `capabilities`. The runtime never asks for more than the
+   driver declares.
+2. `connect()` runs once, in `onBootstrap`.
+3. `onStart` calls `subscribe()` for each consumer. The options hold `concurrency`, `deadLetterQueue`,
+   `maxAttempts`, `retryDelays`, `consumer`, and the driver options of `@Consumer({ queue, ...options })`. Never
+   have more than `concurrency` pending handler promises.
+4. On stop, `subscription.cancel()` stops receiving. The runtime releases the deliveries waiting for a retry and
+   awaits the handlers in flight. `subscription.close()` then gives back what was received but not handed over.
+5. `close()` comes last, in `onDispose`.
+
+### Settlement {#driver-settlement}
+
+Each delivery gets exactly one settlement. A failed one may be followed by `release()`. Each promise resolves
+once the broker acknowledged it.
+
+| Settlement                                      | What to do                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------- |
+| `ack()`                                         | The message was handled                                     |
+| `retry({ attempt, delayMs })`                   | Redeliver it as attempt `attempt`, after `delayMs`          |
+| `deadLetter({ queue, reason, error, attempt })` | Publish a copy to `queue`, then settle the original         |
+| `release()`                                     | Give the message back for a later redelivery. Never lose it |
+
+- **`retry()`**: the copy, or the native redelivery, must be durable before the original is settled. The runtime
+  waits the short delays itself, and then asks for `delayMs: 0`.
+- **`deadLetter()`**: build the headers with `deadLetterHeaders(headers, request, originalQueue)`. When `queue`
+  is `undefined`, dead-lettering is disabled: reject the message natively, or discard it. A subscription whose
+  broker dead-letters by its own policy reports `nativeDeadLetter: true`.
+
+### What a delivery carries {#driver-delivery}
+
+A `DriverDelivery` has `id`, `body`, `contentType`, `headers`, `type`, `key`, `attempt`, `redelivered`,
+`timestamp` and `raw`.
+
+- **Attempts** start at 1. Read them from the broker, or from the `x-znight-attempt` header with
+  `attemptFromHeaders()`, or combine both.
+- **Headers** go through verbatim, both ways, as strings: the `x-znight-*` ones, the application's and the trace
+  context (`traceparent`, `tracestate`). If the broker renames headers, map them back.
+- **The other fields** (`id`, `type`, `key`, `contentType`, `timestamp`) survive the round trip, in message
+  properties or in `x-znight-*` headers (`MessagingHeaders`).
+
+### Conformance kit {#conformance-kit}
+
+`describeDriverConformance()` of `@znight/messaging/testing` registers the scenarios every first-party driver
+passes: routing, headers, retries, dead letters, concurrency, shutdown and delayed publishing. It takes the
+`describe` and `it` of your test framework:
 
 ```ts
 import { describeDriverConformance } from '@znight/messaging/testing'
@@ -513,43 +589,28 @@ describeDriverConformance({
 })
 ```
 
-| Option                            | Default   | Description                                                                                   |
-| --------------------------------- | --------- | --------------------------------------------------------------------------------------------- |
-| `name`                            | —         | Name in the scenario names (`acme driver conformance`).                                       |
-| `driver(overrides)`               | —         | A driver for one application. Must honour `overrides.maxInProcessDelayMs` (see below).        |
-| `test`                            | —         | `{ describe, it }` of the test framework (`it(name, body, timeoutMs)`).                       |
-| `prepareQueue(queue, deadLetter)` | none      | Creates a queue and its dead-letter destination before a scenario uses them.                  |
-| `consumerOptions(queue)`          | none      | Driver options of `@Consumer` (a consumer group...).                                          |
-| `nativeDelayMs`                   | `1000`    | Shortest native retry delay the broker honours precisely (whole seconds for SQS and Pub/Sub). |
-| `timeoutMs`                       | `120_000` | Timeout of each scenario; its waits give up a quarter of it (at most 10 s) earlier.           |
+| Option                            | Default   | Description                                                                 |
+| --------------------------------- | --------- | --------------------------------------------------------------------------- |
+| `name`                            | —         | Name in the scenario names (`acme driver conformance`)                      |
+| `driver(overrides)`               | —         | A driver for one application                                                |
+| `test`                            | —         | `{ describe, it }` of the test framework (`it(name, body, timeoutMs)`)      |
+| `prepareQueue(queue, deadLetter)` | none      | Creates a queue and its dead-letter destination before a scenario uses them |
+| `consumerOptions(queue)`          | none      | Driver options of `@Consumer` (a consumer group...)                         |
+| `nativeDelayMs`                   | `1000`    | Shortest native retry delay the broker honours precisely                    |
+| `timeoutMs`                       | `120_000` | Timeout of each scenario                                                    |
 
-`overrides.maxInProcessDelayMs` is the in-process retry budget a scenario needs: the retry scenario
-sets it below its second retry delay to force a native retry, the restart scenario above its retry
-delay (1 s) so that a retry is pending in-process when the application stops and `release()` must
-give it back. A driver that keeps another budget fails these scenarios with an explanation. For an
-in-process broker held by the driver instance, return the same instance for the same overrides (it
-is connected again after `close()`).
+- **Honour `overrides.maxInProcessDelayMs`.** The retry scenario lowers it to force a native retry, and the
+  restart scenario raises it to have a retry pending when the application stops. A driver that keeps its own value
+  fails with an explanation.
+- **In-process brokers**: return the same driver instance for the same overrides. It is connected again after
+  `close()`.
+- **In CI**, run the kit against a real broker (Testcontainers) or an emulator. A failed scenario names what it
+  was waiting for.
 
-Run it against a real broker (Testcontainers, an emulator) in CI. Each scenario stops the
-applications it started, whatever its outcome; its waits give up before `timeoutMs`, so a failure
-names what it waited for instead of surfacing as a framework timeout.
+### Publish the package {#publish-a-driver}
 
-**Publishing.** Name the package `znight-messaging-<broker>` (or `@<scope>/znight-messaging-<broker>`)
-and export a factory (`acme(options)`) and the driver class. Declare `@znight/messaging` as a peer
-dependency on the minor you test against (for instance `^0.7.4`: before 1.0, a minor release may change the
-contract, and the changelog says so), and the broker client as a dependency, or as a peer dependency
-when applications configure it themselves. Ship ESM, run on Node.js 24+ and Bun 1.3+, and run the
-conformance kit in your CI.
-
-## Concurrency
-
-`@Consumer({ queue, concurrency })` (plugin default `defaults.concurrency`, 1) bounds the messages of
-a consumer handled at once; each delivery has its own request scope
-([Concurrency and per-message scope](/guide/messaging#concurrency)).
-
-## Testing
-
-Moved to [Testing](/guide/messaging#testing) in the Messaging guide: unit tests of handlers with
-`TestBed`, application tests with the in-memory driver (`memory()`: `send()`, `idle()`,
-`settlements()`, `published()`, `deadLetters()`, `pending()`, `fail()`), and integration tests against
-real brokers with Testcontainers.
+- Name it `znight-messaging-<broker>`, or `@<scope>/znight-messaging-<broker>`.
+- Export a factory (`acme(options)`) and the driver class. Ship ESM, for Node.js 24+ and Bun 1.3+.
+- Declare `@znight/messaging` as a peer dependency, on the minor you test against (`^0.9.0`). Before 1.0, a minor
+  release may change the contract, and the changelog says so.
+- Declare the broker client as a dependency, or as a peer dependency when applications configure it themselves.

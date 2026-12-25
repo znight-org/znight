@@ -4,22 +4,16 @@ description: "@znight/schedule - cron, interval and timeout jobs validated at bu
 
 # @znight/schedule <Badge type="tip" text="available" />
 
-Scheduled jobs for Znight, with the API NestJS users know (`@Cron`, `@Interval`, `@Timeout`, a
-registry) and the guarantees of a compile-time framework:
+Scheduled jobs for Znight, with the decorators NestJS users know: `@Cron`, `@Interval` and `@Timeout`.
 
-- **Checked at build time.** Cron expressions, durations, time zones, options, job names and method
-  signatures are validated by the compiler, with a caret under the faulty field
-  ([`ZNIGHT040`](/reference/error-codes#znight040)).
-- **One cron engine, no dependency.** The compiler and the runtime share the same engine, so the
-  build and the process agree on every expression, on Node.js 24+ and Bun 1.3+. UTC by default,
-  IANA time zones, written rules for daylight saving time.
-- **Robust at runtime.** One timer for every job, resynchronised with the wall clock; overlapping
-  runs skipped by default; `maxDuration` and `ctx.signal` to bound runs; running jobs aborted and
-  drained on shutdown.
-- **One runner across instances.** With a lock store, an occurrence runs on one instance only, even
-  with clock skew between them.
-- **Observable and testable.** A `schedule:run` hook for logs, metrics and traces, and a virtual
-  clock for deterministic tests.
+- **Checked at build time.** A wrong cron expression, duration, time zone or job name fails the build,
+  with a caret under the faulty field.
+- **No surprise at runtime.** Overlapping runs are skipped by default, runs can be bounded, and the
+  shutdown drains the running jobs.
+- **One runner across instances.** With a lock store, each occurrence runs on one instance only.
+- **Testable.** A virtual clock makes time-based tests deterministic.
+
+The cron engine is built in, and runs on Node.js 24+ and Bun 1.3+.
 
 ```sh
 npm install @znight/schedule
@@ -60,8 +54,8 @@ const app = await createApplication({
 await app.start() // the process stays alive while the scheduler runs; SIGTERM drains running jobs
 ```
 
-A class with jobs needs no decorator: it becomes a singleton provider with constructor injection,
-like a guard (use `@Injectable({ scope })` for another scope). A mistake fails the build:
+A class with jobs needs no decorator: it becomes a singleton provider with constructor injection. Add
+`@Injectable({ scope })` for another scope. A mistake fails the build:
 
 ```txt
 ✗ ZNIGHT040: Invalid cron expression for job 'digest.daily': hour 25 is out of range (0-23)
@@ -100,14 +94,14 @@ export class OutboxJobs {
 }
 ```
 
-- A job method takes no parameter, or one `ctx: JobContext` (`job`, `runId`, `trigger`,
-  `scheduledAt`, `startedAt`, `previous`, `signal`). Its promise is awaited.
-- The default name is `<Class>.<method>` (`OutboxJobs.refresh`). Names are unique across the
-  application and its libraries; a method with several triggers names each of them.
-- Arguments are static (literals and constants). Values that depend on the environment go through
-  the plugin's `jobs` option, validated at boot.
-- `JobContext` is also a request-scoped value: each run has its own scope, so request-scoped
-  providers work in jobs (`HttpContext` does not exist there).
+- **Signature.** A job method takes no parameter, or one `ctx: JobContext`: `job`, `runId`, `trigger`,
+  `scheduledAt`, `startedAt`, `previous` and `signal`. Its promise is awaited.
+- **Names** are unique across the application and its libraries. A method with several triggers names
+  each of them.
+- **Arguments** are literals and constants. For values that depend on the environment, use the
+  [`jobs` option](#plugin-options) of the plugin.
+- **Scope.** Each run has its own request scope, so request-scoped providers work in jobs. There is no
+  `HttpContext` in it.
 
 | Option        | `@Cron` | `@Interval` | `@Timeout` | Default                                             |
 | ------------- | ------- | ----------- | ---------- | --------------------------------------------------- |
@@ -123,19 +117,30 @@ Durations are milliseconds or a number with a unit: `'500ms'`, `'30s'`, `'5m'`, 
 
 ## Cron expressions and time zones
 
-Five fields (`minute hour day-of-month month day-of-week`), or six with seconds first. Each field is
-`*`, a value, a range `a-b`, a step `*/s` or `a-b/s`, or a list of those; months and days accept
-names (`JAN`, `MON-FRI`). Also `L` (last day of the month), `5L` (last Friday), `MON#2` (second
-Monday) and the nicknames `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly`. When both the day of
-month and the day of week are restricted, either one matches, as in classic cron.
+An expression has five fields, or six with the seconds first:
+`minute hour day-of-month month day-of-week`.
 
-- **UTC by default.** Set `timeZone` per job (an IANA name, `'UTC'`, `'local'` or an offset such as
-  `'+05:30'`), or for every cron job with the plugin's `timeZone`.
-- **Daylight saving time.** A local time skipped in spring fires once, right after the gap; a local
-  time repeated in autumn fires once, at its first occurrence. A daily job never runs twice nor gets
-  skipped on a DST day, and sub-hourly jobs keep their real-time rhythm.
+| Syntax                                                | Meaning                                         |
+| ----------------------------------------------------- | ----------------------------------------------- |
+| `*`, `5`, `1-5`, `1,15`                               | Any value, a value, a range, a list             |
+| `*/10`, `8-18/2`                                      | A step                                          |
+| `JAN`, `MON-FRI`                                      | Names of months and days                        |
+| `L`                                                   | The last day of the month                       |
+| `5L`, `MON#2`                                         | The last Friday, the second Monday of the month |
+| `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly` | Nicknames                                       |
 
-The engine is public, for validating schedules entered by users with the same rules:
+When both the day of month and the day of week are restricted, either one matches, as in classic cron.
+
+**Time zones.** Cron jobs run in UTC. Set `timeZone` per job, or for every job in the plugin: an IANA
+name, `'UTC'`, `'local'`, or an offset such as `'+05:30'`.
+
+**Daylight saving time.** A daily job never runs twice, and is never skipped:
+
+- a local time skipped in spring fires once, right after the gap;
+- a local time repeated in autumn fires once, at its first occurrence;
+- sub-hourly jobs keep their real-time rhythm.
+
+The engine is public. Use it to validate the schedules your users enter, with the same rules:
 
 ```ts
 import { parseCron, parseDuration } from '@znight/schedule'
@@ -149,14 +154,17 @@ parseDuration('1.5h') // 5_400_000
 
 `SchedulePlugin.configure(options)`, or a function of the container:
 
-| Option           | Default | Description                                                                                        |
-| ---------------- | ------- | -------------------------------------------------------------------------------------------------- |
-| `enabled`        | `true`  | `false`: nothing is scheduled (web-only replicas); the registry still triggers jobs                |
-| `timeZone`       | `'UTC'` | Default zone of cron jobs                                                                          |
-| `lock`           | none    | A lock store, or `{ store, ttl, keyPrefix, owner }` (one runner per occurrence)                    |
-| `jobs`           | —       | Per-job overrides by name: `{ enabled, cron, timeZone, every, delay, overlap, lock, maxDuration }` |
-| `drainTimeoutMs` | `4000`  | Maximum wait for running jobs on shutdown                                                          |
-| `clock`          | system  | Time source and timers (a test clock in tests)                                                     |
+| Option           | Default | Description                                                                        |
+| ---------------- | ------- | ---------------------------------------------------------------------------------- |
+| `enabled`        | `true`  | `false` schedules nothing (web-only replicas); the registry can still trigger jobs |
+| `timeZone`       | `'UTC'` | Default zone of cron jobs                                                          |
+| `lock`           | none    | A lock store, or `{ store, ttl, keyPrefix, owner }`                                |
+| `jobs`           | none    | Overrides by job name, validated at boot (below)                                   |
+| `drainTimeoutMs` | `4000`  | Maximum wait for running jobs on shutdown                                          |
+| `clock`          | system  | Time source and timers: a test clock in tests                                      |
+
+An entry of `jobs` can set `enabled`, `cron`, `timeZone`, `every`, `delay`, `overlap`, `lock` and
+`maxDuration`.
 
 ```ts
 SchedulePlugin.configure(container => {
@@ -169,28 +177,33 @@ SchedulePlugin.configure(container => {
 })
 ```
 
-Put `SchedulePlugin` before `HttpPlugin`: plugins stop in reverse order, so the server stops taking
-requests first, then running jobs are drained.
+Put `SchedulePlugin` before `HttpPlugin`. Plugins stop in reverse order: the server stops taking requests
+first, then the running jobs are drained.
 
 ## One runner across instances
 
-Without a lock store, every instance runs every job: right for a single instance and for
-per-instance work. With replicas, configure a store shared by the instances: jobs are then locked by
-default, and each occurrence runs once across the fleet (opt out with `lock: false`). A store
-implements one method, `acquire(key, { owner, occurrence, ttlMs })`, which claims an occurrence of a
-job and returns a lease to extend and release. `memoryLockStore()` serves a single process and
-tests; for a fleet, implement the interface on a database or Redis shared by the instances (the
-[package README](../../packages/schedule/README.md) describes the contract and the conformance
-scenarios a store must pass; the package tests a Postgres recipe,
-[`postgres-lock-store.ts`](../../packages/schedule/test/integration/postgres-lock-store.ts), and a
-Redis one, [`redis-lock-store.ts`](../../packages/schedule/test/integration/redis-lock-store.ts), to
-copy into your application). A job declaring `lock: true` without a store fails the boot
-([`ZNIGHT043`](/reference/error-codes#znight043)).
+Without a lock store, every instance runs every job. That is right for a single instance, and for work
+that each instance must do.
+
+With several replicas, give the plugin a store they share. Jobs are then locked by default, and each
+occurrence runs once across the fleet. `lock: false` opts a job out. A job with `lock: true` and no store
+fails the boot ([`ZNIGHT043`](/reference/error-codes#znight043)).
+
+| Store                                                                                       | For                                                |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `memoryLockStore()`                                                                         | A single process, and tests                        |
+| [`postgres-lock-store.ts`](../../packages/schedule/test/integration/postgres-lock-store.ts) | A tested Postgres recipe to copy into your project |
+| [`redis-lock-store.ts`](../../packages/schedule/test/integration/redis-lock-store.ts)       | A tested Redis recipe to copy into your project    |
+
+To write another one, implement one method: `acquire(key, { owner, occurrence, ttlMs })` claims an
+occurrence and returns a lease to extend and release. The
+[package README](../../packages/schedule/README.md) describes the contract, and the conformance scenarios
+a store must pass.
 
 ## Dynamic jobs
 
-`SchedulerRegistry` is injectable. It lists, triggers, pauses and reschedules the decorated jobs,
-and adds jobs at runtime:
+Inject `SchedulerRegistry` to list, trigger, pause and reschedule the decorated jobs, or to add jobs at
+runtime:
 
 ```ts
 import { Injectable, type OnReady } from '@znight/core'
@@ -214,16 +227,16 @@ export class MonitorScheduler implements OnReady {
 }
 ```
 
-`registry.trigger(name)` runs a job now through the whole pipeline (overlap, lock, scope, hooks) and
-resolves with the result of the run; an admin endpoint is a few lines of application code.
+`registry.trigger(name)` runs a job now, through the whole pipeline: overlap, lock, scope and hooks. It
+resolves with the result of the run, so an admin endpoint takes a few lines.
 
 ## Observability and testing
 
-Every occurrence goes through the `schedule:run` hook of `@znight/core` (job, trigger, scheduled
-time, outcome, error), which logs, metrics and tracing observe like HTTP requests and messages.
+Every occurrence goes through the `schedule:run` hook of `@znight/core`.
+[`@znight/observability`](/packages/observability#scheduled-runs) turns it into logs, metrics and traces.
 
-`TestApp` creates the job hosts at boot like controllers and consumers. Tests that do not exercise
-the schedule pass `SchedulePlugin.configure({ enabled: false })` and can still run a job on demand:
+In tests, `SchedulePlugin.configure({ enabled: false })` keeps the schedule quiet. You can still run a job
+on demand:
 
 ```ts
 import { SchedulePlugin, SchedulerRegistry } from '@znight/schedule'
@@ -240,11 +253,10 @@ test('a manual run goes through the whole pipeline', async () => {
 })
 ```
 
-A virtual clock makes time-based tests deterministic: time only moves when the test advances it,
-and advancing waits for the runs it started, real I/O included (a run that makes no progress for
-`settleTimeoutMs` of real time, 1 000 ms by default, is no longer waited for:
-`createTestClock(start, { settleTimeoutMs })`). The test clock, a `JobContext` factory for unit tests
-and the conformance scenarios of lock stores are described in the
+To test the schedule itself, use a virtual clock: `createTestClock(start)` of
+`@znight/schedule/testing`. Time moves only when the test advances it, and advancing waits for the runs it
+started. A run that makes no progress for 1 000 ms of real time is no longer waited for
+(`settleTimeoutMs`). See [Testing jobs](/guide/scheduling#testing) and the
 [package README](../../packages/schedule/README.md).
 
 ## Coming from `@nestjs/schedule`

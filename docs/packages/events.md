@@ -4,16 +4,8 @@ description: "@znight/events - in-process application events: listeners found an
 
 # @znight/events <Badge type="tip" text="available" />
 
-In-process application events, with the guarantees of a compile-time framework:
-
-- **Typed by classes.** An event is an instance of any class; a listener is a provider method marked
-  `@OnEvent()` whose parameter type is the event class, a union of classes or a base class.
-- **Checked at build time.** Interfaces, type aliases, generic events, string names and invalid
-  options are build errors ([`ZNIGHT070`](/reference/error-codes#znight070)); so is a detached listener
-  depending on a request-scoped value.
-- **Inline or detached.** Inline listeners run in order in the publisher's scope and fail its
-  operation; detached ones run after it, in their own scope, with errors reported.
-- **Zero cost when unused.** An application without `@OnEvent` generates the same module as before.
+In-process application events. An event is an instance of a class, and the compiler finds its listeners from the
+type of their parameter.
 
 ::: tip Guide
 This page is the reference. To publish and listen to events step by step, read the
@@ -28,7 +20,7 @@ npm install @znight/events
 
 ```ts
 import { EventsPlugin } from '@znight/events'
-import { createApplication } from './.znight/container.generated.ts'
+import { createApplication } from './.znight/container.generated.js'
 
 const app = await createApplication({
   plugins: [EventsPlugin.configure()], // list it before HttpPlugin, MessagingPlugin, SchedulePlugin
@@ -37,14 +29,17 @@ const app = await createApplication({
 
 ## `@OnEvent(options?)`
 
-| Option     | Type      | Default | Effect                                                                |
-| ---------- | --------- | ------- | --------------------------------------------------------------------- |
-| `order`    | integer   | `0`     | Lower runs first; ties are broken by provider token, then method name |
-| `detached` | `boolean` | `false` | After the publication, in a fresh scope, errors reported not rethrown |
+Marks a method of a provider as a listener. Its parameter is an event class, a union of classes, or a base class
+to receive every subclass.
+
+| Option     | Default | Effect                                                                       |
+| ---------- | ------- | ---------------------------------------------------------------------------- |
+| `order`    | `0`     | Lower runs first. Ties are broken by provider token, then by method name     |
+| `detached` | `false` | Run after the publication, in a fresh scope. Errors are reported, not thrown |
 
 ```ts
 import { OnEvent } from '@znight/events'
-import { UserCreated, UserEvent } from './user.events.ts'
+import { UserCreated, UserEvent } from './user.events.js'
 
 export class Audit {
   @OnEvent({ order: 100 })
@@ -61,6 +56,9 @@ export class WelcomeMail {
 }
 ```
 
+These are build errors ([`ZNIGHT070`](/reference/error-codes#znight070)): a parameter typed with an interface, a
+type alias or a generic class, an invalid option, and a detached listener that depends on a request value.
+
 ## `EventPublisher`
 
 | Method           | Returns         | Errors                                                                      |
@@ -68,8 +66,8 @@ export class WelcomeMail {
 | `publish(event)` | `Promise<void>` | Rejects with the first inline error, unchanged; detached errors → `onError` |
 | `emit(event)`    | `void`          | Every error → `onError`                                                     |
 
-A plain object or a primitive is a `TypeError`. Before `EventsPlugin` is bootstrapped (in a provider
-constructor) and once it is disposed: [`ZNIGHT021`](/reference/error-codes#znight021).
+Publishing a plain object or a primitive throws a `TypeError`. Publishing before the plugin is ready, in a
+constructor for example, or after it is disposed, throws [`ZNIGHT021`](/reference/error-codes#znight021).
 
 ## `EventsPlugin.configure(options?)`
 
@@ -78,32 +76,36 @@ constructor) and once it is disposed: [`ZNIGHT021`](/reference/error-codes#znigh
 | `onError`        | `logger.error(...)` | `(error, { event, eventName, listener, detached, mode }) => unknown`            |
 | `drainTimeoutMs` | `4000`              | How long `onStop` waits for detached listeners in flight (`Infinity`: no limit) |
 
-The application gives each `onStop` at most `shutdown.hookTimeoutMs` (5 s by default) within
-`shutdown.timeoutMs` (10 s): keep `drainTimeoutMs` below it, or raise both
-(`Application.create({ shutdown: { hookTimeoutMs: 12_000, timeoutMs: 15_000 } })`), otherwise the
-stop times out and fails with [`ZNIGHT021`](/reference/error-codes#znight021).
+Keep `drainTimeoutMs` below the `hookTimeoutMs` of the [application shutdown](/guide/lifecycle#shutdown-timeouts)
+(5 s by default), or raise both. Otherwise the stop fails with [`ZNIGHT021`](/reference/error-codes#znight021).
 
 ## Testing
 
 ```ts
 import { recordEvents } from '@znight/events/testing'
 
-const events = recordEvents(test)
-await events.idle()
-events.of(UserCreated)
-events.failures()
+const events = recordEvents(app) // a TestApp or an Application
+await events.idle() // wait for the detached listeners
+events.of(UserCreated) // the events of this class
+events.failures() // the errors of the listeners
 ```
 
-`EventPublisher` is auto-mocked by `TestBed`; listener hosts are instantiated by `TestApp`.
+`TestBed` mocks `EventPublisher` for you.
 
 ## Hooks
 
-`events:publish` (`EventPublishEvent`: `event`, `payload`, `mode`, `inline`, `detached`, `error`,
-`failedListener`) and `events:listener` (`EventListenerEvent`: `event`, `payload`, `listener`,
-`detached`, `error`), built only when observed.
+| Hook              | Event                | Fields                                                                      |
+| ----------------- | -------------------- | --------------------------------------------------------------------------- |
+| `events:publish`  | `EventPublishEvent`  | `event`, `payload`, `mode`, `inline`, `detached`, `error`, `failedListener` |
+| `events:listener` | `EventListenerEvent` | `event`, `payload`, `listener`, `detached`, `error`                         |
+
+See [Hooks](/guide/plugins#hooks).
 
 ## Limitations
 
-In-process, not durable, no retries, no transaction phases, no concurrency limit for detached
-listeners. See [the guide](/guide/events#transactions) for the transaction recipes and the relay to
-`@znight/messaging`.
+- Events stay in the process, and are lost when it crashes.
+- There are no retries, and no limit on how many detached listeners run at once.
+- Listeners know nothing about your transactions.
+
+The guide has recipes for [transactions](/guide/events#transactions) and for the
+[relay to a broker](/guide/events#relay-to-a-message-broker).
