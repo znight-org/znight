@@ -20,11 +20,7 @@ import { quote } from './syntax.ts'
 
 /** A value the literal emitter accepts. */
 export type LiteralValue =
-  | StaticValue
-  | RegExp
-  | Date
-  | readonly LiteralValue[]
-  | { readonly [key: string]: LiteralValue }
+  StaticValue | RegExp | Date | readonly LiteralValue[] | { readonly [key: string]: LiteralValue }
 
 /** Prints a number (`-0`, `NaN`, `Infinity`, `-Infinity` included). */
 export function numberLiteral(value: number): string {

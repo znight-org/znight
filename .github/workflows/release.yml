@@ -48,7 +48,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Create or update the pull request
         id: changesets
-        uses: changesets/action@v2.1.2
+        uses: changesets/action@v2.2.0
         with:
           version-script: bun run version
           commit-message: "chore: version packages"

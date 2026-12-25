@@ -26,15 +26,7 @@ import { spanOf } from './parse.ts'
 
 /** Kind of a declaration. `const`/`let`/`var` are variables. */
 export type DeclarationKind =
-  | 'class'
-  | 'interface'
-  | 'type'
-  | 'enum'
-  | 'function'
-  | 'const'
-  | 'let'
-  | 'var'
-  | 'namespace'
+  'class' | 'interface' | 'type' | 'enum' | 'function' | 'const' | 'let' | 'var' | 'namespace'
 
 /** AST node of a declaration (`VariableDeclarator` for variables). */
 export type DeclarationNode =

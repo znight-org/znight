@@ -23,12 +23,7 @@ export const PROVIDERS_FILE = 'znight.providers.json'
  * relative to the package), `{ $znight: 'object', value }` (an object with a `$znight` key).
  */
 export type EncodedValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly EncodedValue[]
-  | { readonly [key: string]: EncodedValue }
+  string | number | boolean | null | readonly EncodedValue[] | { readonly [key: string]: EncodedValue }
 
 /** An injection point (§4.7 inputs). */
 export interface LibraryInjection {

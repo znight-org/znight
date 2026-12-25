@@ -103,10 +103,10 @@ describe('changesetReleases', () => {
   it('rejects a changeset that changeset version cannot read, naming the file', () => {
     // a one-line front matter that a Markdown formatter read as a setext heading
     expect(() => read("---\n\n## '@znight/core': patch\n\nFix\n")).toThrow(
-      '.changeset/x.md: could not parse changeset - missing or invalid frontmatter',
+      '.changeset/x.md: Could not parse changeset: missing or invalid frontmatter',
     )
     expect(() => read('no front matter')).toThrow('missing or invalid frontmatter')
-    expect(() => read("---\n'@znight/core': bugfix\n---\n\nFix\n")).toThrow('invalid version type "bugfix"')
+    expect(() => read("---\n'@znight/core': bugfix\n---\n\nFix\n")).toThrow('Invalid change type')
   })
 
   it('rejects a package that is not published', () => {

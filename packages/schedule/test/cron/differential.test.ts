@@ -1,26 +1,21 @@
 /**
  * Differential test of the built-in engine against croner (RFC 0004 §8, §12.2): fast-check generates
  * expressions (without `W`, years or `?`, in croner's OR mode), zones and instants; `next()` must equal
- * croner's `nextRun()`. Divergences fall in two classes, each checked and listed, never silenced:
+ * croner's `nextRun()`. One class of divergences is known, checked and counted, never silenced:
  *
  * - `dst-gap`: the engine fires the occurrences of a spring gap once, when the gap ends (RFC 0004
  *   §4.4); croner does so only for "fixed-time" patterns (single second, minute and hour) and skips
  *   them for the others. Checked: the engine's answer is the end of a gap.
- * - `croner-february`: croner misses the first occurrences of March when its search starts in
- *   February (in the zone). Checked: the engine's answer is independently verified to match (wall
- *   fields read through `Intl`), and croner's answer is later.
  *
  * Anything else fails the test. `ZNIGHT_DIFFERENTIAL_RUNS` raises the number of generated expressions
  * (default 1500, 20 instants each); `ZNIGHT_DIFFERENTIAL_SEED` changes the seed.
  */
-import type { CronSpec } from '../../src/cron/parse.ts'
 import type { TimeZone } from '../../src/cron/zone.ts'
 
 import { Cron } from 'croner'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 import { neverFires } from '../../src/cron/analysis.ts'
-import { daysInMonth } from '../../src/cron/fields.ts'
 import { parseCronSpec } from '../../src/cron/parse.ts'
 import { compileCron } from '../../src/cron/schedule.ts'
 import { resolveTimeZone } from '../../src/cron/zone.ts'
@@ -137,17 +132,7 @@ interface Divergence {
   readonly croner: string | undefined
 }
 
-type DivergenceClass = 'dst-gap' | 'croner-february'
-
-interface WallFields {
-  readonly year: number
-  readonly month: number
-  readonly day: number
-  readonly hour: number
-  readonly minute: number
-  readonly second: number
-  readonly weekday: number
-}
+type DivergenceClass = 'dst-gap'
 
 function offsetMinutes(zone: string): number | undefined {
   if (!/^[+-]\d{2}:\d{2}$/.test(zone)) return undefined
@@ -163,90 +148,19 @@ function cronerNext(pattern: string, timeZone: string, after: number): number | 
   return next === null ? undefined : next.getTime()
 }
 
-/** Wall-clock fields of an instant in a zone, read through `Intl` (independent of the engine). */
-function wall(zone: string, at: number): WallFields {
-  const offset = offsetMinutes(zone)
-  if (offset !== undefined) {
-    const date = new Date(at + offset * 60_000)
-    return {
-      year: date.getUTCFullYear(),
-      month: date.getUTCMonth() + 1,
-      day: date.getUTCDate(),
-      hour: date.getUTCHours(),
-      minute: date.getUTCMinutes(),
-      second: date.getUTCSeconds(),
-      weekday: date.getUTCDay(),
-    }
-  }
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: zone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: 'numeric',
-    second: 'numeric',
-    weekday: 'short',
-  }).formatToParts(at)
-  const get = (type: string): string => parts.find(part => part.type === type)?.value ?? ''
-  return {
-    year: Number(get('year')),
-    month: Number(get('month')),
-    day: Number(get('day')),
-    hour: Number(get('hour')),
-    minute: Number(get('minute')),
-    second: Number(get('second')),
-    weekday: DAYS.indexOf(get('weekday').toUpperCase()),
-  }
-}
-
-/** Whether the wall time of `at` matches the expression (a naive matcher, OR rule included). */
-function matchesWall(spec: CronSpec, zone: string, at: number): boolean {
-  const fields = wall(zone, at)
-  const length = daysInMonth(fields.year, fields.month)
-  const nth = spec.nthWeekdays[fields.weekday] as number
-  const dom = spec.days[fields.day] === 1 || (spec.lastDay && fields.day === length)
-  const dow =
-    spec.weekdays[fields.weekday] === 1 ||
-    ((nth >> Math.floor((fields.day - 1) / 7)) & 1) === 1 ||
-    (spec.lastWeekdays[fields.weekday] === 1 && fields.day + 7 > length)
-  let day = true
-  if (spec.dayOfMonthRestricted && spec.dayOfWeekRestricted) day = dom || dow
-  else if (spec.dayOfMonthRestricted) day = dom
-  else if (spec.dayOfWeekRestricted) day = dow
-  return (
-    day &&
-    spec.months[fields.month] === 1 &&
-    spec.hours[fields.hour] === 1 &&
-    spec.minutes[fields.minute] === 1 &&
-    spec.seconds[fields.second] === 1
-  )
-}
-
-function classify(
-  spec: CronSpec,
-  zone: TimeZone,
-  zoneName: string,
-  after: number,
-  ours: number | undefined,
-  theirs: number | undefined,
-): DivergenceClass | undefined {
+function classify(zone: TimeZone, ours: number | undefined, theirs: number | undefined): DivergenceClass | undefined {
   if (ours === undefined || (theirs !== undefined && theirs < ours)) return undefined
   const transition = zone.firstTransition(ours - 1, ours)
   if (transition !== undefined && transition.at === ours && transition.after > transition.before) return 'dst-gap'
-  if (wall(zoneName, after).month === 2 && wall(zoneName, ours).month === 3 && matchesWall(spec, zoneName, ours)) {
-    return 'croner-february'
-  }
   return undefined
 }
 
 describe('differential test against croner', () => {
-  it(`agrees with croner on ${RUNS} expressions × 20 instants, but for the listed classes`, () => {
+  it(`agrees with croner on ${RUNS} expressions × 20 instants, but for the listed class`, async () => {
     const unexplained: Divergence[] = []
-    const explained: Record<DivergenceClass, number> = { 'dst-gap': 0, 'croner-february': 0 }
+    const explained: Record<DivergenceClass, number> = { 'dst-gap': 0 }
     let compared = 0
-    fc.assert(
+    await fc.assert(
       fc.property(
         expression,
         fc.constantFrom(...ZONES),
@@ -263,7 +177,7 @@ describe('differential test against croner', () => {
             const ours = engine.next(after)
             const theirs = cronerNext(pattern, zoneName, after)
             if (ours === theirs) continue
-            const found = classify(parsed.spec, resolved.zone, zoneName, after, ours, theirs)
+            const found = classify(resolved.zone, ours, theirs)
             if (found !== undefined) {
               explained[found]++
               continue
@@ -282,8 +196,8 @@ describe('differential test against croner', () => {
     )
     expect(unexplained.slice(0, 10)).toEqual([])
     expect(compared).toBeGreaterThan(RUNS * 15)
-    // both classes are rare: transitions and February only
-    expect(explained['dst-gap'] + explained['croner-february']).toBeLessThan(compared / 200)
+    // rare: transitions only
+    expect(explained['dst-gap']).toBeLessThan(compared / 200)
   }, 300_000)
 
   it('dst-gap: the engine fires a gap occurrence when the gap ends, croner skips it (not a fixed time)', () => {
@@ -298,18 +212,6 @@ describe('differential test against croner', () => {
     expect(new Date(cronerNext('9/9 * 4 * *', 'America/Sao_Paulo', after) ?? 0).toISOString()).toBe(
       '2018-11-04T03:09:00.000Z',
     )
-  })
-
-  it('croner-february: croner misses March 1 when its search starts in February', () => {
-    const pattern = '* 23/8,12/15 */6,18-27/18 * *'
-    const parsed = parseCronSpec(pattern)
-    const zone = resolveTimeZone('Europe/London')
-    if (!parsed.ok || !zone.ok) throw new Error('invalid')
-    const after = Date.parse('2002-02-28T13:53:38Z')
-    const ours = compileCron(parsed.spec, zone.zone).next(after) ?? 0
-    expect(new Date(ours).toISOString()).toBe('2002-03-01T12:00:00.000Z')
-    expect(matchesWall(parsed.spec, 'Europe/London', ours)).toBe(true)
-    expect(new Date(cronerNext(pattern, 'Europe/London', after) ?? 0).toISOString()).toBe('2002-03-07T12:00:00.000Z')
   })
 
   it('agrees with croner on the DST rules of RFC 0004 §4.4 (Europe/Paris)', () => {

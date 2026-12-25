@@ -5,7 +5,7 @@ description: Validate inputs with any Standard Schema library (Zod, Valibot, Ark
 # Validation
 
 Znight validates inputs with **schemas**, not with DTO classes and decorators: pass any library
-implementing [Standard Schema](https://standardschema.dev) (Zod 3.24+ / 4, Valibot 1, ArkType 2,
+implementing [Standard Schema](https://standardschema.dev) (Zod 3.24+ / 4, Valibot 1, ArkType 2+,
 Effect Schema...) where the input enters, and the handler receives the validated, typed **output**.
 There is no adapter to install and no global pipe to configure: the compiler sees which schema goes
 with which parameter and generates the call.

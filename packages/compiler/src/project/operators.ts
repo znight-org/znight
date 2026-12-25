@@ -10,8 +10,7 @@ import { describeValue, isStaticPrimitive } from './static-value.ts'
 
 /** Result of an operator application. */
 export type OperationResult =
-  | { readonly ok: true; readonly value: StaticValue }
-  | { readonly ok: false; readonly message: string }
+  { readonly ok: true; readonly value: StaticValue } | { readonly ok: false; readonly message: string }
 
 type NumberOperation = (a: number, b: number) => number
 type BigIntOperation = (a: bigint, b: bigint) => bigint

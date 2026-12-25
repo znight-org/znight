@@ -9,14 +9,7 @@ import { camelCase, constantCase, kebabCase, pascalCase } from '../names.ts'
 
 /** Available schematics. */
 export type SchematicName =
-  | 'service'
-  | 'controller'
-  | 'consumer'
-  | 'config'
-  | 'guard'
-  | 'interceptor'
-  | 'factory'
-  | 'job'
+  'service' | 'controller' | 'consumer' | 'config' | 'guard' | 'interceptor' | 'factory' | 'job'
 
 /** Names derived from the user input. */
 export interface SchematicNames {

@@ -42,22 +42,11 @@ const EXPECTED = {
   },
 }
 
-/**
- * Hono on `Bun.serve()`: Bun reads the early frame as the next request of the connection and closes
- * it, so the client is gone before the handshake completed.
- */
-const BUN_SERVE = {
-  ...EXPECTED,
-  buffered: { delivered: false, gone: true, reason: 'client', connected: 0, messages: [] },
-  accepted: { ...EXPECTED.accepted, stats: { opened: 1, closed: 1 } },
-}
-
 for (const runtime of ['node', 'bun']) {
   describe(`${runtime} runtime`, () => {
     it('aborts ctx.signal when the client leaves during a handshake, never after', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
-      const hono = runtime === 'node' ? EXPECTED : BUN_SERVE
-      expect(results).toEqual({ node: EXPECTED, fastify: EXPECTED, express: EXPECTED, hono })
+      expect(results).toEqual({ node: EXPECTED, fastify: EXPECTED, express: EXPECTED, hono: EXPECTED })
     }, 60_000)
   })
 }

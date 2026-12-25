@@ -9,7 +9,7 @@ Thanks for your interest in Znight! Issues, discussions and pull requests are we
 
 ## Setup
 
-The repository is a [Bun](https://bun.sh) workspace. You need Bun 1.4 (the version pinned in
+The repository is a [Bun](https://bun.sh) workspace. You need Bun 1.5 (the version pinned in
 `package.json#packageManager`) and Node.js 24+ (`.nvmrc`). Applications built with Znight only need
 Bun 1.3+ or Node.js 24+.
 

@@ -18,8 +18,7 @@ export interface Issue {
 
 /** Result of {@link Schema} validation: the (normalised) value, or the issues. */
 export type ValidationResult<T> =
-  | { readonly value: T; readonly issues?: undefined }
-  | { readonly issues: readonly Issue[] }
+  { readonly value: T; readonly issues?: undefined } | { readonly issues: readonly Issue[] }
 
 /** A Standard Schema v1 whose output type is `T`. */
 export interface Schema<T> {
