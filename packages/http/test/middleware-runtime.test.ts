@@ -37,13 +37,16 @@ const RAW: Answers = {
   '/tenants/a%2F..%2F/secret/1': '401',
 }
 
+/** Znight's 404, or the 400 that `@hono/node-server` 2.2 answers itself to an encoded dot segment. */
+const REFUSED = expect.stringMatching(/^40[04]$/)
+
 /** Hono chooses its middleware from the WHATWG-normalised path: Znight routes the same one. */
 const NORMALISED: Answers = {
   ...RAW,
   '/tenants/../secret/1': '404',
-  '/tenants/%2e%2e/secret/1': '404',
+  '/tenants/%2e%2e/secret/1': REFUSED,
   '/tenants/./secret/1': '404',
-  '/tenants/a/secret/%2E%2e': '404',
+  '/tenants/a/secret/%2E%2e': REFUSED,
   '/tenants/a/files/../../x': '404',
 }
 
