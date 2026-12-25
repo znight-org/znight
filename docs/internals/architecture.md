@@ -1602,7 +1602,10 @@ Sequence:
    `Infinity`, or any budget above 2^31 − 1 ms — the range of timers —, means no limit and arms no
    timer); errors are aggregated (`ZnightAggregateError`, ZNIGHT021). Signal listeners are removed.
    `Application stopped` is logged once, at `info` after a signal, at `debug` otherwise. Only the
-   signal path sets `process.exitCode` (1 on failure) and a second signal forces exit (130).
+   signal path sets `process.exitCode` (1 on failure) and a second signal forces exit (130). The
+   process ends by itself once the event loop is empty; `bun --watch` and `bun --hot` (told from
+   `process.execArgv`) would keep it alive, so the signal path MUST then call `process.exit()` on
+   `beforeExit`, without a code. An explicit `stop()` never does: a watched script waits for a change.
 
 **Stop requested by a start hook.** Each start hook (`onStart`/`onReady` of a provider or plugin)
 runs in an async context (`AsyncLocalStorage`) carrying a marker of its own. A `stop()` called from
