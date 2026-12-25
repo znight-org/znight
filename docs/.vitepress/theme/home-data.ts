@@ -96,7 +96,7 @@ export const PACKAGES: readonly HomePackage[] = [
   {
     name: 'messaging',
     text: 'Consumers with validated payloads, retries with backoff and dead-letter queues',
-    tags: ['RabbitMQ · SQS · Kafka · memory', 'retries · dead letters'],
+    tags: ['RabbitMQ · SQS · Kafka · Pub/Sub', 'NATS · Service Bus · Redis', 'retries · dead letters'],
     icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   },
   {
@@ -120,7 +120,7 @@ export const PACKAGES: readonly HomePackage[] = [
   {
     name: 'config',
     text: 'Typed config classes validated at boot, mapped to environment variables by name',
-    tags: ['env · .env · JSON · YAML', 'Vault · AWS · GCP secrets'],
+    tags: ['env · .env · JSON · YAML', 'Vault · AWS · GCP · Azure · OCI'],
     icon: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
   },
   {

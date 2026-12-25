@@ -8,12 +8,15 @@ description: Cold start, memory, dependency injection, HTTP and GraphQL throughp
 
 <BenchmarkHighlights />
 
-Znight solves the dependency graph when you build, not when you boot. These benchmarks measure
-what that changes at runtime, against NestJS, the closest framework, against the runtime containers
-tsyringe and InversifyJS, and against the same application wired by hand on each HTTP server. Every
-number on this page comes from
-[`benchmarks/results/results.json`](../benchmarks/results/results.json), produced by the scripts of
-[`benchmarks/`](../benchmarks/README.md): run them on your machine to check them.
+Znight solves the dependency graph when you build, not when you boot. These benchmarks measure what that
+changes at runtime, against:
+
+- **NestJS**, the closest framework;
+- **tsyringe** and **InversifyJS**, two runtime containers;
+- the same application **wired by hand** on each HTTP server.
+
+Every number comes from [`results.json`](../benchmarks/results/results.json), produced by the scripts of
+[`benchmarks/`](../benchmarks/README.md). [Run them](#reproduce) on your machine to check.
 
 ## Summary
 
@@ -26,18 +29,20 @@ number on this page comes from
 
 <!-- /benchmarks:summary -->
 
-Znight starts up to twice as fast as the same NestJS application and uses less memory, because
-there is less to load and less to do at boot. Under load, it is level with NestJS on Fastify and
-ahead of it on Express, on Node.js and on Bun. Its request pipeline does more per request than the
-hand-wired servers, which matters for services that answer in microseconds and much less for those
-that wait for a database.
+In short:
+
+- **At boot**, Znight starts up to twice as fast as the same NestJS application and uses less memory. There is
+  less to load and less to do.
+- **Under load**, it is level with NestJS on Fastify and ahead of it on Express, on Node.js and on Bun.
+- **Against hand-wired servers**, it is slower, because its pipeline does more per request. That matters for a
+  service that answers in microseconds, and much less for one that waits for a database.
 
 ## What is measured
 
 ### The application
 
-Every framework serves the same small API, written the way its documentation recommends: a
-controller, a service and a repository (an in-memory map of 1,000 users), two routes, JSON.
+Every framework serves the same small JSON API, written the way its documentation recommends: a controller, a
+service, a repository (an in-memory map of 1,000 users) and two routes.
 
 | Route            | What happens                                                                               |
 | ---------------- | ------------------------------------------------------------------------------------------ |
@@ -51,10 +56,12 @@ controller, a service and a repository (an in-memory map of 1,000 users), two ro
 | Hand-wired  | [`apps/baseline`](../benchmarks/apps/baseline/src): the same classes created with `new`, routes registered by hand | `tsc`                                                 |
 
 The hand-wired servers are the floor: the cost of the HTTP server itself, with no framework on top.
-Each framework runs with its defaults, which do not do the same work per request: Znight adds a
-request id and four security headers to every response, Express adds an ETag and `x-powered-by`.
-NestJS runs with `logger: false`, so that it does not log while the others stay silent. Every
-application runs the same build on Node.js and on Bun, with `NODE_ENV=production`.
+
+Each framework runs with its defaults, and they do not do the same work per request. Znight adds a request id
+and four security headers to every response. Express adds an ETag and `x-powered-by`. NestJS runs with
+`logger: false`, since the others log nothing.
+
+Every application runs the same build on Node.js and on Bun, with `NODE_ENV=production`.
 
 ### Environment
 
@@ -92,13 +99,18 @@ application runs the same build on Node.js and on Bun, with `NODE_ENV=production
 
 ## Cold start and memory
 
-How long it takes from starting the process to answering a request: what a deployment, an autoscaler
-or a serverless platform waits for. The runner spawns `node dist/main.js` (or `bun dist/main.js`),
-requests `GET /users/1` every millisecond until it gets a `200`, and records the elapsed time: the
-runtime start, the imports, the application bootstrap and the first request. It then samples the
-resident memory of the idle process. Each application is started once before the measured runs (so
-the file system cache is warm for all), then the applications take turns, in a different order on
-each run.
+The time from starting the process to answering a request. It is what a deployment, an autoscaler or a
+serverless platform waits for.
+
+The runner:
+
+1. spawns `node dist/main.js` (or `bun dist/main.js`);
+2. requests `GET /users/1` every millisecond until it gets a `200`, and records the elapsed time: runtime start,
+   imports, application bootstrap and first request;
+3. samples the resident memory of the idle process.
+
+Each application is started once before the measured runs, so that the file system cache is warm for all. Then
+the applications take turns, in a different order on each run.
 
 <!-- benchmarks:boot -->
 
@@ -123,19 +135,21 @@ Median of 30 starts, with the interquartile range (25th to 75th percentile) in s
 
 <!-- /benchmarks:boot -->
 
-On both runtimes and with both adapters, a Znight application is ready in half to two thirds of the
-time of the same NestJS application, and uses less memory. A NestJS application loads `reflect-metadata`,
-discovers its modules, reads the decorator metadata of every class and resolves the graph on every
-boot; a Znight application imports a generated module and calls its factories in an order computed
-at build time. What separates Znight from the hand-wired servers, at most a few tens of milliseconds,
-is loading `@znight/core` and `@znight/http`, building the route table and creating the providers.
+On both runtimes and with both adapters, a Znight application is ready in half to two thirds of the time of the
+same NestJS application, and uses less memory.
+
+- **On every boot, NestJS** loads `reflect-metadata`, discovers its modules, reads the decorator metadata of
+  every class and resolves the graph.
+- **Znight** imports a generated module and calls its factories, in an order computed at build time.
+
+At most a few tens of milliseconds separate Znight from the hand-wired servers. They go into loading
+`@znight/core` and `@znight/http`, building the route table and creating the providers.
 
 ## Throughput and latency
 
-Requests per second under load: [autocannon](https://github.com/mcollina/autocannon), run by
-Node.js in its own process, keeps 100 connections busy on one route. For each round, every
-application is started, warmed up on the route, measured, then stopped; the rounds change the order
-of the applications.
+Requests per second under load. [autocannon](https://github.com/mcollina/autocannon), run by Node.js in its own
+process, keeps 100 connections busy on one route. In each round, every application is started, warmed up on the
+route, measured, then stopped. The order of the applications changes from one round to the next.
 
 <!-- benchmarks:http -->
 
@@ -177,25 +191,32 @@ Median of 3 rounds of 10 seconds (minimum–maximum in small type), each after a
 
 <!-- /benchmarks:http -->
 
-Under load, Znight serves at least as many requests per second as NestJS on the same server. On
-Fastify it is 1% to 9% ahead, which is within this machine's noise (see [Caveats](#caveats)); on
-Express it is 9% to 38% ahead, and level with or ahead of the hand-wired Express application, whose
-`res.json()` it does not use. It stays 9% to 24% below the hand-wired Fastify, `node:http` and Hono
-servers. The servers are the same, so that difference is Znight's request pipeline: for every request
-it opens a request scope, generates a request id, writes its security headers, and serializes the
-response itself before handing it to the server. This overhead matters for services that answer
-from memory; for a service whose requests wait for a database or another service, it is rarely what
-limits throughput.
+Znight serves at least as many requests per second as NestJS on the same server:
+
+- **On Fastify**, it is 1% to 9% ahead, which is within this machine's noise (see [Caveats](#caveats)).
+- **On Express**, it is 9% to 38% ahead. It is also level with or ahead of the hand-wired Express application,
+  whose `res.json()` it does not use.
+
+It stays 9% to 24% below the hand-wired Fastify, `node:http` and Hono servers. The servers are the same, so the
+difference is Znight's request pipeline. For every request, it opens a request scope, generates a request id,
+writes its security headers and serialises the response.
+
+This overhead matters for a service that answers from memory. When requests wait for a database or another
+service, it is rarely what limits throughput.
 
 ## Dependency injection
 
-The container alone, without HTTP. A generated project of _N_ provider classes, one module each, in
-10 layers: each provider takes three providers of the layer below in its constructor. Each framework
-gets the same classes with its own decorator, and an entry that imports them, creates the container
-and instantiates every provider (NestJS: `createApplicationContext()` of a module listing them all;
-tsyringe and InversifyJS: one singleton registration per class, then one resolution per class). All
-projects, Znight's included, are compiled by `tsc` to one module per class, so that loading the
-modules costs the same everywhere.
+The container alone, without HTTP.
+
+The project is generated: _N_ provider classes in 10 layers, where each provider takes three providers of the
+layer below in its constructor. Each framework gets the same classes with its own decorator, and an entry that
+imports them, creates the container and instantiates every provider:
+
+- **NestJS**: `createApplicationContext()` of a module listing them all;
+- **tsyringe and InversifyJS**: one singleton registration per class, then one resolution per class;
+- **Znight**: the generated container.
+
+All projects are compiled by `tsc` to one file per class, so that loading them costs the same everywhere.
 
 <!-- benchmarks:di -->
 
@@ -230,20 +251,21 @@ Median of 30 processes, with the interquartile range in small type.
 
 <!-- /benchmarks:di -->
 
-Znight's container is created three to five times faster than NestJS's, and faster than
-InversifyJS's. tsyringe creates its providers faster still: it only resolves constructors, while
-Znight's container also checks the generated metadata, records every instance for the shutdown and
-applies method interceptors, and each generated factory runs once, compiled on its first call. Over
-the whole process, which is what a boot costs, Znight is the fastest on Node.js at both sizes, and
-on Bun with 1,000 providers (tsyringe is faster with 100): it loads neither `reflect-metadata` nor
-decorator metadata, and its decorators do nothing at runtime. The analysis moves to the build, where
-generating the container takes a fraction of a second, once per build (incrementally in watch mode).
+**The container.** Znight creates it three to five times faster than NestJS, and faster than InversifyJS.
+tsyringe is faster still, because it only resolves constructors. Znight's container also checks the generated
+metadata, records every instance for the shutdown and applies method interceptors.
+
+**The whole process**, which is what a boot costs. Znight is the fastest on Node.js at both sizes, and on Bun
+with 1,000 providers. On Bun with 100 providers, tsyringe is faster. Znight loads neither `reflect-metadata` nor
+decorator metadata, and its decorators do nothing at runtime.
+
+**The build** pays for the analysis: generating the container takes a fraction of a second, once per build, and
+is incremental in watch mode.
 
 ## GraphQL
 
-The same comparison for a GraphQL API: every application serves one schema at `POST /graphql`
-(a JSON body, `200` and `application/json`), with a resolver, a service and in-memory repositories
-(100 users, 100 books), the same data everywhere.
+The same comparison for a GraphQL API. Every application serves one schema at `POST /graphql`, with a resolver, a
+service and in-memory repositories. The data is the same everywhere: 100 users and 100 books.
 
 ```graphql
 type Query {
@@ -288,20 +310,24 @@ package in the others. `createUser` validates its input with the Zod 4 schema of
 | Znight + Yoga | The same application with `yogaDriver()`: Yoga serves the schema, Znight executes it                   | graphql-js `execute` (Znight's engine) |
 | NestJS + Yoga | NestJS 12, `@nestjs/graphql` 14 and `@graphql-yoga/nestjs`, on Fastify and on Express                  | `@graphql-tools/executor` (Yoga's)     |
 
-Every application builds its schema, parses and validates on the same copy of graphql-js 17 (the
-runner checks, before a run, that every package of every application resolves the same one). They
-do not all execute with it: Yoga, and NestJS through Yoga, run the executor of
-`@graphql-tools/executor`, Yoga's default, a fork of graphql-js `execute`; graphql-js, Znight and
-Znight + Yoga run graphql-js `execute`.
+Every application builds its schema, parses and validates on the same copy of graphql-js 17. The runner checks it
+before a run. They do not all execute with it:
 
-Every application keeps the defaults of its framework: its own document cache, no GraphiQL, no
-logging, no persisted queries, no JIT and no response cache. The load test is the one of
-[Throughput and latency](#throughput-and-latency): autocannon, 100 connections, rounds that change
-the order of the applications. Every response is checked: a status other than `200`, an `errors`
-key or data other than expected fails the run (the first body is parsed and checked, the next ones
-compared with it as text, so that checking costs the load generator almost nothing). Before the
-runs, each application is started once in a counting mode to check that one `books` request makes
+- graphql-js, Znight and Znight + Yoga run graphql-js `execute`;
+- Yoga, and NestJS through Yoga, run the default executor of Yoga, `@graphql-tools/executor`, a fork of
+  graphql-js `execute`.
+
+Every application keeps the defaults of its framework: its own document cache, no GraphiQL, no logging, no
+persisted queries, no JIT and no response cache. The load test is the one of
+[Throughput and latency](#throughput-and-latency).
+
+::: details How responses are checked
+A status other than `200`, an `errors` key or unexpected data fails the run. The first body is parsed and
+checked. The next ones are compared with it as text, which costs the load generator almost nothing.
+
+Before the runs, each application is started once in a counting mode. It checks that one `books` request makes
 exactly one `users.findMany()` call.
+:::
 
 <!-- benchmarks:graphql -->
 
@@ -373,11 +399,12 @@ Median of 3 rounds of 10 seconds (minimum–maximum in small type), each after a
 
 ### Inside the process
 
-Two informative targets of [RFC 0005](../rfcs/0005-graphql.md),
-measured without HTTP, in fresh processes: the time to build the schema at boot, Znight from the
-metadata its compiler generates and graphql-js `buildSchema()` from the same SDL; and what the
-plugin adds to graphql-js `execute()` for a query whose document is cached, through
-`GraphQLPlugin.execute()` and through the `GraphQLEngine` that drivers such as Yoga call.
+Two informative targets of [RFC 0005](../rfcs/0005-graphql.md), measured without HTTP, in fresh processes:
+
+- **building the schema at boot**: Znight from the metadata its compiler generates, graphql-js `buildSchema()`
+  from the same SDL;
+- **executing a cached query**: what Znight adds to graphql-js `execute()`, through `GraphQLPlugin.execute()` and
+  through the `GraphQLEngine` that drivers such as Yoga call.
 
 <!-- benchmarks:graphql-micro -->
 
@@ -400,13 +427,14 @@ plugin adds to graphql-js `execute()` for a query whose document is cached, thro
 
 ## Caveats
 
-- **A laptop, not a lab.** The machine also ran a desktop session. Rounds are interleaved so that
-  noise spreads over every application, and the spread is published, but absolute numbers will
-  differ on your hardware: compare the applications with each other, on the same machine.
-- **Load generator on the same machine.** autocannon shares the CPU with the server. The fastest
-  hand-wired servers may be limited by it; the framework applications, slower, are not. A dedicated
-  client machine would give higher numbers for everyone. autocannon records latencies in whole
-  milliseconds, so this page shows their 99th percentile only.
+- **A laptop, not a lab.** The machine also ran a desktop session. Rounds are interleaved so that noise spreads
+  over every application, and the spread is published. Absolute numbers will differ on your hardware: compare the
+  applications with each other, on the same machine.
+- **Load generator on the same machine.** autocannon shares the CPU with the server. It may limit the fastest
+  hand-wired servers, not the framework applications. A dedicated client machine would give higher numbers for
+  everyone.
+- **Latencies in whole milliseconds.** autocannon records them that way, so this page only shows their 99th
+  percentile.
 - **Noise.** Differences of about 10% or less, or within the ranges shown, are not significant on
   this machine.
 - **Small, synthetic workloads.** The routes do no I/O: they measure the framework, not your
@@ -414,22 +442,19 @@ plugin adds to graphql-js `execute()` for a query whose document is cached, thro
   larger than any difference shown here.
 - **Defaults, not tuning.** No framework is tuned beyond turning NestJS's logger off. In particular,
   Znight's security headers and request ids are on, as they are in your application by default.
-- **GraphQL: one graphql-js 17, two executors.** graphql-js 17.0 `execute` creates an
-  `AbortController` per execution and aborts it when the execution ends, which builds a
-  `DOMException` with its stack trace: a few microseconds per operation on Node.js, much less on
-  Bun. Only the applications that execute with graphql-js pay it (graphql-js, Znight and Znight +
-  Yoga); Yoga and NestJS + Yoga execute with `@graphql-tools/executor`, which creates none. So Yoga
-  against Znight + Yoga, or NestJS against Znight, also compares two executors, and the graphql-js
-  application is not a floor for Yoga. Apollo Server is not measured: it does not support graphql-js 17. Where an application cannot
-  run on a runtime, its cells read "n/a" and the reason is given under the tables.
-- **Dependency injection projects are compiled with `tsc`.** A Znight application is normally built
-  by Vite, which bundles the provider modules and strips the decorators: the dependency injection
-  suite does not use that advantage.
+- **GraphQL: one graphql-js 17, two executors.** graphql-js 17.0 `execute` creates and aborts an
+  `AbortController` per execution. It costs a few microseconds per operation on Node.js, much less on Bun.
+  `@graphql-tools/executor` creates none. So Yoga against Znight + Yoga, or NestJS against Znight, also compares
+  two executors, and the graphql-js application is not a floor for Yoga.
+- **Apollo Server is not measured**: it does not support graphql-js 17.
+- **"n/a" cells.** The application cannot run on that runtime. The reason is given under the tables.
+- **Dependency injection projects are compiled with `tsc`.** A Znight application is normally built by Vite,
+  which bundles the modules and strips the decorators. The dependency injection suite does not use that advantage.
 
 ## Reproduce
 
-The benchmarks are a workspace of the repository, [`benchmarks/`](../benchmarks/README.md). They are
-not run by the continuous integration: run them on your machine (about an hour for everything).
+The benchmarks are a workspace of the repository, [`benchmarks/`](../benchmarks/README.md). The continuous
+integration does not run them. On your machine, everything takes about an hour.
 
 ```sh
 git clone https://github.com/znight-org/znight.git
