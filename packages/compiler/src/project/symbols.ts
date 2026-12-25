@@ -76,12 +76,7 @@ export interface UnresolvedSymbol {
 
 /** Result of every lookup of {@link SymbolResolver}. */
 export type SymbolResolution =
-  | DeclarationSymbol
-  | ModuleSymbol
-  | ExpressionSymbol
-  | ExternalSymbol
-  | GlobalSymbol
-  | UnresolvedSymbol
+  DeclarationSymbol | ModuleSymbol | ExpressionSymbol | ExternalSymbol | GlobalSymbol | UnresolvedSymbol
 
 /** A lexical scope: a file, optionally inside a namespace declaration of that file. */
 export interface ScopeRef {

@@ -35,8 +35,7 @@ const MAX_ALIAS_HOPS = 8
 
 /** A resolver entry of a definition, before binding. */
 type ResolverEntry =
-  | { readonly kind: 'function'; readonly async: boolean }
-  | { readonly kind: 'class'; readonly ref: ValueRef }
+  { readonly kind: 'function'; readonly async: boolean } | { readonly kind: 'class'; readonly ref: ValueRef }
 
 /** A definition, parsed once. */
 interface ParsedDefinition {

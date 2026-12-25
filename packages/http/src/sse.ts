@@ -49,9 +49,7 @@ export interface SseOptions {
  * text, written as is: proxying an upstream event stream).
  */
 export type SseSource =
-  | AsyncIterable<SseEvent | Uint8Array>
-  | Iterable<SseEvent>
-  | ReadableStream<SseEvent | Uint8Array>
+  AsyncIterable<SseEvent | Uint8Array> | Iterable<SseEvent> | ReadableStream<SseEvent | Uint8Array>
 
 /** The body of `HttpResponse.sse()`: an event source and its options (served by the plugin). */
 export class SseBody {

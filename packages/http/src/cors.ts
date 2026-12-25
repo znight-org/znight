@@ -14,11 +14,7 @@ import { invalidOption } from './option-error.ts'
  * list of those, or a function (awaited; a function that throws or rejects denies the origin).
  */
 export type CorsOrigin =
-  | '*'
-  | string
-  | RegExp
-  | readonly (string | RegExp)[]
-  | ((origin: string) => boolean | Promise<boolean>)
+  '*' | string | RegExp | readonly (string | RegExp)[] | ((origin: string) => boolean | Promise<boolean>)
 
 /** The `cors` option of `HttpPlugin.configure`. */
 export interface CorsOptions {

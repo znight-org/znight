@@ -173,9 +173,7 @@ export async function subscribeOperation<TData = Record<string, unknown>>(
 
 /** Options of {@link fakeLoader}: what a key resolves to. */
 export type FakeLoaderValues<K, V> =
-  | Readonly<Record<string, V | Error>>
-  | ReadonlyMap<K, V | Error>
-  | ((key: K) => V | Error | Promise<V | Error>)
+  Readonly<Record<string, V | Error>> | ReadonlyMap<K, V | Error> | ((key: K) => V | Error | Promise<V | Error>)
 
 /** A `Loader<L>` built by {@link fakeLoader}: `load` and `loadMany` are spies. */
 export interface FakeLoader<K, V> extends BatchLoader<K, V> {

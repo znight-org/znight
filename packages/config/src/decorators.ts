@@ -15,12 +15,7 @@ export type PropertyMarker = (
 
 /** A default value accepted by {@link Default}: any JSON-like literal (coerced like a source value). */
 export type ConfigDefaultValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly ConfigDefaultValue[]
-  | { readonly [key: string]: ConfigDefaultValue }
+  string | number | boolean | null | readonly ConfigDefaultValue[] | { readonly [key: string]: ConfigDefaultValue }
 
 function marker(): void {
   // intentionally empty: decorators are compile-time markers

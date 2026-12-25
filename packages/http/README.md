@@ -1924,7 +1924,8 @@ gets the stream). With `adapter.fetch` (your own server), they are streams.
 
 `Bun.serve()` gives the adapter the WHATWG-normalised URL only: dot segments are resolved before
 routing (`/files/%2e%2e/x` is `/x`), unlike the other adapters. On Node.js the raw request target is
-used.
+used, but `@hono/node-server` answers 400 itself, before Znight, when the path holds a backslash
+(2.1.6+) or an encoded dot segment such as `/files/%2e%2e/x` (2.2.0+).
 
 ### Optional peer dependencies
 

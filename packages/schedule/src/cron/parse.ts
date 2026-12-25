@@ -74,8 +74,7 @@ export interface CronSpec {
 
 /** Result of {@link parseCronSpec}. */
 export type CronParseResult =
-  | { readonly ok: true; readonly spec: CronSpec }
-  | { readonly ok: false; readonly issue: CronIssue }
+  { readonly ok: true; readonly spec: CronSpec } | { readonly ok: false; readonly issue: CronIssue }
 
 /** Parses a cron expression. Never throws. */
 export function parseCronSpec(expression: string): CronParseResult {
