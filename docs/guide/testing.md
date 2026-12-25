@@ -4,31 +4,30 @@ description: Test Znight applications - plain unit tests, TestBed with auto-mock
 
 # Testing
 
-Compile-time DI keeps tests simple: providers are ordinary classes with constructor parameters, and
-the container is an ordinary object built from ordinary metadata. Pick the lightest tool that does
-the job:
+Providers are ordinary classes, so most tests need no framework at all. For the others, pick the lightest tool that
+does the job:
 
-| You want to test...                           | Use                                                                             |
-| --------------------------------------------- | ------------------------------------------------------------------------------- |
-| A class in isolation, with hand-written fakes | `new MyService(fake)`: no framework needed                                      |
-| A class with its dependencies auto-mocked     | [`TestBed`](#testbed-unit-tests-with-auto-mocks) (`@znight/testing`)            |
-| Part of the real graph, some pieces replaced  | [`Container` + `override`](#the-real-container-with-overrides) (`@znight/core`) |
-| The whole application through HTTP            | [`TestApp`](#testapp-end-to-end-tests) (`@znight/testing`)                      |
+| You want to test...                       | Use                                                                         |
+| ----------------------------------------- | --------------------------------------------------------------------------- |
+| A class, with fakes that you write        | [`new MyService(fake)`](#plain-unit-tests)                                  |
+| A class, with its dependencies mocked     | [`TestBed`](#testbed-unit-tests-with-auto-mocks)                            |
+| Several real classes, with a few replaced | [`createApplication()` and `overrides`](#the-real-container-with-overrides) |
+| The whole application, through HTTP       | [`TestApp`](#testapp-end-to-end-tests)                                      |
 
-Znight works with `bun:test`, Vitest and Jest. Examples below use `bun:test`.
+`TestBed` and `TestApp` come from `@znight/testing`, and work with `bun:test`, Vitest and Jest. The examples use
+`bun:test`.
 
-::: tip Interfaces are erased at runtime
-In the examples below, `UserRepository` is an **abstract class**, so it can be used as a key at
-runtime (`overrides`, `mocks.get()`). When the type is an interface, use its token instead
-(`'src/users/user.repository.ts#UserRepository'`) or its display name (`'UserRepository'`) where
-accepted.
+::: tip Interfaces do not exist at runtime
+Here, `UserRepository` is an **abstract class**, so you can write `mocks.get(UserRepository)`. When your type is an
+interface, use its name instead: `mocks.get('UserRepository')`, or its full token
+`'src/users/user.repository.ts#UserRepository'`.
 :::
 
 ## Keep the metadata fresh
 
 Tests that use the container import the generated module, so it must be up to date before they run:
 
-- **Bun**: register the compiler preload in `bunfig.toml` ([details](./compiler#bun-preload)):
+- **Bun**: register the [compiler preload](./compiler#bun-preload) in `bunfig.toml`:
 
   ::: code-group
 
@@ -39,16 +38,12 @@ Tests that use the container import the generated module, so it must be up to da
 
   :::
 
-- **Vitest**: Vitest uses your `vite.config.ts`, so the `znight()` plugin compiles the module before
-  the tests import it (and recompiles in watch mode).
-- **Anything else**: run `znight generate` before the test command.
-
-Both read the compiler options of `znight.config.ts` ([options](./compiler#options)), like
-`znight generate`.
+- **Vitest**: nothing to do. It reads your `vite.config.ts`, where the `znight()` plugin already is.
+- **Anything else**: run `znight generate` before the tests.
 
 ## Plain unit tests
 
-Constructor injection means you can always build a provider yourself:
+Build the provider yourself, with a fake:
 
 ::: code-group
 
@@ -69,13 +64,11 @@ describe('UserService', () => {
 
 :::
 
-No container, no metadata, no decorators executed: this is the fastest feedback loop. Reach for the
-tools below when building fakes by hand gets tedious.
+This is the fastest kind of test. Use the tools below when writing the fakes gets tedious.
 
 ## TestBed: unit tests with auto-mocks
 
-`TestBed.create()` builds the target with its **real** code and replaces each direct dependency with
-a mock, using the compiled metadata to know what the dependencies are:
+`TestBed.create()` builds the **real** class, and replaces each of its dependencies with a mock:
 
 ```ts
 import { describe, expect, it } from 'bun:test'
@@ -95,17 +88,19 @@ describe('UserService', () => {
 })
 ```
 
-How each kind of dependency is handled:
+Every method of a mock is a spy, which returns `undefined` until you configure it. Not every dependency is mocked:
 
-| Dependency                                       | In the TestBed                                                                                     |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Class, interface, `@Provides` value, plugin type | Auto-mock: every method is a spy returning `undefined` until configured                            |
-| `@Config()` class                                | A real instance: initializers, then `@Default` values, then your `config` values                   |
-| Qualified value (`@Inject('apiUrl')`, primitive) | The `provide` value (a `ZNIGHT001` error naming it otherwise)                                      |
-| Optional                                         | `undefined` (or the `provide` value)                                                               |
-| Array (multi)                                    | `[]` (or the provided members)                                                                     |
-| `Lazy<T>`                                        | A handle whose `get()` returns the mock of `T` (the same as `mocks.get(T)`)                        |
-| Method interceptors                              | Not created, not applied (unless `aop: 'real'`: built with auto-mocked dependencies, then applied) |
+| Dependency                                       | In the TestBed                                                |
+| ------------------------------------------------ | ------------------------------------------------------------- |
+| Class, interface, `@Provides` value, plugin type | A mock                                                        |
+| `@Config()` class                                | A real instance, with its defaults, then your `config` values |
+| Qualified value (`@Inject('apiUrl')`, primitive) | The value given in `provide`. An error if there is none       |
+| Optional                                         | `undefined`, or the value given in `provide`                  |
+| Array                                            | `[]`, or the members given in `provide`                       |
+| `Lazy<T>`                                        | A handle that returns the mock of `T`                         |
+| Method interceptors                              | Not applied, unless you set `aop: 'real'`                     |
+
+All the options:
 
 ```ts
 const { instance, mocks, container } = await TestBed.create(PaymentService, {
@@ -118,23 +113,18 @@ const { instance, mocks, container } = await TestBed.create(PaymentService, {
 })
 ```
 
-Keys of `provide` and `overrides` are classes, tokens, aliases or unique display names. TestBed never
-calls lifecycle hooks; `container` holds the target and what was injected into it.
+Good to know:
 
-Auto-mocks are safe to `await` and to serialise: `then`, `toJSON`, `asymmetricMatch`, `$$typeof`,
-`nodeType`, `__esModule` and symbol keys (`Symbol.toPrimitive`...) read as `undefined`. With a class,
-`instanceof` works. `mocks.get()` accepts a class, a token, an alias or a display name and explains
-why a key was not auto-mocked; `mocks.clearAll()` / `mocks.resetAll()` forget calls (and programmed
-behaviours). `createMock(Class?)` creates a standalone mock.
+- The spies are those of your test runner: `vi.fn`, `jest.fn` or `mock` of `bun:test`.
+- `mocks.clearAll()` forgets the calls. `mocks.resetAll()` also forgets the behaviours you configured.
+- `createMock(MyClass)` creates a mock on its own, without `TestBed`.
+- `TestBed` never calls the [lifecycle hooks](./lifecycle).
 
-The spy implementation is detected automatically: `vi.fn` (Vitest), `jest.fn` (Jest) or `mock`
-(`bun:test`), with a built-in Jest-compatible fallback. Pass `mockFn` to choose explicitly (or
-`setDefaultMockFn()` once).
+The [`@znight/testing` reference](/packages/testing) has the details.
 
 ## The real container with overrides
 
-`@znight/core` alone lets you run the real graph and replace a few providers. `overrides` have the
-highest precedence and accept classes or tokens as keys:
+To test several real classes together, create the application and replace a few providers with `overrides`:
 
 ```ts
 import { afterAll, beforeAll, expect, it } from 'bun:test'
@@ -162,18 +152,15 @@ it('uses the fake repository', async () => {
 })
 ```
 
-- An override value that looks like a provider definition (`{ scope, deps, factory }`) is registered
-  as a definition, so the replacement can have dependencies of its own.
-- `init.only` instantiates the dependency closure of the given providers only: unrelated database
-  pools or brokers are never created.
-- For lower-level tests, `Container.create(metadata)` gives you `override()`, `registerValue()`,
-  `init()` and `get()` directly.
+- **`init.only`** creates only the given providers and their dependencies. An unrelated database pool is never opened.
+- **A replacement with dependencies** is a definition: `[[UserRepository, { scope, deps, factory }]]`.
+- **For lower-level tests**, use `Container.create(metadata)`, with `override()`, `registerValue()`, `init()` and
+  `get()`.
 
 ## TestApp: end-to-end tests
 
-`TestApp` starts the real application with its plugins and injects requests **in memory** through
-the HTTP adapter: the whole pipeline runs (routing, guards, validation, interceptors, serialisation)
-without any network call.
+`TestApp` starts the real application with its plugins, and sends it requests **in memory**. Everything runs as in
+production (routing, guards, validation, interceptors), without the network.
 
 ```ts
 import { afterAll, beforeAll, expect, it } from 'bun:test'
@@ -208,38 +195,33 @@ it('validates the id', async () => {
 })
 ```
 
-`TestApp.create({ metadata, plugins?, providers?, overrides?, only?, start?, logger?, shutdown? })`
-runs `Application.create()` then `app.start()` (unless `start: false`), with signal handlers
-disabled. It applies `overrides` last and by default instantiates only the dependency closure of the
-HTTP controllers (with their guards and interceptors), the message consumers, the hosts of
-[scheduled jobs](/guide/scheduling#testing), the GraphQL resolvers (with their
-guards and loaders), the WebSocket gateways (with their guards), the overridden providers and the
-providers each plugin lists in its [`initRoots(context)`](/packages/core#plugins): the global
-guards, interceptors and exception mappers of `HttpPlugin.configure({ ... })`, the `guards` of
-`OpenApiPlugin`, the job hosts of `SchedulePlugin`, the gateways, `messageGuards` and
-`exceptionMappers` of `WebSocketPlugin`, and the `@OnEvent` listener hosts of `EventsPlugin`
-(`only: 'all'` or a list of keys to choose;
-overrides and those plugin roots are added to the list). The default logger only prints warnings and errors.
-`app.get(key)`, `app.container` and `app.app` give access to the running application;
-`await using app = await TestApp.create(...)` closes it automatically.
+**Closing.** `await using app = await TestApp.create(...)` closes the application at the end of the block, so you do
+not need `afterAll`.
 
-::: tip Global providers with async dependencies
-Plugin options computed from the container (`HttpPlugin.configure(c => ({ ... }))`) cannot be read
-before the boot. When a global guard declared there depends on an async provider, the boot fails
-with [`ZNIGHT015`](/reference/error-codes#znight015) ("its factory is async"): list it in `only`
-(`only: [UserController, AuthGuard]`), or pass `only: 'all'`.
+**Reading a provider.** `app.get(OrderHub)` returns a provider of the running application.
+
+**Requests.** `inject()` accepts `method`, `url`, `headers`, `query`, `body`, `cookies` and `signedCookies`. The body
+is encoded for you: an object as JSON, a `FormData` as `multipart/form-data`.
+
+**Responses.** Read `status`, `headers`, `body` (text), `json()`, `bytes` (downloads) and `cookies`.
+
+### What is created {#test-app-roots}
+
+By default, `TestApp` creates what your application serves, and its dependencies: controllers, resolvers, gateways,
+consumers, listeners, scheduled jobs, and the global guards of your plugins. Other providers are not created.
+
+To choose, pass a list in `only`, or `only: 'all'` to create everything.
+
+::: details The boot fails with ZNIGHT015: "its factory is async"
+`TestApp` cannot read plugin options written as a function, `HttpPlugin.configure(c => ({ ... }))`, before the boot.
+If a global guard declared there depends on an async provider, add it to the list, `only: [UserController, AuthGuard]`,
+or pass `only: 'all'`.
 :::
-
-`app.inject({ method?, url, headers?, body?, query?, cookies?, signedCookies? })` resolves with
-`{ status, headers, body, bytes, cookies, json() }`: `body` is the response decoded as UTF-8, `bytes`
-the raw bytes (downloads), `cookies` the cookies the response sets. Request bodies are encoded for
-you: objects as JSON, strings and bytes as is, a `FormData` as `multipart/form-data`, a `Blob` /
-`File` with its type.
 
 ### Test the production wiring {#production-wiring}
 
-A plugin list written again in the tests drifts from the one of `main.ts`. Export it from
-`src/app.ts` instead, as `znight new` does, and let the tests change only what differs:
+If your tests have their own list of plugins, it will drift from the one of `main.ts`. Export a single list from
+`src/app.ts`, as `znight new` does, and let the tests change only what differs:
 
 ::: code-group
 
@@ -280,16 +262,14 @@ await using app = await TestApp.create({ metadata, plugins: plugins({ port: 0, l
 
 :::
 
-With `@znight/config`, add the `ConfigPlugin` options to `AppOptions` and pass `inline()` values in
-the tests (`config: { loaders: [inline({})] }`, as `znight new` does): the loaders replace the `.env`
-files and the environment, so a value in `.env.local` does not change the outcome of a test. The
-`rest-api` and `storefront-api` examples do the same, and merge HTTP options over the production
-ones.
+With `@znight/config`, do the same for the configuration: add `config` to `AppOptions`, and pass
+`config: { loaders: [inline({})] }` in the tests. The environment and the `.env` files are then ignored, so a value in
+your `.env.local` cannot change the result of a test.
 
 ### Cookies
 
-Send cookies with `cookies` (or `signedCookies`, signed by the plugin with its current secret) and
-read the ones a response sets, parsed, from `cookies`:
+Send cookies with `cookies`, or with `signedCookies` to sign them with the secret of the plugin. The cookies that a
+response sets are parsed in `cookies`:
 
 ```ts
 test('login sets a signed session cookie', async () => {
@@ -302,15 +282,13 @@ test('login sets a signed session cookie', async () => {
 })
 ```
 
-A browser cookie jar is out of scope: tests pass cookies explicitly. To test authenticated routes
-with tokens, keep the real guard and mint test tokens (see
-[testing authenticated routes](/guide/security#testing)).
+There is no cookie jar: pass the cookies of the next request yourself. To test routes protected by a token, keep the
+real guard and create test tokens: see [testing authenticated routes](/guide/security#testing).
 
 ### Server-Sent Events
 
-`inject()` rejects an event stream instead of waiting for its end. `app.injectSse()` opens it in
-memory and reads it like `EventSource`; events are read only when the test asks for them, so the
-test sets the pace of the client:
+`inject()` waits for the end of a response, so it refuses event streams. Open them with `app.injectSse()`, and read
+events when your test needs them:
 
 ```ts
 test('order events follow the order', async () => {
@@ -328,10 +306,8 @@ test('order events follow the order', async () => {
 })
 ```
 
-`take(n)`, `for await`, `comments` (heartbeats), `retry`, `lastEventId` and `done` are available
-too; a stream that answered an error or a 204 exposes its `body` and `json()`. `app.injectStream()`
-gives the raw body as a `ReadableStream` (other streamed responses), and both accept a `signal`.
-See [testing event streams](/guide/files-and-streaming#testing-event-streams).
+For other streamed responses, `app.injectStream()` gives the body as a `ReadableStream`. See
+[testing event streams](/guide/files-and-streaming#testing-event-streams).
 
 ### Uploads and downloads
 
@@ -365,13 +341,11 @@ it('GET /reports/:name supports ranges', async () => {
 })
 ```
 
-The upload rules of the route (`maxSize`, `maxFiles`, `mimeTypes`, required files) apply exactly as
-over the network: see [files](/guide/files-and-streaming#files).
+The [upload rules](/guide/files-and-streaming#files) of the route, such as `maxSize` and `mimeTypes`, apply.
 
 ### Messages
 
-Message consumers are tested with the in-memory driver of `@znight/messaging`: a deterministic
-broker that your test drives and inspects.
+Use the in-memory driver of `@znight/messaging`. Your test sends the messages, waits, and looks at the result:
 
 ```ts
 import { MessagingPlugin } from '@znight/messaging'
@@ -388,10 +362,11 @@ expect(driver.deadLetters('orders')).toEqual([])
 
 ### Scheduled jobs
 
-A job is a method: unit-test it with `TestBed` and a `JobContext` from `createJobContext()`
-(`@znight/schedule/testing`). To test the schedule itself, boot the real `SchedulePlugin` on a
-virtual clock: time only moves when the test advances it, and advancing waits for the runs it
-started.
+**To test what a job does**, call its method with `TestBed`, and a context from `createJobContext()` of
+`@znight/schedule/testing`.
+
+**To test when it runs**, use a virtual clock. Time moves only when your test advances it, and advancing waits for the
+jobs that it started:
 
 ```ts
 import { SchedulePlugin } from '@znight/schedule'
@@ -411,34 +386,26 @@ test('the digest is sent at 08:00 in Paris', async () => {
 })
 ```
 
-Advancing waits for the runs it started, real I/O included (a database, `fetch`, the file system). A
-run that makes no progress for `settleTimeoutMs` of real time (1 000 ms by default:
-`createTestClock(start, { settleTimeoutMs })`) is not waited for again during that call: it waits
-for a later timer, such as its `maxDuration`, or for the test. Lower it in tests that keep runs
-pending on purpose.
+**In the other tests**, turn the schedule off with `SchedulePlugin.configure({ enabled: false })`. You can still run a
+job with `app.get(SchedulerRegistry).trigger(name)`.
 
-Tests that do not exercise the schedule pass `SchedulePlugin.configure({ enabled: false })` and can
-still run a job on demand with `app.get(SchedulerRegistry).trigger(name)`. See
-[@znight/schedule](/guide/scheduling#testing).
+The [Scheduling guide](/guide/scheduling#testing) has more, including jobs that never settle.
 
 ### WebSockets, GraphQL and events
 
-- **WebSockets**: `app.connect(path, { headers, query, protocols })` runs the real handshake in
-  memory and returns a client that buffers every frame (`request()`, `send()`, `next(event)`).
-  `connectWebSocket(url)` of `@znight/testing` connects over the network
-  ([WebSockets guide](/guide/websockets#testing)).
-- **GraphQL**: `executeOperation(app, { query, variables })` and `subscribeOperation(app, { query })`
-  of `@znight/graphql/testing` go through the HTTP pipeline, and `fakeLoader()` stands in for a
-  loader in `TestBed` tests ([GraphQL guide](/guide/graphql#testing)).
-- **Application events**: `recordEvents(app)` of `@znight/events/testing` records publications and
-  listener failures, and `idle()` waits for detached listeners ([Events guide](/guide/events#testing)).
+| To test            | Use                                                                                     | Guide                                   |
+| ------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
+| WebSockets         | `app.connect(path)`                                                                     | [WebSockets](/guide/websockets#testing) |
+| GraphQL            | `executeOperation(app, { query })`, `subscribeOperation()` of `@znight/graphql/testing` | [GraphQL](/guide/graphql#testing)       |
+| Application events | `recordEvents(app)` of `@znight/events/testing`                                         | [Events](/guide/events#testing)         |
 
 ## Testing interceptors and plugins
 
-- **Interceptors** are providers: test them with `interceptMethod()` from `@znight/core` (see
-  [AOP](./aop#interceptors-outside-of-the-container)) or with `TestBed` and `aop: 'real'`.
-- **Plugins** are plain objects: create an `Application` with `metadata` built for the test (a
-  `ZnightMetadata` literal with the providers you need) and your plugin, then assert on its effects.
+**An interceptor** is a provider. Test it alone with
+[`interceptMethod()`](./aop#interceptors-outside-of-the-container), or with the class that uses it, with `TestBed` and
+`aop: 'real'`.
+
+**A plugin** is an object. Create an `Application` with metadata written for the test, and check what the plugin did:
 
 ```ts
 const metadata: ZnightMetadata = {
@@ -454,8 +421,7 @@ await app.stop()
 
 ## Tips
 
-- Always `await app.stop()` (in `afterAll`/`afterEach`) so pools, servers and timers are released and
-  the test runner exits.
-- Pass `shutdown: { signals: false }` when you create an `Application` yourself in tests.
-- Keep test files out of `include` (the default `exclude` handles `*.test.*` and `*.spec.*`): test
-  doubles decorated with `@Injectable()` would otherwise become providers.
+- **Stop the application** after the tests, or the test runner may never exit.
+- **Pass `shutdown: { signals: false }`** when you create an `Application` yourself.
+- **Keep decorated fakes in `*.test.ts` or `*.spec.ts` files.** The compiler ignores these files. Elsewhere, a fake
+  with `@Injectable()` becomes a provider of your application.

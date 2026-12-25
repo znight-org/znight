@@ -1,11 +1,17 @@
 ---
-description: Write Znight plugins - lifecycle hooks, supplying runtime values to the container, options computed from the container, HTTP routes served for a plugin, and the typed hooks bus (http:request, messaging:message, messaging:publish, schedule:run, graphql:operation, websocket:message, websocket:connection, events:publish, events:listener, error:report), with a Sentry error reporting recipe.
+description: Write Znight plugins - lifecycle hooks, supplying runtime values to the container, options computed from the container, HTTP routes served by a plugin, and the typed hooks bus, with a Sentry error reporting recipe.
 ---
 
 # Plugins & hooks
 
-Every runtime feature of Znight (HTTP server, message consumers, configuration, observability) is a
-**plugin**. Your own infrastructure can be one too: a heartbeat, a gRPC server, a tenant resolver...
+Every runtime feature of Znight is a **plugin**: the HTTP server, the message consumers, the
+configuration. Write your own when you need to:
+
+- run something along with the application, such as a gRPC server ([anatomy](#anatomy-of-a-plugin));
+- supply a value that only exists at runtime ([values](#supplying-values-to-the-container));
+- observe every request, message or job, or report errors ([hooks](#hooks)).
+
+A plugin is not a module. To share services, write [providers](./dependency-injection).
 
 ```ts
 const app = await createApplication({
@@ -15,8 +21,8 @@ const app = await createApplication({
 
 ## Anatomy of a plugin
 
-A plugin is a plain object with a unique `name` and optional hooks. By convention, packages export a
-`XxxPlugin.configure(options)` function returning it.
+A plugin is an object with a unique `name` and optional hooks. By convention, `XxxPlugin.configure(options)`
+returns it:
 
 ```ts
 import type { Plugin } from '@znight/core'
@@ -37,36 +43,38 @@ export const HeartbeatPlugin = {
 }
 ```
 
-| Hook          | When                                        | Typical work                                              |
-| ------------- | ------------------------------------------- | --------------------------------------------------------- |
-| `register`    | Before `container.init()`                   | Supply externals (`registerValue`, `register`)            |
-| `onBootstrap` | After `container.init()`, before `start()`  | Read metadata, register routes/consumers, resolve options |
-| `onStart`     | `app.start()`, after providers' `onStart()` | Start ingress: listen, subscribe                          |
-| `onReady`     | Everything started                          | Announce readiness                                        |
-| `onStop`      | `app.stop()`, first                         | Stop ingress, drain in-flight work                        |
-| `onDispose`   | `app.stop()`, last (also on a failed boot)  | Close connections, flush buffers                          |
+| Hook          | When                                        | Typical work                          |
+| ------------- | ------------------------------------------- | ------------------------------------- |
+| `register`    | Before the singletons are created           | Supply values to the container        |
+| `onBootstrap` | Once the singletons exist                   | Read the options, register the routes |
+| `onStart`     | `app.start()`, after the providers          | Listen, subscribe                     |
+| `onReady`     | Everything has started                      | Announce readiness                    |
+| `onStop`      | `app.stop()`, first                         | Refuse new work, finish the rest      |
+| `onDispose`   | `app.stop()`, last, and after a failed boot | Close connections, flush buffers      |
 
-Hooks run in plugin order; `onStop` and `onDispose` run in **reverse** order. Every hook may be
-async. A plugin that ran `register` always receives `onDispose`, even when the boot fails later, so
-release there whatever `register` acquired. See [Lifecycle](./lifecycle) for the full sequence.
+- Every hook may be async.
+- Hooks run in the order of the plugins. `onStop` and `onDispose` run in **reverse** order.
+- `onDispose` always runs after `register`, even when the boot fails. Release there what `register` opened.
+
+[Lifecycle](./lifecycle) has the full sequence.
 
 ## The plugin context
 
 Every hook receives a `PluginContext`:
 
-| Property          | Description                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| `app`             | The `Application`                                                                      |
-| `container`       | The `Container` (registrations only before `init()`, in `register`)                    |
-| `metadata`        | The generated metadata, including feature `extensions` (`http`, `messaging`...)        |
-| `hooks`           | The application [hooks](#hooks)                                                        |
-| `logger`          | A live `CoreLogger`: follows `app.setLogger()` (e.g. when observability installs pino) |
-| `getPlugin(name)` | Another plugin of the application                                                      |
+| Property          | Description                                                                    |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `app`             | The `Application`                                                              |
+| `container`       | The `Container`. Register values in `register` only                            |
+| `metadata`        | The generated metadata, with the data of each feature (`http`, `messaging`...) |
+| `hooks`           | The application [hooks](#hooks)                                                |
+| `logger`          | The application logger                                                         |
+| `getPlugin(name)` | Another plugin of the application                                              |
 
 ## Supplying values to the container
 
-The compiled code may depend on types that only exist at runtime: a logger, a broker connection, the
-current request. These are **externals**. A plugin supplies them in `register`:
+Some values only exist at runtime: a logger, a broker connection, the current request. Znight calls them
+**externals**. A plugin supplies them in `register`:
 
 ```ts
 import { type Plugin, token } from '@znight/core'
@@ -90,24 +98,22 @@ export const ClockPlugin = {
 }
 ```
 
-Tell the compiler that `Clock` is provided at runtime, so that injecting it is not a
-[`ZNIGHT001`](/reference/error-codes#znight001):
+Then tell the compiler that `Clock` arrives at runtime. Otherwise it reports a missing provider:
 
 ::: code-group
 
-```ts [vite.config.ts]
-export default defineConfig({
-  plugins: [znight({ externals: ['src/clock/clock.ts#Clock'] })],
-})
+```ts [znight.config.ts]
+import type { ZnightOptions } from '@znight/compiler'
+
+export default { externals: ['src/clock/clock.ts#Clock'] } satisfies ZnightOptions
 ```
 
 :::
 
-Providers now inject `Clock` like any other dependency, and `Application.create()` fails with a clear
-`ZNIGHT001` if no plugin supplied it.
+Providers now inject `Clock` like any other dependency. If you forget the plugin, the boot fails with a
+[`ZNIGHT001`](/reference/error-codes#znight001) that says so.
 
-A **published package** declares its runtime-provided types in its `package.json` instead, and the
-compiler picks them up automatically:
+A **published package** declares these types in its `package.json` instead. The compiler reads it by itself:
 
 ::: code-group
 
@@ -123,12 +129,12 @@ compiler picks them up automatically:
 
 :::
 
-The token is then `@acme/clock#Clock`. See the [package manifest](/contributing/architecture) section
-of the specification for every field.
+The token is then `@acme/clock#Clock`. The [specification](/contributing/architecture) describes every field
+of the manifest.
 
 ### Definitions with dependencies
 
-`registerValue` supplies a ready value. To build it from other providers, register a definition:
+To build the value from other providers, register a definition instead of a value:
 
 ```ts
 import { CoreTokens } from '@znight/core'
@@ -142,14 +148,12 @@ register(ctx) {
 }
 ```
 
-`deps` uses the same references as compiled providers: tokens, `{ token, optional: true }`,
-`{ multi: [...] }` and `{ lazy: token }`.
+Each entry of `deps` is a token, `{ token, optional: true }`, `{ multi: [...] }` or `{ lazy: token }`.
 
 ### Request-scoped values
 
-A request-scoped external is read from the active request scope. Declare it (to the container here,
-and to the compiler with `externals` or the manifest's `provides` with `"scope": "request"`), then
-seed it when a scope is opened (here from a hook wrapper, see below):
+A value can also belong to a request, such as the current tenant. Declare it in `register`, then set it when
+the scope opens, here from a [hook](#wrap-wrap):
 
 ```ts
 register(ctx) {
@@ -163,24 +167,26 @@ onBootstrap(ctx) {
 },
 ```
 
+The compiler must know the type too: in `externals`, or in the manifest with `"scope": "request"`.
+
 ### Precedence
 
-When several registrations target the same token, the highest wins:
+When a token is registered several times, the first of these wins:
 
-`overrides` > plugin `register()` > `Application.create({ providers })` > compiled providers
+1. `overrides`;
+2. the `register()` of a plugin;
+3. `createApplication({ providers })`;
+4. compiled providers.
 
-A plugin's `register()` / `registerValue()` cannot target a compiled provider: that is
-[`ZNIGHT004`](/reference/error-codes#znight004) (replace it with `overrides` or
-`container.override()`). So is a token registered twice at the same level (two plugins registering
-the same token), and any registration after `init()` is
-[`ZNIGHT016`](/reference/error-codes#znight016). In practice, plugins supply tokens no compiled
-provider declares, and may replace values given to `Application.create({ providers })`.
+A plugin cannot replace a compiled provider: that is [`ZNIGHT004`](/reference/error-codes#znight004), and so
+are two plugins that register the same token. Use `overrides` or `container.override()` to replace one.
+Registering after the container is initialised is [`ZNIGHT016`](/reference/error-codes#znight016).
 
 ## Options computed from the container
 
-Options often depend on configuration that only exists once the container is initialised. Accept
-`PluginOptions<O>`: either the options, or a function of the container, resolved with
-`resolveOptions` in `onBootstrap`:
+Options often come from the configuration, which only exists once the container is ready. Accept
+`PluginOptions<O>`: either the options, or a function that receives the container. Resolve it in
+`onBootstrap`:
 
 ```ts
 import { type Plugin, type PluginOptions, resolveOptions } from '@znight/core'
@@ -202,21 +208,21 @@ export const HeartbeatPlugin = {
 HeartbeatPlugin.configure(container => ({ tickMs: container.get(HeartbeatConfig).tickMs }))
 ```
 
-This replaces NestJS's `forRootAsync({ useFactory, inject })`: the function receives the container,
-fully initialised, and can `get()` any provider.
+The function can `get()` any provider. It replaces the `forRootAsync({ useFactory, inject })` of NestJS.
 
-When your options name provider classes that the plugin resolves in `onBootstrap` (like the global
-`guards` of `HttpPlugin`), list them in an optional `initRoots({ metadata })` method returning those
-classes (`[]` when the options are a function of the container); a plugin can also derive them from
-its own section of the metadata. [`TestApp`](/guide/testing) creates them at boot with their
-dependencies, even when a test restricts the boot to the controllers; it must not throw (report
-invalid options in `onBootstrap`).
+::: details Options that name provider classes: `initRoots()`
+Some options name classes that the plugin resolves in `onBootstrap`, like the global `guards` of
+`HttpPlugin`. Return those classes from an optional `initRoots({ metadata })` method.
+[`TestApp`](/guide/testing) then creates them, even in a test that boots only part of the application.
+
+Return `[]` when the options are a function of the container. The method must not throw: report invalid
+options in `onBootstrap`.
+:::
 
 ## Serving HTTP routes
 
-A plugin that exposes an endpoint (a status page, a document) does not need its own server: it
-implements `PluginHttpRoutes` from `@znight/http`, and `HttpPlugin` serves the routes on its adapter,
-in the same pipeline as the controllers (hooks, global guards, exception mappers):
+A plugin can expose an endpoint, such as a status page, without a server of its own. Implement
+`PluginHttpRoutes`, and `HttpPlugin` serves the routes along with your controllers:
 
 ```ts
 import type { Plugin } from '@znight/core'
@@ -233,13 +239,14 @@ export class StatusPlugin implements Plugin, PluginHttpRoutes {
 }
 ```
 
-Paths are relative to the HTTP `prefix`; `meta` carries the route decisions guards read (see
-[Security](./security#route-decisions)). See [plugin routes](/packages/http#plugin-routes).
+Global guards, hooks and exception mappers apply. Paths are relative to the HTTP `prefix`, and `meta` carries
+the [access decision](./security#route-decisions) of the route. See
+[plugin routes](/packages/http#plugin-routes).
 
 ## Hooks
 
-`app.hooks` (also `ctx.hooks`) is a small, typed event bus that lets plugins observe and wrap what
-other plugins do, without depending on each other. Feature packages emit:
+Hooks let a plugin observe or wrap what other plugins do, without depending on them. Reach them with
+`ctx.hooks` in a plugin, or `app.hooks`:
 
 | Hook                   | Event                      | Emitted by                                                |
 | ---------------------- | -------------------------- | --------------------------------------------------------- |
@@ -263,12 +270,11 @@ const off = hooks.on('http:request', event => {
 off() // unsubscribe
 ```
 
-Listeners are called synchronously; a failing listener is logged and never breaks the emitter.
+Listeners are synchronous. When one fails, the error is logged and the request goes on.
 
 ### Wrap: `wrap`
 
-Wrappers run **around** the operation (onion model, the first registered wrapper is the outermost).
-They must call `next()`:
+A wrapper runs **around** the operation, and must call `next()`. The first one registered is the outermost:
 
 ```ts
 hooks.wrap('http:request', async (event, next) => {
@@ -281,9 +287,11 @@ hooks.wrap('http:request', async (event, next) => {
 })
 ```
 
-`@znight/observability` uses exactly this to log requests, record RED metrics and create spans.
+`@znight/observability` works this way: it logs, measures and traces every request from a wrapper.
 
 ### Events
+
+The types of the most used events:
 
 ```ts
 interface HttpRequestEvent {
@@ -346,20 +354,16 @@ interface GraphQLOperationEvent {
 }
 ```
 
-Executed runs go through `hooks.run('schedule:run', ...)`, and every occurrence is then emitted,
-including those that did not run (`skipped` by the overlap policy, `not-acquired` because another
-instance holds the lock). A `schedule:run` wrapper that does not call `next()` vetoes the run
-(outcome `skipped`): a feature flag or a maintenance window.
+**`schedule:run`** is emitted for every occurrence, including those that did not run: `skipped` because the
+previous run was not over, `not-acquired` because another instance holds the lock. A wrapper that does not
+call `next()` cancels the run, for a feature flag or a maintenance window.
 
-`graphql:operation` is produced by [`@znight/graphql`](/packages/graphql): one event per operation,
-and one for the whole life of a subscription; the event is built only when the hook has wrappers or
-listeners.
+**`graphql:operation`** is emitted once per operation, and once for the whole life of a subscription.
 
 ### Report errors: `error:report`
 
-`error:report` is the one hook an error reporter (Sentry, Bugsnag, Rollbar...) needs: every package
-emits it for each error it turns into a failure, with the context of that failure, instead of one
-integration per transport (an exception mapper, `@OnError`, a `schedule:run` wrapper...).
+An error reporter such as Sentry, Bugsnag or Rollbar needs only this hook. Every package emits it when an
+error makes something fail, with the context of the failure:
 
 ```ts
 interface ErrorReportEvent {
@@ -372,28 +376,32 @@ interface ErrorReportEvent {
 }
 ```
 
-| `source`    | Reported                                                                                                         |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| `http`      | an error answered with a 5xx, a response stream or an event stream that failed                                   |
-| `messaging` | a delivery dead-lettered or rejected (`tags.reason`), unless `@OnError` acknowledged it                          |
-| `schedule`  | a failed run (the job threw, a wrapper failed before it, the lock store failed), not a shutdown or removal abort |
-| `graphql`   | an unexpected (masked) resolver error, the `cause` of a shown `GraphQLException`                                 |
-| `websocket` | an unexpected failure of a handler, `@OnConnect` or `@OnDisconnect`                                              |
-| `events`    | an error of a detached listener or of `emit()` (an inline error rejects `publish()`: its caller reports it)      |
-| `lifecycle` | a failed `create()` or `start()`, each failed shutdown step (`tags.phase`)                                       |
+| `source`    | Reported                                                                   |
+| ----------- | -------------------------------------------------------------------------- |
+| `http`      | An error answered with a 5xx, a response stream that failed                |
+| `messaging` | A message dead-lettered or rejected (`tags.reason`)                        |
+| `schedule`  | A failed run: the job, a wrapper or the lock store threw                   |
+| `graphql`   | An unexpected resolver error, the `cause` of a `GraphQLException`          |
+| `websocket` | An unexpected failure of a handler, `@OnConnect` or `@OnDisconnect`        |
+| `events`    | An error of a detached listener or of `emit()`                             |
+| `lifecycle` | A failed `create()` or `start()`, each failed shutdown step (`tags.phase`) |
 
-Each error is reported once, where the package logs it: client errors (4xx, validation, rejected
-GraphQL operations), retried attempts and failures your code settled (an exception mapper answering
-with its own `HttpResponse`, `@OnError` returning `'ack'`, a job honouring the abort of a shutdown)
-are not. Without listener, nothing is built. The hook logs nothing: `@znight/observability` keeps
-logging these errors once, and does not listen to it. The specification lists the tags of each source
-([§8.3](/contributing/architecture#error-reporting-error-report)).
+Each error is reported once. These are **not** reported:
+
+- client errors: 4xx, validation, rejected GraphQL operations;
+- an attempt that will be retried;
+- a failure that your code handled: an exception mapper that answers with its own `HttpResponse`, an
+  `@OnError` that returns `'ack'`;
+- the error of an inline event listener: it rejects `publish()`, so its caller decides.
+
+The hook does not log. `@znight/observability` logs these errors on its own. The specification lists the
+[tags of each source](/contributing/architecture#error-reporting-error-report).
 
 #### Recipe: Sentry
 
-Znight does not depend on Sentry. Initialise the SDK before the application (a preload, as Sentry
-requires: `node --import ./instrument.mjs dist/main.mjs`), then report from a plugin registered
-first, so that it is disposed last and flushes after every other plugin stopped:
+Sentry must be initialised before the application, from a preload:
+`node --import ./instrument.mjs dist/main.js`. Then report from a plugin. List it first, so that it stops last
+and sends what the other plugins reported:
 
 ```ts
 // src/sentry.plugin.ts
@@ -428,14 +436,12 @@ const app = await createApplication({
 })
 ```
 
-Listeners run synchronously in the async context of the failure when there is one (the request
-scope and the active span of an HTTP request, a delivery, a GraphQL operation or a WebSocket
-message), so Sentry links the event to the current trace. Uncaught exceptions and unhandled
-rejections are outside the application: Sentry's own integrations capture them.
+The listener runs in the context of the failure, so Sentry links the error to the current trace. Uncaught
+exceptions and unhandled rejections happen outside the application: Sentry captures them itself.
 
 ### Declaring your own hooks
 
-Augment `ZnightHooks` to add typed hooks, then `emit` or `run` them:
+Add the types to `ZnightHooks`, then `emit` or `run` your hook:
 
 ```ts
 declare module '@znight/core' {
@@ -448,12 +454,12 @@ hooks.emit('heartbeat:tick', { at: Date.now() })
 const result = await hooks.run('heartbeat:tick', { at: Date.now() }, () => beat())
 ```
 
-`run(name, event, fn)` calls `fn` through the wrappers and resolves with its result. Use
-`hooks.hasListeners(name)` / `hasWrappers(name)` to skip building costly events.
+`run(name, event, fn)` calls `fn` through the wrappers and resolves with its result. When an event is
+costly to build, check `hooks.hasListeners(name)` or `hooks.hasWrappers(name)` first.
 
 ## A complete example
 
-A plugin that starts an extra HTTP health endpoint, configured from the container, and stops it
+This plugin serves a health endpoint on its own port. It reads the port from the container, and stops
 gracefully:
 
 ```ts

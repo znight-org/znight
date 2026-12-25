@@ -4,10 +4,18 @@ description: Move a NestJS application to Znight - decorator mapping, modules to
 
 # Migrating from NestJS
 
-Znight deliberately looks familiar if you know NestJS: classes, decorators, constructor injection,
-guards, interceptors, lifecycle hooks. The differences come from one design decision: the dependency
-graph is resolved by a **compiler**, not at runtime. This page maps NestJS concepts to Znight and
-walks through a migration. The biggest change is what you delete: every `*.module.ts` file.
+If you know NestJS, you already know most of Znight: controllers, providers, guards, interceptors and lifecycle hooks
+work the same way. One thing is different: a **compiler** wires your classes at build time. So you delete your
+modules, your tokens and `reflect-metadata`.
+
+This page has three parts:
+
+- [**What changes, in short**](#what-changes-in-short), then the [mapping of each decorator](#decorator-mapping);
+- **how to move each feature**: [modules](#modules-to-flat-di), [`forRootAsync`](#forrootasync-to-plugin-options),
+  [`ValidationPipe`](#validationpipe-schemas), [`Reflector`](#reflector-createroutedecorator),
+  [`createParamDecorator`](#createparamdecorator), [`Logger`](#logger-to-getlogger),
+  [GraphQL](#graphql-schema-first), [events](#application-events);
+- the [**migration checklist**](#migration-checklist), to follow step by step.
 
 ## What changes, in short
 
@@ -26,42 +34,42 @@ walks through a migration. The biggest change is what you delete: every `*.modul
 
 ### Dependency injection
 
-| NestJS                                      | Znight                                                                               | Notes                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `@Injectable()`                             | `@Injectable()`                                                                      | From `@znight/core`. Options: `scope`, `name`, `primary`.            |
-| `@Injectable({ scope: Scope.REQUEST })`     | `@Injectable({ scope: 'request' })`                                                  | Plain strings: `'singleton'`, `'request'`, `'transient'`.            |
-| `@Inject(TOKEN)` with a string/symbol token | Inject by type; `@Inject('name')` + `@Named('name')` to choose among implementations | Qualifiers are names, not values.                                    |
-| `@Optional()`                               | `@Optional()`, `param?: T`, `T \| undefined` or a default                            | All equivalent.                                                      |
-| `forwardRef(() => X)`                       | `Lazy<X>`                                                                            | `this.x.get()` resolves it at call time.                             |
-| `{ provide: X, useClass: Y }`               | `class Y implements X` (+ `@Primary()` if several)                                   | The compiler finds implementations through `implements` / `extends`. |
-| `{ provide: X, useFactory, inject }`        | `@Factory()` class with a `@Provides()` method                                       | Method parameters are injected; `Promise<T>` return type for async.  |
-| `{ provide: X, useValue }`                  | `Application.create({ providers: [[X, value]] })`                                    | Or a `@Provides()` method returning the value.                       |
-| `{ provide: X, useExisting: Y }`            | `class Y implements X`, or a `@Provides()` method `(y: Y): X => y`                   |                                                                      |
-| `@Global()`                                 | Not needed                                                                           | Everything is global.                                                |
-| `ModuleRef.get(X)`                          | `container.get(X)`                                                                   | Inject `Container` from `@znight/core`.                              |
+| NestJS                                      | Znight                                                                               | Notes                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `@Injectable()`                             | `@Injectable()`                                                                      | From `@znight/core`. Options: `scope`, `name`, `primary`.           |
+| `@Injectable({ scope: Scope.REQUEST })`     | `@Injectable({ scope: 'request' })`                                                  | Plain strings: `'singleton'`, `'request'`, `'transient'`.           |
+| `@Inject(TOKEN)` with a string/symbol token | Inject by type; `@Inject('name')` + `@Named('name')` to choose among implementations | Qualifiers are names, not values.                                   |
+| `@Optional()`                               | `@Optional()`, `param?: T`, `T \| undefined` or a default                            | All equivalent.                                                     |
+| `forwardRef(() => X)`                       | `Lazy<X>`                                                                            | `this.x.get()` resolves it at call time.                            |
+| `{ provide: X, useClass: Y }`               | `class Y implements X` (+ `@Primary()` if several)                                   | The compiler finds it through `implements` or `extends`.            |
+| `{ provide: X, useFactory, inject }`        | `@Factory()` class with a `@Provides()` method                                       | Method parameters are injected; `Promise<T>` return type for async. |
+| `{ provide: X, useValue }`                  | `Application.create({ providers: [[X, value]] })`                                    | Or a `@Provides()` method returning the value.                      |
+| `{ provide: X, useExisting: Y }`            | `class Y implements X`, or a `@Provides()` method `(y: Y): X => y`                   |                                                                     |
+| `@Global()`                                 | Not needed                                                                           | Everything is global.                                               |
+| `ModuleRef.get(X)`                          | `container.get(X)`                                                                   | Inject `Container` from `@znight/core`.                             |
 
 ### HTTP
 
-| NestJS                                             | Znight (`@znight/http`)                                       | Notes                                                                                                 |
-| -------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `@Controller('users')`                             | `@Controller('/users')`                                       | Also `{ path, scope }`.                                                                               |
-| `@Get() @Post() @Put() @Patch() @Delete()`         | Same                                                          | Plus `@Head()`, `@Options()`, `@All()`.                                                               |
-| `@Param('id', ParseIntPipe) id: number`            | `@Param('id') id: number`                                     | Coerced from the declared type; invalid → `400`.                                                      |
-| `@Query()`, `@Body()`, `@Headers()`                | `@Query(name?, schema?)`, `@Body(schema?)`, `@Headers(name?)` | Schemas validate and transform.                                                                       |
-| `@Req()`, `@Res()`                                 | `@Req()`, `@Res()`                                            | Escape hatches; `@Res()` makes the route adapter-specific (warning). Prefer `@Ctx()` (`HttpContext`). |
-| `@HttpCode(204)`, `@Header('x', 'y')`              | Same                                                          |                                                                                                       |
-| `@UseGuards(AuthGuard)`                            | `@UseGuard(AuthGuard)`                                        | Guards are providers implementing `CanActivate`, injected like any other.                             |
-| `@UseInterceptors(X)`                              | `@UseInterceptor(X)`                                          | Route-level. For any provider method: `@Intercept()` ([AOP](./aop)).                                  |
-| `@UsePipes(ValidationPipe)`                        | Schemas on parameters, or `@Validate(schema)`                 | See [validation](#validationpipe-schemas).                                                            |
-| `@UseFilters()` / `ExceptionFilter`                | `exceptionMappers` option of `HttpPlugin`                     | `HttpException(status, message, details?)` for expected errors.                                       |
-| `@SetMetadata('roles', [...])` + `Reflector`       | `createRouteDecorator<T>('roles')`                            | See [route metadata](#reflector-createroutedecorator).                                                |
-| `createParamDecorator((data, ctx) => ...)`         | `createParamDecorator<T, D>({ http, graphql, messaging })`    | One resolver per transport, checked at build time. See [below](#createparamdecorator).                |
-| `@UploadedFile()` + `FileInterceptor('file')`      | `@UploadedFile('file', { maxSize, mimeTypes })`               | No interceptor nor Multer: standard `File` objects, limits checked while reading.                     |
-| `cookie-parser` + `@Req() req.cookies`             | `@Cookie('name')`, `@SignedCookie('name')`, `ctx.cookies`     | Coerced like headers; signed cookies with key rotation ([cookies](/guide/http#cookies)).              |
-| `res.cookie()`                                     | `ctx.setCookie()` / `HttpResponse.withCookie()`               | Secure defaults: `Secure; HttpOnly; SameSite=Lax`.                                                    |
-| `@Sse()` returning `Observable<MessageEvent>`      | `@Sse()` returning an `AsyncIterable<SseEvent>`               | No RxJS; `EventChannel` instead of a `Subject`.                                                       |
-| `app.enableCors()`, `helmet()`                     | `cors` and `securityHeaders` options of `HttpPlugin`          | Handled by the plugin on every adapter ([Security](./security)).                                      |
-| `@nestjs/swagger` (`@ApiProperty`, `@ApiResponse`) | [`@znight/openapi`](/guide/openapi)                           | Schemas from TypeScript types and JSDoc, checked at build time; no `@ApiProperty`.                    |
+| NestJS                                             | Znight (`@znight/http`)                                       | Notes                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `@Controller('users')`                             | `@Controller('/users')`                                       | Also `{ path, scope }`.                                                                  |
+| `@Get() @Post() @Put() @Patch() @Delete()`         | Same                                                          | Plus `@Head()`, `@Options()`, `@All()`.                                                  |
+| `@Param('id', ParseIntPipe) id: number`            | `@Param('id') id: number`                                     | Coerced from the declared type; invalid → `400`.                                         |
+| `@Query()`, `@Body()`, `@Headers()`                | `@Query(name?, schema?)`, `@Body(schema?)`, `@Headers(name?)` | Schemas validate and transform.                                                          |
+| `@Req()`, `@Res()`                                 | `@Req()`, `@Res()`                                            | They tie the route to one adapter. Prefer `@Ctx()` (`HttpContext`).                      |
+| `@HttpCode(204)`, `@Header('x', 'y')`              | Same                                                          |                                                                                          |
+| `@UseGuards(AuthGuard)`                            | `@UseGuard(AuthGuard)`                                        | Guards are providers implementing `CanActivate`, injected like any other.                |
+| `@UseInterceptors(X)`                              | `@UseInterceptor(X)`                                          | Route-level. For any provider method: `@Intercept()` ([AOP](./aop)).                     |
+| `@UsePipes(ValidationPipe)`                        | Schemas on parameters, or `@Validate(schema)`                 | See [validation](#validationpipe-schemas).                                               |
+| `@UseFilters()` / `ExceptionFilter`                | `exceptionMappers` option of `HttpPlugin`                     | `HttpException(status, message, details?)` for expected errors.                          |
+| `@SetMetadata('roles', [...])` + `Reflector`       | `createRouteDecorator<T>('roles')`                            | See [route metadata](#reflector-createroutedecorator).                                   |
+| `createParamDecorator((data, ctx) => ...)`         | `createParamDecorator<T, D>({ http, graphql, messaging })`    | One resolver per transport, checked at build time. See [below](#createparamdecorator).   |
+| `@UploadedFile()` + `FileInterceptor('file')`      | `@UploadedFile('file', { maxSize, mimeTypes })`               | No interceptor nor Multer: standard `File` objects, limits checked while reading.        |
+| `cookie-parser` + `@Req() req.cookies`             | `@Cookie('name')`, `@SignedCookie('name')`, `ctx.cookies`     | Coerced like headers; signed cookies with key rotation ([cookies](/guide/http#cookies)). |
+| `res.cookie()`                                     | `ctx.setCookie()` / `HttpResponse.withCookie()`               | Secure defaults: `Secure; HttpOnly; SameSite=Lax`.                                       |
+| `@Sse()` returning `Observable<MessageEvent>`      | `@Sse()` returning an `AsyncIterable<SseEvent>`               | No RxJS; `EventChannel` instead of a `Subject`.                                          |
+| `app.enableCors()`, `helmet()`                     | `cors` and `securityHeaders` options of `HttpPlugin`          | Handled by the plugin on every adapter ([Security](./security)).                         |
+| `@nestjs/swagger` (`@ApiProperty`, `@ApiResponse`) | [`@znight/openapi`](/guide/openapi)                           | Schemas from TypeScript types and JSDoc, checked at build time; no `@ApiProperty`.       |
 
 ### Messaging, config, lifecycle, data
 
@@ -121,8 +129,8 @@ export class UserService {
 }
 ```
 
-Feature folders stay; they simply do not need a module file. Every part of a module maps to
-something simpler, most of the time to nothing:
+Keep your feature folders, without their module file. Most parts of a module have no equivalent, because they are no
+longer needed:
 
 | NestJS                                            | Znight                                                                      |
 | ------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -152,8 +160,7 @@ TypeOrmModule.forRootAsync({
 })
 ```
 
-Znight plugins accept their options either directly or as a function of the **initialised**
-container, evaluated before the application starts:
+Znight plugins accept their options, or a function that receives the container:
 
 ```ts
 // Znight
@@ -162,9 +169,10 @@ const app = await createApplication({
 })
 ```
 
-No `imports`, no `inject` array: call `container.get()` with whatever you need. For providers of your
-own (a database client, an SDK), use a `@Factory()` ([Data access](./data-access) has the complete
-pattern, with Drizzle):
+There is no `imports` nor `inject` array: call `container.get()` with what you need.
+
+For your own objects, such as a database client or an SDK, write a `@Factory()`. See
+[Data access](./data-access) for the complete pattern:
 
 ```ts
 @Factory()
@@ -178,7 +186,7 @@ export class DatabaseFactory {
 
 ## `ValidationPipe` → schemas {#validationpipe-schemas}
 
-NestJS validates DTO classes with `class-validator` decorators through a global pipe:
+NestJS validates DTO classes, decorated with `class-validator`, in a global pipe:
 
 ```ts
 // NestJS
@@ -191,9 +199,8 @@ export class CreateUserDto {
 create(@Body() dto: CreateUserDto) {}
 ```
 
-Znight validates with **schemas** attached to the parameter. The handler receives the schema
-**output** (defaults applied, unknown keys stripped, transforms run), and failures become a `400`
-with `details: [{ path, message }]`:
+In Znight, you give a **schema** to the parameter. The handler receives the validated value, and an invalid request
+is answered with a `400` that lists the problems:
 
 ```ts
 // Znight
@@ -209,9 +216,8 @@ export type CreateUser = z.infer<typeof CreateUserSchema>
 create(@Body(CreateUserSchema) input: CreateUser) {}
 ```
 
-`@Validate(CreateUserSchema)` on the method is sugar for `@Body(CreateUserSchema)`. Schemas must be
-exported constants so the generated code can import them. A non-primitive `@Body()` without a schema
-is reported as [`ZNIGHT017`](/reference/error-codes#znight017) (an error with `strictValidation`).
+Export your schemas, since the generated code imports them. If you forget a schema on a `@Body()`, the compiler warns
+you ([`ZNIGHT017`](/reference/error-codes#znight017)).
 
 ## `Reflector` → `createRouteDecorator` {#reflector-createroutedecorator}
 
@@ -229,12 +235,11 @@ export class RolesGuard implements CanActivate {
 }
 ```
 
-In Znight, route metadata is collected by the compiler and stored in the generated route definition
-(`route.meta`). Declare the decorators with `createRouteDecorator` and read the values from the
-context in your guard (`Roles.get(ctx)`): no reflection. Give access decorators a common `group` and
-make it `required`: they become alternatives for one **decision** per route (the route's replaces the
-controller's), and a route without a decision fails the build
-([`ZNIGHT023`](/reference/error-codes#znight023)), something NestJS cannot check.
+In Znight, declare the decorator with `createRouteDecorator()`, and read its value in the guard with `Roles.get(ctx)`.
+
+You can go further than NestJS. Give your access decorators the same `group`, and make it `required`: each route must
+then have one of them, or the build fails ([`ZNIGHT023`](/reference/error-codes#znight023)). You cannot forget to
+protect a route:
 
 ```ts
 // Znight
@@ -274,34 +279,32 @@ export class AdminController {
 }
 ```
 
-Register the guard globally (`HttpPlugin.configure({ guards: [AuthGuard] })`, the equivalent of
-`APP_GUARD`). Instead of `ctx.state.get('user')`, a request-scoped `CurrentUser` keeps the caller
-typed and visible in the dependency graph. The [Security guide](./security) has the complete
-recipes: JWT and OIDC with `jose`, API keys, policies, rate limiting, CSRF.
+Register the guard for the whole application with `HttpPlugin.configure({ guards: [AuthGuard] })`. It replaces
+`APP_GUARD`.
+
+The [Security guide](./security) has the complete recipes: JWT, API keys, policies, rate limiting, CSRF.
 
 ## `createParamDecorator` → one resolver per transport {#createparamdecorator}
 
-NestJS parameter decorators receive an `ExecutionContext` and switch on its type; Znight's take
-one resolver per transport, each with the typed context of its transport, and the compiler checks
-every use ([Custom parameter decorators](./custom-parameters)).
+In NestJS, the decorator receives an `ExecutionContext` and looks at its type. In Znight, you write one resolver per
+transport, and each one receives a typed context. See [Custom parameter decorators](./custom-parameters).
 
-| NestJS                                                                        | Znight                                                                                           |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `createParamDecorator((data, ctx) => ctx.switchToHttp().getRequest().user)`   | `createParamDecorator<User>({ http: ctx => ctx.state.get('user') as User })`                     |
-| `GqlExecutionContext.create(ctx).getContext().req.user` in a second decorator | a `graphql` resolver in the same definition: `graphql: ctx => ctx.operation.state.get('user')`   |
-| `@CurrentUser()` and `@GqlCurrentUser()`                                      | one `@CurrentUser()`                                                                             |
-| `request.user` set by a Passport guard                                        | `ctx.state.set('user', user)` in the guard ([Security](./security))                              |
-| `data` argument, any runtime value                                            | `data` argument, static or an exported `const`                                                   |
-| `createParamDecorator<string>` (types `data` only)                            | `createParamDecorator<User, string>`: `T` checked against each parameter at build time           |
-| `@CurrentUser(new ValidationPipe({ validateCustomDecorators: true }))`        | `validate(S, value, label)` in the resolver, or the schema as data                               |
-| `Reflector` reading handler metadata in the factory                           | route decorators: `Roles.get(ctx)` (`HttpContext` and `ResolverContext` are `RouteMetaCarrier`s) |
-| A pipe class to reach providers                                               | a class resolver implementing `ParamResolver`, with constructor injection                        |
-| `applyDecorators(...)`                                                        | not supported: apply the decorators directly                                                     |
+| NestJS                                                                        | Znight                                                                                         |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `createParamDecorator((data, ctx) => ctx.switchToHttp().getRequest().user)`   | `createParamDecorator<User>({ http: ctx => ctx.state.get('user') as User })`                   |
+| `GqlExecutionContext.create(ctx).getContext().req.user` in a second decorator | a `graphql` resolver in the same definition: `graphql: ctx => ctx.operation.state.get('user')` |
+| `@CurrentUser()` and `@GqlCurrentUser()`                                      | one `@CurrentUser()`                                                                           |
+| `request.user` set by a Passport guard                                        | `ctx.state.set('user', user)` in the guard ([Security](./security))                            |
+| `data` argument, any runtime value                                            | `data` argument, static or an exported `const`                                                 |
+| `createParamDecorator<string>` (types `data` only)                            | `createParamDecorator<User, string>`: `T` checked against each parameter at build time         |
+| `@CurrentUser(new ValidationPipe({ validateCustomDecorators: true }))`        | `validate(S, value, label)` in the resolver, or the schema as data                             |
+| `Reflector` reading handler metadata in the factory                           | route decorators: `Roles.get(ctx)`                                                             |
+| A pipe class to reach providers                                               | a class resolver implementing `ParamResolver`, with constructor injection                      |
+| `applyDecorators(...)`                                                        | not supported: apply the decorators directly                                                   |
 
 ## `new Logger(X.name)` → `getLogger()` {#logger-to-getlogger}
 
-NestJS code often creates its loggers statically, in a field initialiser, and specs silence them
-with `Logger.overrideLogger(false)`:
+NestJS classes often create their logger in a field:
 
 ```ts
 // NestJS
@@ -312,11 +315,8 @@ export class AddAttendeeUseCase {
 }
 ```
 
-In Znight the `Logger` of [`@znight/observability`](/guide/observability#logging) is injected
-like any provider, and it is the recommended form: it is visible in the dependency graph and a
-`TestBed` hands a mock. Injecting it adds a constructor parameter, though, which breaks every spec
-calling `new AddAttendeeUseCase(...)` with positional arguments. `getLogger()` keeps the static form
-while you migrate, or for classes the container does not create:
+In Znight, we recommend to inject the [`Logger`](/guide/observability#logging) in the constructor. But this breaks
+every test that calls `new AddAttendeeUseCase(...)`. To migrate step by step, keep the field with `getLogger()`:
 
 ```ts
 // Znight
@@ -330,10 +330,9 @@ export class AddAttendeeUseCase {
 }
 ```
 
-Its entries go through the application logger (level, redaction, transports, `requestId` inside a
-request), with a `logger` field holding the name; entries written before the application exists
-are buffered and written once it does. In specs that create no application, replace the
-`Logger.overrideLogger(false)` calls with one line in the test preload:
+Its entries go through the logger of the application, with a `logger` field that holds the name.
+
+In tests, one line in the preload replaces the `Logger.overrideLogger(false)` calls:
 
 ```ts
 import { Logger, setFallbackLogger } from '@znight/observability'
@@ -341,8 +340,7 @@ import { Logger, setFallbackLogger } from '@znight/observability'
 setFallbackLogger(new Logger({ level: 'silent' }))
 ```
 
-A `TestApp` still writes the entries to its own logger: configure `ObservabilityPlugin` with
-`logging: { level: 'silent' }`, or capture them with `logging: { destination }`.
+A `TestApp` has its own logger: silence it with `logging: { level: 'silent' }` on `ObservabilityPlugin`.
 
 ## Interfaces without tokens
 
@@ -370,9 +368,8 @@ With several implementations, mark one `@Primary()` or qualify them with `@Named
 
 ## GraphQL schema-first applications {#graphql-schema-first}
 
-A NestJS application built with `GraphQLModule.forRoot({ typePaths: ['src/**/*.graphql'] })` keeps
-its SDL files: the [schema-first mode](./graphql#schema-first) reads them at build time and binds
-the resolvers by name, like NestJS.
+If your application uses `typePaths`, keep your `.graphql` files. The [schema-first mode](./graphql#schema-first)
+reads them at build time, and finds the resolvers by name, like NestJS:
 
 ```ts [znight.config.ts]
 import graphql from '@znight/graphql/compiler'
@@ -396,41 +393,40 @@ export default {
 | `@UseGuards()`, global `APP_GUARD`                        | `@UseGuard()`, `GraphQLPlugin.configure({ guards })`, route decorators     |
 | unbound fields found at the first request                 | coverage and type conformance at build time (ZNIGHT067, ZNIGHT068)         |
 
-The first build lists, at once, every root field without resolver, every resolver whose signature
-does not match the SDL (a `Promise<Event | undefined>` for an `Event!`, an `@Args('limit') limit:
-number` for a nullable `Int` that clients may omit) and every field that neither a resolver nor the
-returned type provides. Types generated by GraphQL Code Generator (`typescript` plugin, scalars
-mapped to the `scalar<T>()` types) pass as they are. Custom directives are ignored with a warning;
-`__resolveType` methods are not supported yet: return objects carrying `__typename`.
+The first build lists everything that does not match, at once:
+
+- the root fields without resolver;
+- the resolvers whose signature differs from the schema, such as `Promise<Event | undefined>` for an `Event!`;
+- the fields that no resolver nor returned type provides.
+
+The types of GraphQL Code Generator work as they are. Two things are not supported: custom directives, which are
+ignored with a warning, and `__resolveType`, which you replace by a `__typename` on the objects.
 
 ## GraphQL drivers {#graphql-drivers}
 
-`@nestjs/graphql` builds the schema and hands it to a driver that owns the server and the
-execution. Znight keeps the execution (its compiled resolvers, guards, loaders, masking and hook)
-and lets a driver own the transport ([RFC 0009](https://github.com/znight-org/znight/blob/main/rfcs/0009-graphql-drivers.md)):
-the built-in GraphQL-over-HTTP and SSE endpoint by default, GraphQL Yoga with
-[`yogaDriver()`](./graphql#yoga).
+In NestJS, the driver owns the server and the execution. In Znight, it only owns the transport. You get a built-in
+one, over HTTP and SSE, or GraphQL Yoga with [`yogaDriver()`](./graphql#yoga).
 
-| NestJS (`@nestjs/graphql`)                                        | Znight                                                                                                            |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `GraphQLModule.forRoot<YogaDriverConfig>({ driver: YogaDriver })` | `GraphQLPlugin.configure({ driver: yogaDriver() })` (`@znight/graphql/yoga`)                                      |
-| `driver: ApolloDriver`                                            | The built-in transport; an Apollo Server driver once Apollo Server accepts graphql-js 17                          |
-| `driver: MercuriusDriver`                                         | The built-in transport on `fastifyAdapter()` (no Mercurius driver is planned)                                     |
-| `ApolloFederationDriver`, `YogaFederationDriver`                  | Not supported: federation is considered for the engine, for every driver ([roadmap](/roadmap#considered))         |
-| `ApolloGatewayDriver`                                             | Not planned: run Apollo Router or Hive Gateway in front of Znight subgraphs                                       |
-| `plugins: [...]` (Envelop plugins of Yoga)                        | `yogaDriver({ plugins: [...] })`                                                                                  |
-| `graphiql: true`, `playground`                                    | `graphiql: true` on `GraphQLPlugin` (the driver's IDE)                                                            |
-| `context: ({ req }) => ({ user: req.user })`                      | Request-scoped providers; `GraphQLContext.http`; Yoga's context through `yogaContext(ctx)`                        |
-| `formatError`, `maskedErrors`                                     | `errorMappers` and `exposeErrors`: the engine masks once, Yoga's masking is off                                   |
-| `subscriptions: { 'graphql-ws': true }`                           | SSE only (Yoga's or the built-in transport's); `graphql-ws` is not supported yet ([roadmap](/roadmap#considered)) |
-| `transformSchema`, `buildSchemaOptions`                           | Not supported: the engine owns the schema                                                                         |
-| `path`, `useGlobalPrefix`                                         | `path`; the `HttpPlugin` prefix always applies                                                                    |
-| Mercurius `jit`, `loaders`                                        | No JIT (a Yoga plugin replacing the execution is refused); `@Loader()`                                            |
+| NestJS (`@nestjs/graphql`)                                        | Znight                                                                                     |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GraphQLModule.forRoot<YogaDriverConfig>({ driver: YogaDriver })` | `GraphQLPlugin.configure({ driver: yogaDriver() })` (`@znight/graphql/yoga`)               |
+| `driver: ApolloDriver`                                            | The built-in transport. An Apollo driver is [planned](/roadmap)                            |
+| `driver: MercuriusDriver`                                         | The built-in transport on `fastifyAdapter()` (no Mercurius driver is planned)              |
+| `ApolloFederationDriver`, `YogaFederationDriver`                  | Not supported, [considered](/roadmap#considered)                                           |
+| `ApolloGatewayDriver`                                             | Not planned: run Apollo Router or Hive Gateway in front of Znight subgraphs                |
+| `plugins: [...]` (Envelop plugins of Yoga)                        | `yogaDriver({ plugins: [...] })`                                                           |
+| `graphiql: true`, `playground`                                    | `graphiql: true` on `GraphQLPlugin` (the driver's IDE)                                     |
+| `context: ({ req }) => ({ user: req.user })`                      | Request-scoped providers; `GraphQLContext.http`; Yoga's context through `yogaContext(ctx)` |
+| `formatError`, `maskedErrors`                                     | `errorMappers` and `exposeErrors`: the engine masks once, Yoga's masking is off            |
+| `subscriptions: { 'graphql-ws': true }`                           | SSE only. `graphql-ws` is [considered](/roadmap#considered)                                |
+| `transformSchema`, `buildSchemaOptions`                           | Not supported: the engine owns the schema                                                  |
+| `path`, `useGlobalPrefix`                                         | `path`; the `HttpPlugin` prefix always applies                                             |
+| Mercurius `jit`, `loaders`                                        | No JIT (a Yoga plugin replacing the execution is refused); `@Loader()`                     |
 
 ## Application events {#application-events}
 
-`@nestjs/cqrs` events and `@nestjs/event-emitter` map to [`@znight/events`](/guide/events). Events stay
-classes; the handler's parameter type replaces the decorator argument.
+[`@znight/events`](/guide/events) replaces the events of `@nestjs/cqrs` and `@nestjs/event-emitter`. Events stay
+classes. The type of the handler's parameter replaces the argument of the decorator:
 
 | NestJS                                                             | Znight                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
@@ -448,9 +444,8 @@ classes; the handler's parameter type replaces the decorator argument.
 | `prependListener: true`                                            | `{ order: -1 }`                                                             |
 | `createMock<EventBus>()` in unit specs                             | `TestBed` auto-mocks `EventPublisher`                                       |
 
-Every cqrs handler maps to a **detached** listener to keep its behaviour (it runs after `publish()`
-and its errors do not reach the publisher). Make one inline when its work must succeed for the
-operation to succeed.
+A `cqrs` handler becomes a **detached** listener, which keeps its behaviour: it runs after `publish()`, and its errors
+do not reach the publisher. Remove `detached` when the operation must fail if the listener fails.
 
 ## Bootstrap
 
@@ -472,26 +467,23 @@ const app = await createApplication({
 await app.start()
 ```
 
-`NestFactory.create()` needs the `AppModule` you write and keep up to date. `createApplication()` is
-written by the compiler, in `src/.znight/container.generated.ts`, from your decorated classes: the
-whole graph, with no module to declare. It calls `Application.create({ ...options, metadata })`, so
-Ctrl+click steps into plain code. Shutdown hooks are on by default. Tests import the same
-`metadata` and pass it to `TestApp.create({ metadata })` and `TestBed.create(X, { metadata })`.
+`createApplication()` replaces `AppModule`. The compiler writes it in `src/.znight/container.generated.ts` from your
+decorated classes. Shutdown hooks are on by default.
 
 ## Migration checklist
 
-1. **Tooling**: add `@znight/compiler` and Vite ([manual setup](./getting-started#manual-setup)),
-   remove `reflect-metadata` and `emitDecoratorMetadata`, keep `experimentalDecorators`.
-2. **Imports**: replace `@nestjs/common` imports with `@znight/core` / `@znight/http` equivalents
-   (table above). `@Injectable()` classes usually need no other change.
-3. **Modules**: delete every `@Module` file, `AppModule` included. Turn `useClass`/`useFactory`/`useValue`
-   providers into `implements`, `@Factory()`/`@Provides()` and `providers` values.
-4. **Tokens**: replace `@Inject(TOKEN)` on interfaces by the interface type; keep qualifiers only
-   where several implementations coexist.
-5. **Validation**: convert DTO classes to schemas.
-6. **Guards, interceptors, filters**: adapt signatures to `HttpContext`; move filters to
+1. **Tooling.** Add `@znight/compiler` and Vite ([manual setup](./getting-started#manual-setup)). Remove
+   `reflect-metadata` and `emitDecoratorMetadata`, and keep `experimentalDecorators`.
+2. **Imports.** Replace `@nestjs/common` with `@znight/core` and `@znight/http`. Most `@Injectable()` classes need no
+   other change.
+3. **Modules.** Delete all the module files, `AppModule` included. Turn `useClass` into `implements`, and `useFactory`
+   into a `@Factory()`.
+4. **Tokens.** Replace `@Inject(TOKEN)` with the interface type. Keep a qualifier only when an interface has several
+   implementations.
+5. **Validation.** Convert the DTO classes to schemas.
+6. **Guards, interceptors, filters.** Adapt their signatures to `HttpContext`, and move the filters to
    `exceptionMappers`.
-7. **Lifecycle hooks**: rename (`onModuleInit` → `onStart`, ...).
-8. **Build** and fix the `ZNIGHT` diagnostics: they point to every wiring problem at once, with hints.
-9. **Tests**: `Test.createTestingModule` becomes `TestBed` or `TestApp`; `overrideProvider` becomes
-   `overrides`; `Logger.overrideLogger(false)` becomes one `setFallbackLogger()` in the preload.
+7. **Lifecycle hooks.** Rename them: `onModuleInit` becomes `onStart`.
+8. **Build**, and fix the errors. They list all the wiring problems at once, with hints.
+9. **Tests.** Replace `Test.createTestingModule` with `TestBed` or `TestApp`, and `overrideProvider` with
+   `overrides`.

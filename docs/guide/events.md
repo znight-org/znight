@@ -4,14 +4,32 @@ description: Application events with @znight/events - publish class instances, l
 
 # Application events
 
-Application events decouple the code that does something from the code that reacts to it: a use case
-publishes `UserCreated`, and the welcome mail, the audit trail and the search index listen to it.
-`@znight/events` keeps the wiring compile-time like the rest of Znight: listeners are found by the
-compiler, from the type of their parameter.
+Application events separate the code that does something from the code that reacts to it. A use case
+publishes `UserCreated`; the welcome mail, the audit trail and the search index listen to it.
+
+The compiler finds the listeners at build time, from the type of their parameter. Events stay inside the
+process: to reach another service, [relay them to a broker](#relay-to-a-message-broker).
+
+## Set up {#setup}
+
+```sh
+npm install @znight/events
+```
+
+```ts
+import { EventsPlugin } from '@znight/events'
+import { createApplication } from './.znight/container.generated.js'
+
+const app = await createApplication({ plugins: [EventsPlugin.configure()] })
+```
+
+List `EventsPlugin` before the plugins that receive traffic, such as `HttpPlugin`. Plugins stop in
+reverse order, so it stops last, once nothing can publish any more.
 
 ## Publish
 
-An event is an instance of a class: no base class, interface or decorator is required.
+An event is an instance of a class. The class needs no decorator and no base class, but a base class
+is handy to listen to a family of events:
 
 ```ts
 export abstract class UserEvent {
@@ -34,7 +52,7 @@ Inject `EventPublisher` and publish:
 ```ts
 import { Injectable } from '@znight/core'
 import { EventPublisher } from '@znight/events'
-import { UserCreated } from './user.events.ts'
+import { UserCreated } from './user.events.js'
 
 @Injectable()
 export class CreateUser {
@@ -48,20 +66,13 @@ export class CreateUser {
 }
 ```
 
-Register the plugin, before the plugins that receive traffic (it stops after them):
-
-```ts
-import { EventsPlugin } from '@znight/events'
-import { createApplication } from './.znight/container.generated.ts'
-
-const app = await createApplication({ plugins: [EventsPlugin.configure()] })
-```
-
 ## Listen
+
+The type of the parameter is the subscription:
 
 ```ts
 import { OnEvent } from '@znight/events'
-import { UserCreated, UserEvent } from './user.events.ts'
+import { UserCreated, UserEvent } from './user.events.js'
 
 export class SearchIndex {
   @OnEvent()
@@ -78,9 +89,11 @@ export class Audit {
 }
 ```
 
-The parameter type is the subscription: a class, a union (`event: Started | Cancelled`) or a base
-class. A class with `@OnEvent` methods becomes a singleton provider unless it is already a provider;
-it may be request-scoped (`@Injectable({ scope: 'request' })`) to share the publisher's unit of work.
+- **A class** receives the events of this class and of its subclasses.
+- **A union** (`event: Started | Cancelled`) receives several events.
+
+A class with `@OnEvent` methods is a singleton provider: it needs no other decorator. To share the unit
+of work of the publisher, make it request-scoped with `@Injectable({ scope: 'request' })`.
 
 ## Inline or detached
 
@@ -91,12 +104,12 @@ it may be request-scoped (`@Injectable({ scope: 'request' })`) to share the publ
 | An error    | rejects `publish()` unchanged, stops the rest   | goes to `onError`; other listeners unaffected |
 | Typical use | invariants, same-transaction writes             | e-mails, notifications, cache warm-up         |
 
-`emit(event)` is the fire-and-forget form: the whole publication runs after the caller continued, in a
-fresh scope, and every error goes to `onError`.
+**Detached listeners cannot use request values** such as `HttpContext`, `InboundMessage` or
+`JobContext`: the request may be over when they run. The compiler rejects it
+([`ZNIGHT070`](/reference/error-codes#znight070)). Put what the listener needs in the event.
 
-A detached listener cannot depend on request values (`HttpContext`, `InboundMessage`, `JobContext`):
-the request may be over when it runs. The compiler reports it ([`ZNIGHT070`](/reference/error-codes#znight070));
-put what the listener needs in the event.
+**To not wait at all, use `emit(event)`** instead of `publish()`. The whole publication then runs after
+the caller continued, in a fresh scope, and every error goes to `onError`.
 
 ## Errors
 
@@ -110,31 +123,30 @@ EventsPlugin.configure({
 })
 ```
 
-Without `onError`, errors are logged by the application logger. An async `onError` is awaited:
-`recordEvents().idle()` and the drain on shutdown wait for the report. There are no retries: work that must
-eventually succeed belongs to a message consumer.
+`onError` receives the errors of detached listeners and of `emit()`. Without it, the application logger
+logs them. It may be async: the shutdown waits for it.
+
+There are no retries. Work that must eventually succeed belongs to a [message consumer](./messaging).
 
 ## Transactions
 
-Znight leaves the ORM to you, so it has no transaction manager to hook into. Three patterns cover the
-needs:
+Znight leaves the ORM to you, so events know nothing about your transactions. Pick the pattern you need:
 
-1. **Publish after commit** (the common case): call `publish()` once the transaction callback
+1. **Publish after the commit.** This is the common case: call `publish()` once the transaction callback
    returned.
-2. **Inside the transaction**: an inline listener and the use case share a request-scoped transaction
-   handle, so the listener's writes commit or roll back with the use case.
-3. **Deferred until commit**: a request-scoped buffer collects the events published deep inside the
-   transaction, and your transaction helper publishes them after the commit (and drops them on
-   rollback).
+2. **Publish inside the transaction.** The use case and an inline listener share a request-scoped
+   transaction handle. The writes of the listener commit or roll back with the use case.
+3. **Defer until the commit.** A request-scoped buffer collects the events. Your transaction helper
+   publishes them after the commit, and drops them on a rollback.
 
 ## Relay to a message broker
 
-Out-of-process delivery is a detached listener that publishes a message, with an explicit contract:
+To notify another service, publish a message from a detached listener:
 
 ```ts
 import { OnEvent } from '@znight/events'
 import { MessageBroker } from '@znight/messaging'
-import { OrderPlaced } from './order.events.ts'
+import { OrderPlaced } from './order.events.js'
 
 export class OrderEventsRelay {
   constructor(private readonly broker: MessageBroker) {}
@@ -146,8 +158,10 @@ export class OrderEventsRelay {
 }
 ```
 
-It is not durable: a crash between the commit and the relay loses the message. Durability needs an
-outbox table written in the same transaction.
+::: warning This relay is not durable
+A crash between the commit and the relay loses the message. If that matters, write the message to an
+outbox table in the same transaction.
+:::
 
 ## Testing
 
@@ -166,23 +180,22 @@ In unit tests, `TestBed` auto-mocks `EventPublisher`:
 
 ## Shutdown
 
-On `app.stop()`, the plugin waits for detached listeners in flight, up to `drainTimeoutMs` (4 s by
-default). Like every shutdown step, the wait is also cut at `shutdown.hookTimeoutMs` of
-`Application.create()` (5 s by default) and at what is left of `shutdown.timeoutMs` (10 s by
-default, shared by all the stop steps): raise `hookTimeoutMs` and `timeoutMs` above
-`drainTimeoutMs`, or lower `drainTimeoutMs` below what they leave (see
-[Deployment](/guide/deployment#graceful-shutdown-in-orchestrators)).
-An application stopped without having started (a script, `TestApp.create({ start: false })`) gets
-the same drain before its providers are disposed.
-Listing the plugin first in `plugins` makes it stop last, once no request, message or job can
-publish any more.
+On `app.stop()`, the plugin waits for the detached listeners that are still running, up to
+`drainTimeoutMs` (4 s by default).
+
+The shutdown of the application has its own limits: `hookTimeoutMs` per step (5 s) and `timeoutMs` in
+total (10 s). If you raise `drainTimeoutMs`, raise them too
+([Deployment](/guide/deployment#graceful-shutdown-in-orchestrators)).
 
 ## Observability
 
-With [`@znight/observability`](/packages/observability), each publication with listeners is an
-`INTERNAL` span `publish <Event>` around the inline phase, with one child span
-`<Event> → <Class.method>` per listener (detached ones too, even when they end after the response).
-`znight_events_published_total{event}` and
-`znight_event_listener_duration_seconds{event, listener, detached, outcome}` measure them, and each
-publication logs `event published` at `debug`. The `events:publish` and `events:listener`
-[hooks](/guide/plugins#hooks) are there for your own instrumentation.
+With [`@znight/observability`](/packages/observability), every publication that has listeners gives you:
+
+- **a trace**: a span `publish <Event>` with a child span `<Event> → <Class.method>` per listener,
+  detached ones included;
+- **metrics**: `znight_events_published_total{event}` and
+  `znight_event_listener_duration_seconds{event, listener, detached, outcome}`;
+- **a log entry**: `event published`, at `debug`.
+
+For your own instrumentation, use the `events:publish` and `events:listener`
+[hooks](/guide/plugins#hooks).

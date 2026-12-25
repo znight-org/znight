@@ -4,17 +4,26 @@ description: Upload and download files with @znight/http, stream responses with 
 
 # Files and streaming
 
-`@znight/http` handles uploads, downloads, streamed responses and Server-Sent Events itself, with
-the same behaviour on the built-in server, Fastify, Express and Hono, on Node.js and Bun: no
-`multer`, no `@fastify/multipart`, no SSE library. This page shows how to use them; the
-[package reference](/packages/http) lists the options and limits.
+Uploads, downloads, streamed responses and Server-Sent Events are built into `@znight/http`. You need neither
+`multer`, nor `@fastify/multipart`, nor an SSE library, and the behaviour is the same on every adapter.
+
+| You want to                                   | Use                                                   |
+| --------------------------------------------- | ----------------------------------------------------- |
+| Receive a file from a form                    | [`@UploadedFile()`](#uploads)                         |
+| Send a file from the disk                     | [`HttpResponse.file()`](#downloads)                   |
+| Send a file from a database or object storage | [A lazy file](#lazy-files)                            |
+| Send data as it is produced                   | [`HttpResponse.stream()`](#streaming-responses)       |
+| Receive a file of several gigabytes           | [Presigned URLs, or `ctx.bodyStream()`](#large-files) |
+| Push updates to a browser                     | [`@Sse()`](#server-sent-events)                       |
+
+The [package reference](/packages/http) lists the options and the limits.
 
 ## Files {#files}
 
 ### Uploads {#uploads}
 
-Declare the files a route accepts with `@UploadedFile()` (one file) or `@UploadedFiles()` (several),
-with their limits. The text fields of the form arrive through `@Body()`:
+Declare each file with `@UploadedFile()`, or several with `@UploadedFiles()`, along with their limits. The
+text fields of the form arrive through `@Body()`:
 
 ```ts
 import { Body, Controller, Post, UploadedFile, UploadedFiles } from '@znight/http'
@@ -40,14 +49,12 @@ export class ProfileController {
 }
 ```
 
-- Uploaded files are standard `File` objects (`name`, `type`, `size`, `arrayBuffer()`, `text()`,
-  `stream()`), held in memory.
-- The multipart body is parsed **as it arrives**, with Znight's own RFC 7578 parser: an invalid
-  upload (a file too large, a refused type, a file in an undeclared field) is rejected as soon as
-  the offending part shows up, with a `400`, `413` or `415`, before the rest of the body is read.
-- Limits apply per parameter (`maxSize`, `maxFiles`, `mimeTypes`, `required`) and plugin-wide
-  (`uploads: { maxFileSize, maxFiles, maxParts, maxFieldSize }`): see the
-  [upload options and statuses](/packages/http#uploads).
+- An uploaded file is a standard `File` object: `name`, `type`, `size`, `arrayBuffer()`, `text()`,
+  `stream()`. It is **held in memory**.
+- An invalid upload is refused as soon as the problem shows up, without reading the rest of the body: a file
+  too large (`413`), a refused type (`415`), a file in an undeclared field (`400`).
+- You can also set limits for the whole application, with the `uploads` option of the plugin
+  ([options and statuses](/packages/http#uploads)).
 
 ### Downloads {#downloads}
 
@@ -65,18 +72,22 @@ async invoice(@Param('id') id: string) {
 }
 ```
 
-The file is streamed with its `Content-Type` (from the extension), `Content-Length`,
-`Last-Modified`, `ETag` and `Accept-Ranges`. Conditional requests answer `304` or `412`, single byte
-ranges `206`, and `filename` sets a `Content-Disposition` with a UTF-8 `filename*` for non-ASCII
-names. With `root`, a path leaving the directory (`..`, an absolute path, a symbolic link) or naming
-a dotfile (`.env`, `.git/`) answers `404`: **always pass `root` when the path comes from the
-request**.
+::: danger Pass `root` when the path comes from the request
+With `root`, a path that leaves the directory is answered with `404`: `..`, an absolute path, a symbolic
+link. So is a dotfile such as `.env`.
+:::
+
+The file is streamed. Znight sets its headers and handles caching and resumed downloads for you:
+
+- `Content-Type` comes from the extension;
+- `ETag` and `Last-Modified` let a client that has the file receive a `304`;
+- a range request receives a `206` with the bytes it asked for;
+- `filename` makes the browser download the file under this name, accents included.
 
 ### Content stored elsewhere: lazy files {#lazy-files}
 
-A file kept in a database or an object storage is passed as a **lazy file**: its metadata up front,
-its bytes behind `load()`. Preconditions and ranges are evaluated from the metadata, so `load()`
-runs only when a body is sent, never for a `304`, a `412` or a `HEAD` request:
+For a file in a database or in object storage, pass a **lazy file**: its metadata now, its bytes behind
+`load()`. Znight calls `load()` only when it sends a body, so never for a `304` or a `HEAD` request:
 
 ```ts
 @Get('/books/:id/cover')
@@ -91,10 +102,11 @@ async cover(@Param('id') id: number) {
 }
 ```
 
-An error of `load()` goes through the [exception mappers](./http#exception-mappers) like an error of
-the handler. The content must have the declared `size`, and `load()` should read the version the
-metadata describes: it runs later, and a concurrent update may have changed the bytes (the
-`rest-api` example answers `503` with `retry-after` in that case). The
+`load()` runs after your handler. Someone may have changed the file in between, so read the version that the
+metadata describes: the content must have the declared `size`. In that case, the `rest-api` example answers
+`503` with `retry-after`.
+
+An error in `load()` goes through the [exception mappers](./http#exception-mappers). The
 [package README](../../packages/http/README.md#lazy-files) has the details.
 
 ### Streaming responses {#streaming-responses}
@@ -113,20 +125,21 @@ export() {
 }
 ```
 
-The source (a Web `ReadableStream`, a Node.js `Readable` or an async iterable of `Uint8Array` /
-`string` chunks) is read as fast as the client receives the data (backpressure) and cancelled when
-the client disconnects. It runs in the request scope: request-scoped instances are disposed only
-after the stream has been sent or cancelled, and the graceful shutdown waits for streamed responses.
+- **The source** is an async iterable, a Web `ReadableStream` or a Node.js `Readable`, of `Uint8Array` or
+  `string` chunks.
+- **Backpressure** is handled: the source is read as fast as the client receives the data.
+- **When the client leaves**, the source is cancelled.
+- **The request scope** stays open until the stream ends, and a graceful shutdown waits for it.
 
 ### Large files {#large-files}
 
 ::: tip Recommended
-For large files, let clients upload **directly to object storage** with presigned URLs (S3, GCS,
-R2...): the API authorises the upload and returns the URL, your servers never carry the bytes.
+Let clients upload **directly to object storage** (S3, GCS, R2...) with a presigned URL. Your API authorises
+the upload and returns the URL, and your servers never carry the bytes.
 :::
 
-To receive a large file through the API, send it as the raw request body and stream it with
-`ctx.bodyStream()`: nothing is buffered, backpressure applies, and the route limit still applies.
+To receive a large file through the API, have the client send it as the raw body, and stream it with
+`ctx.bodyStream()`. Nothing is buffered, and the body limit of the route still applies:
 
 ```ts
 @Put('/files/:id')
@@ -138,26 +151,21 @@ async store(@Param('id', FileId) id: string, @Ctx() ctx: HttpContext) {
 
 ### Security {#file-security}
 
-::: warning Never trust what the client sends
+Never trust what the client sends:
 
-- `File.name` is chosen by the client: never use it as a path. Store files under generated
-  identifiers and keep the name as metadata.
-- `File.type` and `mimeTypes` rely on the type the client declares: check the content (magic
-  numbers) when it matters.
-- Always pass `root` to `HttpResponse.file()` when the path comes from the request.
-- Store uploads outside of the web root, and serve user content as an `attachment` (or from another
-  domain): an uploaded HTML or SVG file served inline runs scripts in your origin. The default
-  [security headers](/packages/http#security-headers) (`nosniff` and a `default-src 'none'` CSP)
-  are a second line of defence: keep them on.
-- Keep limits tight (`maxSize`, `maxFiles`, `@BodyLimit`, plugin `uploads`): uploaded files live in
-  memory.
-
-:::
+- **The name.** The client chooses `File.name`: never use it as a path. Store the file under an identifier
+  that you generate, and keep the name as metadata.
+- **The type.** `File.type` and `mimeTypes` use the type that the client declares. When it matters, check the
+  first bytes of the content.
+- **The path.** Always pass `root` to `HttpResponse.file()` when the path comes from the request.
+- **The content.** An uploaded HTML or SVG file served inline runs scripts in your origin. Serve user files as
+  an `attachment`, or from another domain, and keep the default
+  [security headers](/packages/http#security-headers).
+- **The size.** Uploaded files live in memory: keep `maxSize`, `maxFiles` and `@BodyLimit` tight.
 
 ### Testing uploads and downloads {#testing-files}
 
-`inject()` accepts a `FormData` body and returns binary responses in `bytes`; the upload rules of
-the route apply exactly as over the network:
+`inject()` accepts a `FormData` body, and returns binary responses in `bytes`:
 
 ```ts
 const form = new FormData()
@@ -175,8 +183,8 @@ More cases in the [Testing guide](./testing#uploads-and-downloads).
 
 ## Server-Sent Events {#server-sent-events}
 
-`@Sse(path?, options?)` declares a `GET` route serving an event stream: no dependency, identical on
-every adapter, Node.js and Bun. Browsers read it with `EventSource`, which reconnects by itself.
+`@Sse()` declares a `GET` route that sends events to the client as they happen. Browsers read it with
+`EventSource`, which reconnects by itself:
 
 ```ts
 import {
@@ -213,44 +221,43 @@ export class OrderEventsController {
 }
 ```
 
-- The handler returns an `AsyncIterable`, an `Iterable` or a `ReadableStream` of `SseEvent`
-  (`{ data, event, id, retry, comment }`). Non-string `data` is sent as JSON, and user content can
-  never inject fields.
-- **Check first, then stream.** Prefer an `async` method returning the source over an `async *`
-  generator: the body of a generator only runs once the `200` is sent, too late to answer `404` or
-  `204`.
-- **Resume.** Give events an `id`: `EventSource` sends the last one back in `last-event-id` when it
-  reconnects, and the source resumes after it.
-- **Push sources.** `EventChannel` bridges a bus or an `EventEmitter` to a stream, with a bounded
-  buffer per client (`capacity`, and `overflow`: `'drop-oldest'`, `'drop-newest'` or `'close'`).
-- `HttpResponse.sse(source)` serves an event stream from any route and method (`POST` streaming for
-  `fetch()` clients).
+**Return an iterable of events.** An event is `{ data, event, id, retry, comment }`. `data` is sent as JSON
+unless it is a string.
 
-The `heartbeat`, `retry` and `maxDuration` options, and their plugin-wide defaults, are in the
-[reference](/packages/http#server-sent-events).
+**Check first, then stream.** Write an `async` method that returns the source, not an `async *` generator. The
+body of a generator only runs after the `200` is sent, too late to answer `404`.
+
+**Let clients resume.** Give each event an `id`. When it reconnects, `EventSource` sends the last one back in
+the `last-event-id` header, and your source continues from there.
+
+**Connect an event bus** with `EventChannel`. It gives each client a buffer of limited size (`capacity`).
+Choose what happens when it is full with `overflow`: `'drop-oldest'`, `'drop-newest'` or `'close'`.
+
+**Stream from another method**, such as a `POST` read by `fetch()`, by returning `HttpResponse.sse(source)`.
+
+The [reference](/packages/http#server-sent-events) has the options `heartbeat`, `retry` and `maxDuration`, and
+their defaults for the application.
 
 ### Stream lifecycle {#stream-lifecycle}
 
-- **Open**: the status, the headers and a first chunk are sent at once, on every adapter. Guards
-  run before, once: use `maxDuration` to force re-authentication of long streams.
-- **Backpressure**: events are pulled one at a time, nothing is read ahead.
-- **Client disconnect**: `ctx.signal` aborts and the source is stopped. Pass `ctx.signal` to the
-  source: the request scope waits for it to stop (5 s at most, with a warning).
-- **Errors**: a source that throws ends the stream cleanly, logged; the client reconnects.
-- **`maxDuration` and shutdown**: `ctx.signal` aborts, the source gets `sse.shutdownGraceMs` to send
-  final events, then the client receives a jittered `retry` and reconnects, to another instance
-  during a rolling deployment. Keep `sse.shutdownGraceMs` below the plugin's `drainTimeoutMs`.
-- **Authentication**: `EventSource` cannot send an `Authorization` header: authenticate browser
-  streams with a cookie ([Cookies](./http#cookies)).
+1. **It opens.** Guards run once, before the stream. Set `maxDuration` to make clients of a long stream
+   authenticate again. `EventSource` cannot send an `Authorization` header, so authenticate browsers with a
+   [cookie](./http#cookies).
+2. **It runs.** Events are read from your source one at a time, at the pace of the client.
+3. **It ends**, for one of these reasons:
+   - **the client leaves**: `ctx.signal` aborts. Pass this signal to your source, so that it stops;
+   - **the source throws**: the error is logged, the stream ends, and the client reconnects;
+   - **`maxDuration` is reached, or the server stops**: `ctx.signal` aborts, and your source has
+     `sse.shutdownGraceMs` to send its last events. The client then reconnects after a random delay, to
+     another instance during a rolling deployment.
 
-Proxies and load balancers need nothing special: see
-[event streams behind a proxy](./deployment#event-streams-behind-a-proxy).
+Keep `sse.shutdownGraceMs` below the `drainTimeoutMs` of the plugin. Proxies need no special setting
+([event streams behind a proxy](./deployment#event-streams-behind-a-proxy)).
 
 ### Testing event streams {#testing-event-streams}
 
-`inject()` rejects an event stream instead of waiting for its end. `injectSse()` (on the plugin and
-on [`TestApp`](./testing#server-sent-events)) reads it in memory like `EventSource`;
-`injectStream()` gives the raw `ReadableStream`:
+Use `injectSse()` of [`TestApp`](./testing#server-sent-events). It reads the stream in memory, like
+`EventSource`:
 
 ```ts
 await using stream = await app.injectSse({ url: '/orders/o-1/events' })
@@ -264,14 +271,13 @@ expect(event.json()).toMatchObject({ status: 'paid' })
 const resumed = await stream.reconnect() // sends last-event-id: 42, like EventSource
 ```
 
-Events are read only when asked for (`next()`, `take(n)`, `for await`), so the test sets the pace of
-the client; `close()` (or the end of the `await using` block) is a client disconnect. Opening never
-hangs a test: `injectSse()` resolves at the first chunk of the stream, or after 2 000 ms for a
-stream that sends nothing yet, and rejects, naming the request, when the response headers do not
-arrive within 2 000 ms.
+- `next()`, `take(n)` and `for await` read events on demand, so the test sets the pace of the client.
+- `close()`, or the end of the `await using` block, disconnects the client.
+- A test never hangs: every wait has a limit of 2 seconds by default.
+
+`injectStream()` gives the raw `ReadableStream` instead.
 
 ## Other real-time options {#other-real-time}
 
-Server-Sent Events push from the server to the client over plain HTTP. For two-way messages, use
-[WebSocket gateways](./websockets); for GraphQL subscriptions, the [GraphQL guide](./graphql) serves
-them over SSE.
+Server-Sent Events only go from the server to the client. For messages in both directions, use
+[WebSocket gateways](./websockets). [GraphQL subscriptions](./graphql) use Server-Sent Events too.

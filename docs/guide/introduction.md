@@ -4,123 +4,130 @@ description: What Znight is, how compile-time dependency injection works and how
 
 # Introduction
 
-Znight is a backend framework for TypeScript in the spirit of NestJS and Spring Boot: you write
-**providers** (services, repositories, controllers, consumers...) and let a container wire them
-together. The difference is _when_ the wiring happens.
+Znight is a backend framework for TypeScript, in the spirit of NestJS and Spring Boot. You write
+classes: services, repositories, controllers, message consumers. A container creates them and passes
+each one what it needs.
 
-In Znight, **dependency injection is resolved at compile time**. A compiler (a Vite plugin, also
-usable from the CLI and Bun) reads your TypeScript sources, binds every constructor parameter to a
-provider, validates the whole graph and generates a plain TypeScript module. At runtime, the
-container only calls the generated factories, in an order computed ahead of time.
+The difference is _when_ that wiring is worked out. **Znight does it at build time.**
 
 ```ts
 @Injectable()
 export class NotificationService {
   constructor(
-    private readonly email: EmailService, // bound by the compiler
-    private readonly users: UserRepository, // an interface: bound to its implementation
+    private readonly email: EmailService, // a class
+    private readonly users: UserRepository, // an interface: the compiler finds its implementation
   ) {}
 }
 ```
 
-It is the approach of [Micronaut](https://micronaut.io/) and [Dagger](https://dagger.dev/) in the
-JVM world, brought to TypeScript.
+A compiler reads this constructor, finds a provider for each parameter, checks the whole dependency
+graph and writes a plain TypeScript module. At runtime, the container only calls the functions of
+that module, in an order that is already known.
+
+[Micronaut](https://micronaut.io/) and [Dagger](https://dagger.dev/) work this way in the JVM world.
+Znight brings the approach to TypeScript.
+
+## What you get
+
+- **Wiring mistakes fail the build.** A missing provider, a cycle or an invalid route is an error with
+  a code, a location and a hint. It never reaches production.
+- **No modules.** Write a class, export it, inject it. There is no list of providers to maintain.
+- **Interfaces are injected by type.** No string tokens, no `@Inject(USER_REPOSITORY)`.
+- **No reflection.** Neither `reflect-metadata` nor `emitDecoratorMetadata`.
+- **Wiring you can read.** The generated container is ordinary code: open it, diff it, put a
+  breakpoint in it.
+
+You keep what makes NestJS productive: decorators, constructor injection, scopes, lifecycle hooks,
+plugins, guards, interceptors and tests with automatic mocks.
 
 ## No modules: the wiring is automatic {#no-modules}
 
-There is no module to declare and no list of providers to keep in sync. Mark a class
-(`@Injectable()`, `@Controller()`, `@Consumer()`...), export it, and inject it by type anywhere:
-the compiler finds it by scanning `src/`, binds every constructor parameter (an interface to the
-class that `implements` it), orders the factories, and fails the build when something is missing,
-ambiguous or circular. The `createApplication()` your `main.ts` calls is written by the compiler
-from those classes. [Automatic wiring](./automatic-wiring) shows a NestJS module next to its Znight
-equivalent, and what replaces each feature of modules.
+Mark a class with a decorator such as `@Injectable()` or `@Controller()`, and export it. The compiler
+finds it by scanning `src/`. From there, it:
 
-## Principles
+1. binds every constructor parameter to a provider, and every interface to the class that
+   `implements` it;
+2. works out the creation order;
+3. stops the build when something is missing, ambiguous or circular.
 
-1. **Compile-time DI.** No `reflect-metadata`, no `emitDecoratorMetadata`, no runtime type lookup.
-2. **Decorators are markers.** Every Znight decorator is a no-op at runtime: the compiler reads them
-   from the source code, and the Vite plugin strips them from the bundle.
-3. **Flat DI, no modules.** One container. Providers are discovered by scanning your sources (and
-   provider libraries), interfaces are bound through `implements`: adding a provider is adding a
-   file.
-4. **Composable.** HTTP, OpenAPI, GraphQL, WebSocket, messaging, application events, scheduling,
-   configuration and observability are separate packages, made of marker decorators, a compiler
-   extension (or manifest entries) and a runtime plugin.
-5. **Runtime agnostic.** Runtime packages run on Node.js 24+ and Bun 1.3+ (ESM only), using standard
-   APIs only.
-6. **Fast.** The compiler is built on [oxc](https://oxc.rs) with per-file caches; the runtime creates
-   independent async singletons concurrently.
-7. **Fail loudly, early, precisely.** Everything that can be detected at build time is a `ZNIGHTxxx`
-   diagnostic with a source location and hints. Runtime errors carry a code, the dependency path and
-   the original `cause`.
+It then writes the `createApplication()` function that your `main.ts` calls.
 
-## Runtime DI vs compile-time DI
-
-With a runtime container, the dependency graph is discovered while the application boots:
-decorators record metadata, TypeScript emits constructor parameter types (`design:paramtypes`), and
-the container reflects on all of it to create instances. Every wiring mistake becomes a startup
-crash, and interfaces (erased at runtime) need string tokens.
-
-With Znight, that work happens once, in the compiler:
-
-| Concern                   | Runtime DI (NestJS, InversifyJS, tsyringe)                  | Znight                                                                                                         |
-| ------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| How types are known       | `emitDecoratorMetadata` + `reflect-metadata` at runtime     | Read from the source by the compiler                                                                           |
-| Interfaces                | Erased: you inject string or symbol tokens with `@Inject()` | Injected by type; the compiler finds the implementation (`implements` / `extends`)                             |
-| Missing provider, cycle   | Discovered at boot (or on first use)                        | [`ZNIGHT001`](/reference/error-codes#znight001), [`ZNIGHT002`](/reference/error-codes#znight002) at build time |
-| Singleton → request scope | Silent bug or runtime error                                 | [`ZNIGHT003`](/reference/error-codes#znight003) at build time                                                  |
-| Organisation              | Modules with `imports`/`exports`/`providers`                | Flat: every `@Injectable()` in `src/` is a provider                                                            |
-| Startup work              | Reflection, graph resolution, sorting                       | Call generated factories in a precomputed order                                                                |
-| Debugging the wiring      | Read framework internals                                    | Read `container.generated.ts`                                                                                  |
-| Bundle                    | Decorator calls and metadata kept at runtime                | Decorators stripped; unused providers can be pruned                                                            |
-
-What you keep from runtime frameworks: decorators, constructor injection, scopes, lifecycle hooks,
-plugins, guards and interceptors, testing utilities with auto-mocking.
+[Automatic wiring](./automatic-wiring) puts a NestJS module next to its Znight equivalent.
 
 ## How it fits together
 
 ![Build time: @znight/compiler (Vite plugin, CLI or Bun preload) reads your decorated classes and generates the metadata module src/.znight/container.generated.ts; ZNIGHT errors fail the build. Run time: main.ts calls its createApplication({ plugins }), where the @znight/core container runs the generated factories in order and plugins such as HttpPlugin add the runtime features](/diagrams/overview.svg)
 
-- [`@znight/compiler`](/packages/compiler) analyses the code and generates the container module:
-  its `metadata` and the `createApplication()` function your `main.ts` calls.
-- [`@znight/core`](/packages/core) executes it: container, scopes, lifecycle, plugins, hooks, AOP.
-- Feature packages ([HTTP](/guide/http), [OpenAPI](/guide/openapi), [GraphQL](/guide/graphql),
-  [WebSocket](/guide/websockets), [messaging](/guide/messaging), [events](/guide/events),
-  [scheduling](/guide/scheduling), [configuration](/guide/configuration),
-  [observability](/guide/observability)) add decorators, compiler support and a runtime plugin; their
-  [package pages](/packages/) are the reference.
-- [`@znight/testing`](/packages/testing) and [`@znight/cli`](/packages/cli) cover tests, scaffolding
-  and the development loop.
+| Piece                                                                     | Role                                                                                     |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [`@znight/compiler`](/packages/compiler)                                  | Reads your code and generates the container. Build time only.                            |
+| [`@znight/core`](/packages/core)                                          | Runs the generated container: scopes, lifecycle, plugins, hooks.                         |
+| [Feature packages](/packages/)                                            | HTTP, OpenAPI, GraphQL, WebSocket, messaging, events, scheduling, config, observability. |
+| [`@znight/testing`](/packages/testing) and [`@znight/cli`](/packages/cli) | Tests, scaffolding and the development loop.                                             |
+
+Install only the feature packages you use. Each one brings its decorators, the compiler support that
+checks them, and a plugin that you list in `createApplication({ plugins })`.
+
+## Runtime DI vs compile-time DI
+
+A runtime container discovers the dependency graph while the application boots. Decorators record
+metadata, TypeScript emits the types of constructor parameters, and the container reflects on both
+to create instances. Two consequences follow: a wiring mistake is a crash at startup, and an
+interface, which no longer exists at runtime, needs a hand-written token.
+
+Znight does this work once, in the compiler:
+
+| Concern                         | Runtime DI (NestJS, InversifyJS, tsyringe)     | Znight                                                        |
+| ------------------------------- | ---------------------------------------------- | ------------------------------------------------------------- |
+| Source of the types             | `emitDecoratorMetadata` and `reflect-metadata` | Your source code, read by the compiler                        |
+| Interfaces                      | String or symbol tokens with `@Inject()`       | Injected by type                                              |
+| Missing provider                | Found at boot, or on first use                 | [`ZNIGHT001`](/reference/error-codes#znight001) at build time |
+| Dependency cycle                | Found at boot                                  | [`ZNIGHT002`](/reference/error-codes#znight002) at build time |
+| Singleton using a request value | Silent bug or runtime error                    | [`ZNIGHT003`](/reference/error-codes#znight003) at build time |
+| Organisation                    | Modules with `imports`, `exports`, `providers` | One flat container                                            |
+| Startup work                    | Reflect, resolve and sort the graph            | Call generated factories in a known order                     |
+| Debugging the wiring            | Step through the framework                     | Read `container.generated.ts`                                 |
+| Bundle                          | Decorator calls and metadata                   | Decorators stripped; unused providers can be pruned           |
 
 ## When to use Znight
 
-Znight is a good fit for HTTP APIs, message consumers, scheduled jobs and workers, serverless
-functions where cold starts matter, and teams that want NestJS-style structure without modules and
-runtime reflection.
+Znight suits HTTP APIs, message consumers, scheduled jobs, workers and serverless functions where
+cold starts matter. It also suits teams that like the structure of NestJS but not its modules and its
+reflection.
 
-It is not a frontend framework, and it does not try to hide the build step: the compiler is part of
-your toolchain (through Vite, the CLI or the Bun preload). It does not ship an ORM either: you
-provide the database client of your choice, and Znight wires it ([Data access](./data-access)).
+Know the trade-offs before you start:
+
+- **There is a build step.** The compiler is part of your toolchain, through Vite, the CLI or the Bun
+  preload. [The compiler](./compiler) explains what it does.
+- **There is no ORM.** You bring your database client and Znight wires it ([Data access](./data-access)).
+- **It is a backend framework.** It renders no views and has no frontend part.
+
+## Principles
+
+1. **Compile-time DI.** What can be resolved at build time is resolved at build time.
+2. **Decorators are markers.** They do nothing at runtime. The compiler reads them from the source,
+   and the Vite plugin removes them from the bundle.
+3. **Flat DI.** One container, no modules. Adding a provider is adding a file.
+4. **Composable.** One feature, one package.
+5. **Runtime agnostic.** The same code runs on Node.js 24+ and Bun 1.3+, as ES modules.
+6. **Fast.** The compiler is built on [oxc](https://oxc.rs) and caches each file. The runtime creates
+   independent async singletons concurrently.
+7. **Fail loudly, early, precisely.** Build errors carry a `ZNIGHTxxx` code, a location and a hint.
+   Runtime errors carry a code, the dependency path and the original `cause`.
 
 ## Project status
 
 ::: warning Before 1.0
-Znight is published on npm, every `@znight/*` package under one version, and tested on Node.js 24
-and Bun: the runtime, the compiler (Vite plugin, Bun preload, CLI), HTTP (with access decisions,
-CORS and security headers, files, cookies and Server-Sent Events), OpenAPI, [GraphQL](/guide/graphql)
-(code-first or schema-first), [WebSocket gateways](/guide/websockets), messaging,
-[application events](/guide/events), scheduling, configuration, observability and the testing
-utilities, with nine runnable [example applications](/examples). The [roadmap](/roadmap) lists what
-each release brought and what comes next. Until 1.0, minor versions may still change APIs. Feedback
-and contributions are welcome on [GitHub](https://github.com/znight-org/znight).
+Every `@znight/*` package is published on npm under one version, and tested on Node.js 24 and Bun.
+Until 1.0, a minor version may still change an API. The [roadmap](/roadmap) lists what each release
+brought and what comes next. Feedback and contributions are welcome on
+[GitHub](https://github.com/znight-org/znight).
 :::
 
 ## Next steps
 
-- [Automatic wiring](./automatic-wiring): why there are no modules, and what replaces them.
 - [Getting started](./getting-started): create your first application.
-- [Dependency injection](./dependency-injection): providers, interfaces, qualifiers, factories.
-- [The compiler](./compiler): what happens at build time, options and the generated module.
-- [Examples](/examples): complete applications, from a REST API on Drizzle to an uptime monitor.
-- [Migrating from NestJS](./migrating-from-nestjs): a decorator-by-decorator mapping.
+- [Automatic wiring](./automatic-wiring): why there are no modules, and what replaces them.
+- [Dependency injection](./dependency-injection): interfaces, qualifiers, factories.
+- [Migrating from NestJS](./migrating-from-nestjs): each decorator and its equivalent.
+- [Examples](/examples): complete applications to read and run.

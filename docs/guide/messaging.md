@@ -4,33 +4,58 @@ description: Consume and publish messages with @znight/messaging - choose a driv
 
 # Messaging
 
-`@znight/messaging` turns classes into **message consumers** and gives every provider a
-`MessageBroker` to publish with. The compiler checks consumers at build time (handlers, retry
-policies, one consumer per queue); the `MessagingPlugin` subscribes them through a driver: RabbitMQ,
-Amazon SQS, Kafka, Google Cloud Pub/Sub, NATS JetStream, Azure Service Bus, Redis Streams, or in
-memory. Consumers do not depend on the broker: switching drivers changes one line.
+With `@znight/messaging`, a **consumer** handles the messages of a queue:
 
-This page shows how to build consumers and workers. The [package reference](/packages/messaging)
-lists the decorators, plugin options, every driver and how to write your own.
+```ts
+import { Consumer, Message, OnMessage } from '@znight/messaging'
+import { z } from 'zod'
+
+const OrderCreated = z.object({ orderId: z.string(), total: z.number() })
+
+@Consumer('orders')
+export class OrderConsumer {
+  @OnMessage('order.created')
+  async onCreated(@Message(OrderCreated) order: z.output<typeof OrderCreated>): Promise<void> {
+    // the payload is validated; if this throws, the message is retried, then dead-lettered
+  }
+}
+```
+
+Any provider can publish with the injectable `MessageBroker`:
+
+```ts
+await this.broker.publish('orders', { orderId: '42', total: 99 }, { type: 'order.created' })
+```
+
+Your code does not depend on the broker. A **driver** connects it to RabbitMQ, SQS, Kafka, Pub/Sub, NATS, Azure
+Service Bus or Redis, and switching drivers changes one line.
+
+This page shows how to build consumers and workers. The [package reference](/packages/messaging) lists the
+decorators, the options and the details of each driver.
 
 ## Choose a driver {#drivers}
 
-| You run                                | Driver                                                      | Why                                                                          |
-| -------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Tests, local development               | `memory()` (`@znight/messaging/memory`)                     | No broker; a test drives and inspects it                                     |
-| Task queues on your own infrastructure | `rabbitmq()` (`@znight/messaging/rabbitmq`)                 | Queues, native delayed retries, recovery after connection losses             |
-| AWS                                    | `sqs()` (`@znight/messaging/sqs`)                           | Managed queues, retries through the visibility timeout                       |
-| Event streams, replay, high throughput | `kafka()` (`@znight/messaging/kafka`)                       | Ordered partitions, consumer groups; also OCI Streaming and Azure Event Hubs |
-| Google Cloud                           | `pubsub()` (`@znight/messaging/pubsub`)                     | Topics and subscriptions, retries by Znight or by the subscription           |
-| NATS                                   | `nats()` (`@znight/messaging/nats`)                         | JetStream durable consumers, deduplicated publishing                         |
-| Azure                                  | `azureServiceBus()` (`@znight/messaging/azure-service-bus`) | Queues and topic subscriptions, native dead-letter sub-queues                |
-| Redis or Valkey already in your stack  | `redis()` (`@znight/messaging/redis`)                       | Streams and consumer groups, no other broker to operate                      |
+| You run                                | Driver              | Import from `@znight/messaging` |
+| -------------------------------------- | ------------------- | ------------------------------- |
+| Tests, local development               | `memory()`          | `/memory`                       |
+| Task queues on your own infrastructure | `rabbitmq()`        | `/rabbitmq`                     |
+| Event streams, replay, high throughput | `kafka()`           | `/kafka`                        |
+| AWS                                    | `sqs()`             | `/sqs`                          |
+| Google Cloud                           | `pubsub()`          | `/pubsub`                       |
+| Azure                                  | `azureServiceBus()` | `/azure-service-bus`            |
+| NATS                                   | `nats()`            | `/nats`                         |
+| Redis or Valkey already in your stack  | `redis()`           | `/redis`                        |
 
-Each driver needs its client as an optional peer dependency (`amqplib`, `@aws-sdk/client-sqs`,
-`@platformatic/kafka`...): the [drivers table](/packages/messaging#drivers) lists them, with what
-each one does natively.
+Install the client of your broker next to the package. The [drivers table](/packages/messaging#drivers) says which
+one:
 
-```ts
+```sh
+npm install @znight/messaging amqplib   # RabbitMQ
+```
+
+Then give the driver to the plugin:
+
+```ts [src/main.ts]
 import { MessagingPlugin } from '@znight/messaging'
 import { rabbitmq } from '@znight/messaging/rabbitmq'
 import { createApplication } from './.znight/container.generated.js'
@@ -41,14 +66,14 @@ const app = await createApplication({
 await app.start()
 ```
 
-Choose the driver from configuration with the function form of the options,
-`MessagingPlugin.configure(container => ({ driver: ... }))`: the `worker` example uses RabbitMQ when
-`RABBITMQ_URL` is set and the in-memory driver otherwise.
+To choose the driver from your configuration, pass a function:
+`MessagingPlugin.configure(container => ({ driver: ... }))`. The [`worker` example](/examples#worker) does it: it
+uses RabbitMQ when `RABBITMQ_URL` is set, and the in-memory driver otherwise.
 
 ## Write a consumer {#consumers}
 
-A consumer is a provider whose methods handle the messages of one queue. Like every provider, it is
-found by the compiler. From the `worker` example:
+A consumer is a provider: it injects its dependencies through its constructor, and the compiler finds it. This one
+sends emails. It limits its concurrency, retries failures and handles rejected addresses:
 
 <!-- sample: examples/worker/src/emails/email.consumer.ts -->
 
@@ -113,22 +138,24 @@ export class EmailConsumer {
 }
 ```
 
-- `@OnMessage(type)` handles the messages of one type (exact, or a pattern where `*` matches
-  anything); `@OnMessage()` without type is the default handler of the queue.
-- Parameters: `@Message(schema?)` the payload, `@Headers(name?)` the headers, `@Ctx()` the
-  `InboundMessage` (id, type, attempt, `signal`...).
-- The compiler checks consumers ([`ZNIGHT011`](/reference/error-codes#znight011)): a consumer needs
-  a handler, two handlers cannot match the same type, retry options must be valid, and a queue is
-  consumed by a single `@Consumer` class.
+**Which handler runs?** `@OnMessage('order.created')` handles one type, and `@OnMessage('order.*')` every type
+that matches the pattern. `@OnMessage()` handles what the others do not.
+
+**What can a handler receive?** `@Message()` gives the payload, `@Headers()` the headers, and `@Ctx()` the whole
+`InboundMessage`: its id, its type, the attempt number, the abort `signal`.
+
+**What does the compiler check?** A consumer without handler, two handlers for the same type, two consumers for the
+same queue or an invalid retry option fail the build with [`ZNIGHT011`](/reference/error-codes#znight011).
 
 ## Validate payloads {#validation}
 
-`@Message(schema)` validates the payload with any Standard Schema library before the handler runs;
-the handler receives the schema output. An invalid payload is a terminal failure: it goes straight
-to `@OnError` and the dead-letter queue, it is never retried (retrying would fail the same way).
-A `@Message()` without schema is reported by the compiler
-([`ZNIGHT017`](/reference/error-codes#znight017)). The [Validation guide](./validation) covers
-schemas for every transport.
+Give a schema to `@Message()`. The handler receives the validated value.
+
+An invalid payload is never retried, since it would fail again. It goes directly to `@OnError` and to the
+dead-letter queue.
+
+The compiler warns about a `@Message()` without schema ([`ZNIGHT017`](/reference/error-codes#znight017)). See the
+[Validation guide](./validation).
 
 ## Handle failures {#failures}
 
@@ -136,39 +163,54 @@ A handler that throws is retried, then dead-lettered:
 
 ![Message delivery: receive, request scope with the InboundMessage, decode, select the handler by type, invoke (validate, then the handler). Success: ack. A failure with attempts left: retry, waiting in process or delayed by the broker, then redelivered. A terminal failure (last attempt, NonRetryableError, invalid payload, undecodable body, no matching handler): @OnError returning 'ack' drops the message, otherwise it is dead-lettered (copy published and confirmed, then ack; released and redelivered if the publish fails)](/diagrams/messaging-delivery.svg)
 
-- **Retries.** `@Retry({ attempts, backoff, delay, maxDelay })` sets the policy of a handler
-  (`attempts` counts the first delivery); handlers without `@Retry` use the plugin's
-  `defaults.retry` (3 attempts, exponential from 1 s, at most 30 s). Short delays are waited in
-  process, longer ones use the broker (SQS visibility timeout, RabbitMQ delay queues, a Kafka retry
-  topic...). A policy the driver cannot honour stops the boot
-  ([`ZNIGHT011`](/reference/error-codes#znight011)), not the first failure in production.
-- **Errors that retrying cannot fix.** Throw `NonRetryableError` (or a subclass) for a failure that
-  will not change: an unknown customer, a rejected recipient. The message goes to `@OnError` at
-  once.
-- **`@OnError`** runs once a message will not be retried any more (last attempt, `NonRetryableError`,
-  invalid payload, undecodable body, no matching handler). Return `'ack'` to drop it (an expected
-  outcome, like the hard bounce above), anything else to dead-letter it.
-- **Dead letters.** The copy keeps the body, type, id and headers and adds the reason, the error,
-  the original queue and the number of attempts (`x-znight-*` headers). The original message is
-  acknowledged only once the dead-letter publish is confirmed: if it fails, the message is released
-  and redelivered. Inspect the dead-letter queue (`orders.dlq` by default), fix, replay.
+### Retries {#retries}
+
+`@Retry()` sets the policy of a handler:
+
+```ts
+@Retry({ attempts: 5, backoff: 'exponential', delay: 1_000, maxDelay: 60_000 })
+```
+
+`attempts` counts the first delivery. Without `@Retry`, a handler gets the `defaults.retry` of the plugin: 3
+attempts, with a delay that doubles from 1 s and stays under 30 s.
+
+If the driver cannot apply a policy, the application does not start
+([`ZNIGHT011`](/reference/error-codes#znight011)). You learn it at boot, not at the first failure.
+
+### Errors that a retry cannot fix {#non-retryable-errors}
+
+Throw a `NonRetryableError`, or a subclass, when a new attempt would fail the same way: an unknown customer, a
+rejected address. The message goes to `@OnError` at once.
+
+### The error handler {#error-handler}
+
+`@OnError()` runs once, when the message will not be retried any more. Return `'ack'` to drop the message, when the
+failure is an expected outcome. Otherwise, the message is dead-lettered.
+
+### Dead letters {#dead-letters}
+
+A dead letter is a copy of the message in another queue, `orders.dlq` for `orders`. Headers starting with
+`x-znight-` give the reason, the error, the original queue and the number of attempts. Read them, fix the problem,
+and replay the message.
+
+The original message is acknowledged only when the broker has confirmed the copy, so a failure never loses it.
 
 ## At-least-once delivery and idempotency {#idempotency}
 
-Delivery is **at least once**: a message can be delivered twice (a crash after the work and before
-the ack, a lease that expired, a rebalance). Make handlers idempotent:
+A message can be delivered **twice**, for example when a process crashes after the work but before the
+acknowledgement. So a handler must give the same result when it runs again:
 
-- use the message id (`@Ctx() message: InboundMessage`, `message.id`) as an idempotency key, as
-  the email consumer does with its SMTP `Message-ID`;
-- write with upserts or unique constraints rather than blind inserts;
-- keep side effects that cannot be repeated (a payment) behind a check of what was already done.
+- **Use the message id** as an idempotency key, as the email consumer does with its SMTP server. It is
+  `message.id`, on `@Ctx() message: InboundMessage`.
+- **Write with upserts** or unique constraints, rather than plain inserts.
+- **Before a side effect that cannot be repeated**, such as a payment, check whether it was already done.
 
-Brokers that deduplicate (NATS JetStream with the message id, SQS FIFO) reduce duplicates; they do
-not remove the need.
+Some brokers remove duplicates themselves, like NATS JetStream and SQS FIFO. They reduce the number of duplicates,
+but handlers must still be ready for them.
 
 ## Publish {#publish}
 
-`MessageBroker` is provided by the plugin; inject it anywhere:
+Inject `MessageBroker`, which the plugin provides:
 
 ```ts
 import { Injectable } from '@znight/core'
@@ -184,35 +226,37 @@ export class CheckoutService {
 }
 ```
 
-`publish(queue, payload, options?)` resolves with `{ id }` once the broker **confirmed** the
-message: when it resolves, the message is safe. Options: `type` (selects the handler), `headers`,
-`key` (the Kafka partition key, the SQS FIFO group, the Pub/Sub ordering key or the Service Bus
-session id: messages with the same key keep their order), `delay` (not on Kafka, Pub/Sub nor NATS),
-`id` and `contentType`. With [`@znight/observability`](./observability), the trace context travels
-in the headers: the consumer's span continues the publisher's trace.
+When `publish()` resolves, the broker has **confirmed** the message. Its options are:
 
-To publish after a database commit, publish from a detached
-[application event listener](./events#relay-to-a-message-broker), or write to an outbox table in the
-same transaction when the message must never be lost.
+| Option        | Effect                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------- |
+| `type`        | Selects the handler                                                                                       |
+| `headers`     | Headers sent with the message                                                                             |
+| `key`         | Messages with the same key keep their order, on [brokers that support it](/packages/messaging#publishing) |
+| `delay`       | Delivers the message later. Not available on Kafka, Pub/Sub and NATS                                      |
+| `id`          | The id of the message. Generated by default                                                               |
+| `contentType` | The format of the body                                                                                    |
+
+**After a database commit**, publish from a detached
+[application event listener](./events#relay-to-a-message-broker). When the message must never be lost, write it to
+an outbox table in the same transaction instead.
 
 ## Concurrency and per-message scope {#concurrency}
 
-`@Consumer({ queue: 'orders', concurrency: 10 })` processes up to ten messages of that consumer at
-once (the plugin's `defaults.concurrency` is 1). Each delivery runs in its own
-[request scope](./scopes#request-scopes): request-scoped providers are created per message and never
-shared between messages, and `InboundMessage` is injectable in them. Order per key needs
-`concurrency: 1` (or the ordering of the broker's partitions).
+By default, a consumer handles one message at a time. `@Consumer({ queue: 'orders', concurrency: 10 })` handles up to
+ten at once. Keep `1` when the order of the messages matters, or rely on the partitions of your broker.
+
+Each message has its own [request scope](./scopes#request-scopes). Request-scoped providers are created for the
+message, and can inject its `InboundMessage`.
 
 ## Workers and publish-only processes {#workers}
 
-A **worker** is an application without HTTP: only consumers. While consumers are subscribed, the
-plugin keeps the process alive, whatever the driver; it stops on `SIGINT` / `SIGTERM` or
-`app.stop()`. The [`worker` example](/examples) is a complete one: email and report consumers,
-configuration, logs, graceful shutdown.
+A **worker** is an application with consumers and no HTTP server. The process stays alive while its consumers are
+subscribed, and stops on `SIGINT`, on `SIGTERM` or with `app.stop()`. The [`worker` example](/examples#worker) is a
+complete one.
 
-A process that publishes without consuming (an HTTP API handing work to a worker) passes
-`consume: false`: the plugin connects and publishes, and subscribes none of the consumers the
-application contains.
+The opposite also exists: an HTTP API that publishes work for a worker, without consuming anything. Pass
+`consume: false`, and the consumers of the application are not subscribed:
 
 ```ts
 MessagingPlugin.configure({ driver: rabbitmq({ url: process.env['RABBITMQ_URL'] }), consume: false })
@@ -220,16 +264,18 @@ MessagingPlugin.configure({ driver: rabbitmq({ url: process.env['RABBITMQ_URL'] 
 
 ## Shutdown {#shutdown}
 
-On shutdown, consumers stop receiving, in-process retry delays are aborted (those messages are
-released to the broker), `message.signal` aborts, and the handlers in flight are awaited before the
-connection closes: messages are never dropped. Pass `message.signal` to long operations so that they
-stop early, and keep the shutdown timeouts above your slowest handler
-([Lifecycle](./lifecycle), [Deployment](./deployment#graceful-shutdown-in-orchestrators)).
+When the application stops:
+
+1. consumers stop receiving, and messages waiting for a retry go back to the broker;
+2. `message.signal` aborts, so that long operations can stop early if you pass it to them;
+3. the plugin waits for the running handlers, then closes the connection.
+
+No message is dropped. Keep the [shutdown timeouts](./lifecycle#shutdown-timeouts) above the duration of your slowest
+handler.
 
 ## Testing {#testing}
 
-**Unit tests.** A consumer is a class: test its handlers with `TestBed`, its dependencies
-auto-mocked. From the `worker` example:
+**Unit tests.** Test a handler like any method, with `TestBed` to mock the dependencies:
 
 ```ts
 import { TestBed } from '@znight/testing'
@@ -245,8 +291,8 @@ it('sends the email of the job, identified by the message id', async () => {
 })
 ```
 
-**Application tests.** The in-memory driver is a deterministic broker your test drives and
-inspects, with the real container, retries and dead letters:
+**Application tests.** With the in-memory driver, your test sends messages and looks at what happened to them.
+Retries and dead letters work as in production:
 
 ```ts
 import { MessagingPlugin } from '@znight/messaging'
@@ -262,14 +308,13 @@ expect(driver.settlements('orders')).toMatchObject([{ action: 'ack' }])
 expect(driver.deadLetters('orders')).toEqual([])
 ```
 
-`driver.published()`, `driver.pending()` and `driver.fail()` (failure injection) complete it; see
-also [Messages](./testing#messages) in the Testing guide. **Integration tests** against a real
-broker use Testcontainers: the drivers of this repository run a shared conformance kit that way.
+The driver also has `published()`, `pending()`, and `fail()` to simulate a failure.
+
+**Integration tests.** To test against a real broker, start it with Testcontainers.
 
 ## Observability {#observability}
 
-With [`@znight/observability`](./observability), every delivery is logged (one entry per message),
-measured (`messaging_messages_processed_total` and `messaging_process_duration_seconds` by queue,
-consumer, type and outcome) and traced (a `CONSUMER` span
-continuing the publisher's `PRODUCER` span). The `microservice` example follows one trace from an
-HTTP request through RabbitMQ to its consumer.
+With [`@znight/observability`](./observability), each message gets a log entry, metrics by queue and outcome, and a
+trace. The trace continues the one of the publisher, even in another process: the
+[`microservice` example](/examples#microservice) follows one from an HTTP request, through RabbitMQ, to the
+consumer.

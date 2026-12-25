@@ -4,31 +4,58 @@ description: Run scheduled work in production with Znight - choosing a trigger, 
 
 # Scheduling
 
-[`@znight/schedule`](/packages/schedule) runs cron, interval and timeout jobs, checked by the
-compiler and drained on shutdown. The package page is the reference; this guide is about running
-scheduled work **in production**: which trigger to pick, how to write a job that behaves under
-shutdowns, slow targets and replicas, how to deploy several instances with a lock store, how to deal
-with time zones, and how to test and observe it all.
+With [`@znight/schedule`](/packages/schedule), a job is a method with a schedule:
 
-::: info The uptime-monitor example
-Every recipe of this page is a source file of
-[`examples/uptime-monitor`](https://github.com/znight-org/znight/tree/main/examples/uptime-monitor),
-an uptime monitor running on Node.js 24 and Bun (Hono, PGlite): one dynamic job per monitor, a
-weekday digest at 08:00 Paris time, a nightly purge, a status page with live results over
-Server-Sent Events. Its tests are the tests of the recipes: the lock stores pass the conformance
-scenarios, two instances share one database, the digest crosses a DST switch on a virtual clock, and
-the production build runs on both runtimes.
+```ts [src/digest/digest.jobs.ts (simplified)]
+import { Cron, type JobContext } from '@znight/schedule'
+
+export class DigestJobs {
+  constructor(private readonly mailer: Mailer) {}
+
+  /** 08:00 in Paris, Monday to Friday. */
+  @Cron('0 8 * * MON-FRI', { name: 'digest.daily', timeZone: 'Europe/Paris' })
+  async sendDaily(ctx: JobContext): Promise<void> {
+    await this.mailer.send(digestOf(ctx.scheduledAt))
+  }
+}
+```
+
+Add the plugin, and the job runs:
+
+```ts [src/main.ts]
+import { SchedulePlugin } from '@znight/schedule'
+import { createApplication } from './.znight/container.generated.js'
+
+const app = await createApplication({ plugins: [SchedulePlugin.configure()] })
+await app.start()
+```
+
+The compiler checks the expression. `'0 25 * * *'` fails the build: _hour 25 is out of range (0-23)_.
+
+The rest of this page is about running jobs **in production**:
+
+- [write a job](#writing-jobs) that stops cleanly and can run twice;
+- [create jobs at runtime](#dynamic-jobs), from your data;
+- deal with [time zones](#time-zones);
+- [run several instances](#instances) without running a job twice;
+- [test](#testing) and [observe](#observability) your jobs.
+
+The options and the cron syntax are in the [package reference](/packages/schedule).
+
+::: info Where the samples come from
+They are files of [`examples/uptime-monitor`](/examples#uptime-monitor), an application that you can run. It checks
+websites with one job per monitor, sends a digest on weekdays, and purges old results at night.
 :::
 
 ## Choose a trigger {#triggers}
 
-| You need                                                       | Use                                             | In the example                          |
-| -------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------- |
-| A wall-clock time: 08:00 in Paris on weekdays, 03:30 every day | `@Cron(expression, { timeZone })`               | `digest.daily`, `probes.purge`          |
-| A period, whatever the time of day                             | `@Interval(every)`                              | `status-cache.refresh`                  |
-| Once, shortly after the start                                  | `@Timeout(delay)` (or `runOnStart: true`)       | `status-cache.warm`                     |
-| Schedules that come from data or users                         | `registry.addCron()`, `addInterval()`           | `monitor.<id>`                          |
-| Retries with backoff, durable work, catch-up after downtime    | not a scheduler: publish a message from the job | [`@znight/messaging`](/guide/messaging) |
+| You need                                         | Use                                                     |
+| ------------------------------------------------ | ------------------------------------------------------- |
+| A time of the day: 08:00 in Paris on weekdays    | `@Cron(expression, { timeZone })`                       |
+| A period: every minute, every six hours          | `@Interval(every)`                                      |
+| Once, shortly after the start                    | `@Timeout(delay)`                                       |
+| Schedules that come from your data or your users | [`SchedulerRegistry`](#dynamic-jobs)                    |
+| Retries, or work that must survive a crash       | A message, with [`@znight/messaging`](/guide/messaging) |
 
 ```ts [src/status/status.cache.ts (simplified)]
 import { Interval, type JobContext, Timeout } from '@znight/schedule'
@@ -58,32 +85,23 @@ export class StatusCache {
 }
 ```
 
-- **Arguments are static** (literals, `const` references): the compiler validates expressions,
-  durations, zones, options, names and method signatures, with a caret under the faulty field
-  ([`ZNIGHT040`](/reference/error-codes#znight040), [`ZNIGHT041`](/reference/error-codes#znight041)).
-  Values that depend on the environment go through the plugin's `jobs` option, validated at boot
-  ([per-deployment schedules](#per-deployment-schedules)).
-- **Intervals are aligned on the Unix epoch.** A `'1m'` interval fires at hh:mm:00, a `'6h'` one at
-  00:00, 06:00, 12:00 and 18:00 UTC, whenever the instance started: replicas agree on occurrences
-  (locks need it), and a deploy every two hours never starves a six-hour job, which `setInterval`
-  would restart at each boot. Use `@Cron` for a wall-clock time in a zone.
-- **Name your jobs** (`name: 'digest.daily'`): the name is the key of the logs, the metrics, the
-  lock and the admin endpoints, and it survives a refactoring of the class.
+- **Name your jobs.** The name identifies the job in logs, metrics and locks. Without one, it is
+  `<Class>.<method>`, which changes when you rename the class.
+- **Intervals do not depend on when the process started.** `'1m'` runs at hh:mm:00, and `'6h'` at 00:00, 06:00, 12:00
+  and 18:00 UTC. All your instances agree, and a deployment never delays a job, unlike `setInterval`.
+- **Arguments are constants**, because the compiler checks them. For a value that changes with the environment, see
+  [per-deployment schedules](#per-deployment-schedules).
 
 ## Write cooperative jobs {#writing-jobs}
 
 ### Use the occurrence, not the clock {#occurrence}
 
-`ctx.scheduledAt` is the occurrence a run stands for. Compute everything from it, never from
-`new Date()`:
+`ctx.scheduledAt` is the time at which the run was planned, its **occurrence**. Compute everything from it, and never
+from `new Date()`:
 
-- a run that starts late (a stalled event loop, a suspended laptop, a long lease wait) still works
-  on the period it stands for;
-- writes keyed by the occurrence are idempotent: running the same occurrence twice (a manual
-  trigger, a retry) changes nothing;
-- with a lock store, occurrences increase strictly per job across the fleet: `ctx.scheduledAt` is a
-  free **fencing token** for writes;
-- tests choose the occurrence (`createJobContext({ scheduledAt })`) and get a deterministic result.
+- a run that starts late still works on the right period;
+- if you use the occurrence as a key when you write, running it twice changes nothing;
+- your tests choose the date, and get the same result each time.
 
 ```ts [src/digest/digest.jobs.ts (excerpt)]
 @Cron('0 8 * * MON-FRI', { name: 'digest.daily', timeZone: 'Europe/Paris', maxDuration: '10m' })
@@ -101,11 +119,19 @@ async sendDaily(ctx: JobContext): Promise<void> {
 
 ### Pass the signal {#signal}
 
-`ctx.signal` is aborted with a `JobAbortedError` ([`ZNIGHT044`](/reference/error-codes#znight044))
-whose `reason` is `timeout` (`maxDuration` exceeded), `lock-lost` (the lease could not be renewed),
-`removed` (`registry.remove(name, { abort: true })`) or `shutdown`. JavaScript cannot stop a
-promise: a job **cooperates**, by passing the signal to `fetch` and database drivers, and by checking
-it between units of work.
+Znight cannot stop your code by force: JavaScript has no way to stop a promise. Instead, it aborts `ctx.signal`, and
+your job must react. Pass the signal to `fetch` and to your database driver, and check it between two steps.
+
+`ctx.signal.reason` is a `JobAbortedError`, whose own `reason` says why:
+
+| `reason`    | The run is aborted because                                        |
+| ----------- | ----------------------------------------------------------------- |
+| `timeout`   | It takes longer than `maxDuration`                                |
+| `shutdown`  | The application stops                                             |
+| `lock-lost` | The [lock](#with-lock) could not be renewed                       |
+| `removed`   | The job was removed with `registry.remove(name, { abort: true })` |
+
+This job deletes old rows in batches, and checks the signal before each batch:
 
 ```ts [src/maintenance/purge.jobs.ts (excerpt)]
 import type { JobContext } from '@znight/schedule'
@@ -143,9 +169,8 @@ function isShutdown(signal: AbortSignal): boolean {
 }
 ```
 
-A probe hands the signal to `fetch`, so the monitor's timeout (its `maxDuration`) bounds the whole
-exchange, and a probe interrupted by a shutdown or a deletion records nothing (the target is not to
-blame):
+This one passes the signal to `fetch`. A timeout is recorded as a failure of the website. A shutdown is not, because
+the website is not to blame:
 
 ```ts [src/monitors/probe.service.ts (excerpt)]
 try {
@@ -159,21 +184,21 @@ try {
 
 ### Bound runs and overlaps {#overlap}
 
-- **`maxDuration`** aborts the signal after a duration. It does not free the run's slot: until the
-  run settles, the job counts as running.
-- **`overlap`** decides what happens when an occurrence fires while the previous run is still going
-  in this process: `'skip'` (default: dropped, logged at `warn` with how long the run has been
-  going), `'queue'` (one pending run, started when the current one settles) or `'allow'` (runs
-  concurrently, never locked).
-- A run that ignores its signal keeps its slot: the following occurrences are skipped and logged,
-  which keeps the problem visible instead of piling up runs.
+**`maxDuration`** aborts the signal after a duration. If the run ignores its signal, it goes on, and the job still
+counts as running.
+
+**`overlap`** says what to do when it is time to run again, but the previous run is not finished:
+
+| `overlap`          | Effect                                               |
+| ------------------ | ---------------------------------------------------- |
+| `'skip'` (default) | Skips the new run, and logs a warning                |
+| `'queue'`          | Runs it after the current one. At most one run waits |
+| `'allow'`          | Runs both at the same time, without lock             |
 
 ## Dynamic jobs {#dynamic-jobs}
 
-When schedules live in data (one probe per monitor, one report per customer), add them to the
-injectable `SchedulerRegistry` at runtime. The registry is usable from providers' `onStart` /
-`onReady`, requests and runs; providers' `onReady` runs before the plugins', so jobs added there are
-armed together with the decorated ones.
+When the schedules live in your data, such as one job per monitor or per customer, add the jobs at runtime with the
+injectable `SchedulerRegistry`:
 
 ```ts [src/monitors/monitor.scheduler.ts (simplified)]
 import { Injectable, type OnReady } from '@znight/core'
@@ -213,51 +238,53 @@ export class MonitorScheduler implements OnReady {
 }
 ```
 
-(The example also adds and removes jobs at once from the API, serialized with `sync()`.)
+**Nothing is saved.** Dynamic jobs, pauses and new schedules belong to one process. That is why this class rebuilds
+its jobs from the database at `onReady`, and compares again every 30 seconds: another instance may have added a
+monitor.
 
-- **Validate user schedules with the engine itself.** The compiler cannot see a schedule typed by a
-  user, but the engine is public: `parseCron(expression, { timeZone })` and `parseDuration(value)`
-  apply the rules of the compiler and the registry, and throw an `InvalidScheduleError` with the
-  same message as the build diagnostic. Call them in the validation schema, so that a schedule
-  accepted by the API is one the registry accepts:
+**Names must be unique**, among all the jobs. A prefix such as `monitor.` makes the jobs of a kind easy to find.
 
-  ```ts [src/monitors/monitor.schemas.ts (simplified)]
-  import { parseCron, parseDuration } from '@znight/schedule'
-  import { z } from 'zod'
+### Validate the schedules of your users {#user-schedules}
 
-  const Duration = z.union([z.number(), z.string()]).transform((value, ctx) => {
+The compiler cannot check a schedule typed by a user. `parseCron()` and `parseDuration()` apply the same rules at
+runtime, and throw the same messages. Call them in your schema:
+
+```ts [src/monitors/monitor.schemas.ts (simplified)]
+import { parseCron, parseDuration } from '@znight/schedule'
+import { z } from 'zod'
+
+const Duration = z.union([z.number(), z.string()]).transform((value, ctx) => {
+  try {
+    return parseDuration(value) // '30s' → 30_000
+  } catch (error) {
+    ctx.addIssue({ code: 'custom', message: messageOf(error) })
+    return z.NEVER
+  }
+})
+
+export const CreateMonitor = z
+  .object({
+    name: z.string(),
+    url: z.url(),
+    every: Duration.optional(),
+    cron: z.string().optional(),
+    timeZone: z.string().optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.cron === undefined) return
     try {
-      return parseDuration(value) // '30s' → 30_000
+      parseCron(input.cron, { timeZone: input.timeZone ?? 'UTC' })
     } catch (error) {
-      ctx.addIssue({ code: 'custom', message: messageOf(error) })
-      return z.NEVER
+      // "Invalid cron expression '0 25 * * *': hour 25 is out of range (0-23)"
+      ctx.addIssue({ code: 'custom', path: ['cron'], message: messageOf(error) })
     }
   })
-
-  export const CreateMonitor = z
-    .object({ name: z.string(), url: z.url(), every: Duration.optional(), cron: z.string().optional(), timeZone: z.string().optional() })
-    .superRefine((input, ctx) => {
-      if (input.cron === undefined) return
-      try {
-        parseCron(input.cron, { timeZone: input.timeZone ?? 'UTC' })
-      } catch (error) {
-        // "Invalid cron expression '0 25 * * *': hour 25 is out of range (0-23)"
-        ctx.addIssue({ code: 'custom', path: ['cron'], message: messageOf(error) })
-      }
-    })
-  ```
-
-- **Names** match `^[\w$][\w.:$-]{0,127}$` and are unique across static and dynamic jobs (a taken
-  name throws `ZNIGHT041`). A prefix (`monitor.`) keeps the jobs of one kind easy to find.
-- **Dynamic jobs, pauses and reschedules are per process.** Nothing is persisted: rebuild dynamic
-  jobs from the source of truth at `onReady`, and reconcile periodically when several instances can
-  change it.
+```
 
 ## Time zones and daylight saving time {#time-zones}
 
-Cron expressions are evaluated on the wall clock of a zone: the job's `timeZone`, else the plugin's
-`timeZone`, else **UTC**. A laptop in Paris and a container in UTC run the same job at the same
-instant. Intervals and timeouts are durations: zones do not apply to them.
+A cron expression is read in the `timeZone` of the job, else in the one of the plugin, else in **UTC**. The zone of
+the machine does not matter: your laptop and your server run the job at the same time.
 
 ```ts
 // 08:00 in Paris: 07:00Z in winter (CET), 06:00Z in summer (CEST)
@@ -267,33 +294,28 @@ instant. Intervals and timeouts are durations: zones do not apply to them.
 @Cron('0 30 3 * * *', { name: 'probes.purge' })
 ```
 
-Days with a daylight saving switch follow the rules of Vixie cron:
+**A daily job runs exactly once a day**, even when the clocks change:
 
-| Situation                                  | Rule                                                                                                                          | `Europe/Paris`                                       |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| The local time does not exist (spring gap) | It fires once, at the first instant after the gap                                                                             | `30 2 * * *` on 2027-03-28 fires at 03:00 CEST       |
-| The local time exists twice (autumn fold)  | It fires at its **first** occurrence only, unless the hour field matches every hour (`*`): then the repeated hour fires again | `30 2 * * *` on 2026-10-25 fires once, at 02:30 CEST |
-| Sub-hourly jobs (`*/30 * * * *`)           | Keep running every N minutes of real time                                                                                     | 00:00Z, 00:30Z, 01:00Z, 01:30Z on 2026-10-25         |
+| When the clocks change          | What happens                           | Example: `30 2 * * *` in Paris      |
+| ------------------------------- | -------------------------------------- | ----------------------------------- |
+| In spring, 02:30 does not exist | The job runs once, right after the gap | On 2027-03-28, at 03:00             |
+| In autumn, 02:30 exists twice   | The job runs the first time only       | On 2026-10-25, at 02:30 summer time |
 
-In practice:
+A job that runs every hour or more often keeps its rhythm: `*/30 * * * *` still runs every 30 minutes of real time.
 
-- A daily job never runs twice nor gets skipped on a DST day. To stay clear of the switches
-  entirely, schedule daily jobs outside 01:00–03:00 local time, or in UTC.
-- `timeZone` accepts an IANA name, `'UTC'`, a fixed offset (`'+05:30'`) or `'local'` (the zone of
-  the process, read once at boot: avoid it on servers).
-- Zones are validated at build time with the compiler's `Intl` and again at boot with the
-  runtime's: an unknown zone fails with a suggestion (`did you mean 'Europe/Paris'?`). They are kept
-  as written, never canonicalised (Node.js and Bun disagree on aliases such as `US/Eastern`).
-- To see what a schedule will do, ask the engine: `parseCron('0 8 * * MON-FRI', { timeZone:
-  'Europe/Paris' }).nextRuns(5, new Date('2027-03-26T00:00:00Z'))`, or `GET /admin/jobs/:name` in the
-  example ([admin endpoints](#admin-endpoints)).
+`timeZone` accepts a name such as `'Europe/Paris'`, `'UTC'`, or an offset such as `'+05:30'`. A typo fails the build,
+with a suggestion. `'local'` uses the zone of the machine: avoid it on a server.
+
+To see when a job will run, ask for its next runs:
+
+```ts
+parseCron('0 8 * * MON-FRI', { timeZone: 'Europe/Paris' }).nextRuns(5, new Date('2027-03-26T00:00:00Z'))
+```
 
 ### Per-deployment schedules {#per-deployment-schedules}
 
-A staging digest every hour, a purge at another time in another region: override the schedule with
-the plugin's `jobs` option, from configuration. The kind of a job never changes (`cron` and
-`timeZone` for cron jobs, `every` for intervals, `delay` for timeouts), and overrides are validated
-at boot with the rules the compiler applies to decorators:
+You may want the digest every hour in staging. Override the schedule from your configuration, with the `jobs` option
+of the plugin:
 
 ```ts [src/plugins.ts (excerpt)]
 SchedulePlugin.configure(container => {
@@ -306,21 +328,23 @@ SchedulePlugin.configure(container => {
 })
 ```
 
-`DIGEST_CRON='0 25 * * *'` stops the boot with `ZNIGHT040: ... hour 25 is out of range (0-23)`; an
-override naming no job is [`ZNIGHT042`](/reference/error-codes#znight042), with a suggestion.
+You can override `cron` and `timeZone` for a cron job, `every` for an interval, and `delay` for a timeout.
+
+Overrides are checked at boot. An invalid expression is [`ZNIGHT040`](/reference/error-codes#znight040), and an unknown
+job name is [`ZNIGHT042`](/reference/error-codes#znight042).
 
 ## Run several instances {#instances}
 
 ### Without a lock store {#without-lock}
 
-Every instance runs every job. That is right for a single instance, and for work that is per
-instance by nature: refreshing an in-memory cache, reconciling dynamic jobs. With replicas, the
-digest would be mailed once per replica.
+Every instance runs every job. With three replicas, the digest is sent three times.
+
+This is fine with a single instance, or for work that each instance must do, such as refreshing its own cache.
 
 ### With a lock store {#with-lock}
 
-Give the plugin a store shared by the instances, and every job becomes **locked by default**: each
-occurrence runs on exactly one instance. Opt out per job with `lock: false`.
+Give the plugin a store that all the instances share. Each occurrence then runs on **one instance only**. For the jobs
+that every instance must run, set `lock: false`:
 
 ```ts [src/plugins.ts (excerpt)]
 SchedulePlugin.configure((container): SchedulePluginOptions => {
@@ -336,58 +360,55 @@ SchedulePlugin.configure((container): SchedulePluginOptions => {
 })
 ```
 
-A store implements one method, `acquire(key, { owner, occurrence, ttlMs })`, which claims an
-occurrence of a job and returns a lease to extend and release. It accepts a claim only when **no
-lease is live** for the job **and** the occurrence is **later than every occurrence claimed before**.
-That second condition, occurrence fencing, is what makes it correct:
+Copy the [Postgres](#postgres-lock-store) or the [Redis](#redis-lock-store) store below in your application.
 
-- Two instances whose clocks differ by 300 ms both fire "08:00". The first claims occurrence 08:00,
-  sends the digest in 50 ms and releases. The second arrives late, finds 08:00 already claimed and
-  is refused (`not-acquired`). A plain mutex would let it send the digest a second time; ShedLock
-  works around this with a guessed `lockAtLeastFor`, which bounds both the clock skew it tolerates
-  and the frequency of the job. Fencing needs neither.
-- The lease is renewed every `ttl / 3` while the run lasts. When it cannot be renewed (the store is
-  unreachable, or the lease expired and another instance took it), the run's signal is aborted
-  with `lock-lost`.
-- **No store answer, no run**: a store failure fails the run closed (`failed`), it never runs
-  unlocked.
-- An instance that crashes mid-run blocks its job for one `ttl` at most. At shutdown, a run that
-  does not return within `drainTimeoutMs` is abandoned: its lease is **not** released and simply
-  expires, so no other instance starts the job while the abandoned run may still be writing.
+**What a lock guarantees:**
 
-What locks do not give: an occurrence missed because its instance crashed is not run again (at most
-once, no catch-up), and `@Timeout` and `runOnStart` runs happen once per process, not once per
-fleet. Work that must happen exactly once belongs in a durable queue.
+- An occurrence never runs twice, even when the clocks of the instances differ.
+- If the store does not answer, the job does not run.
+- If an instance crashes during a run, another one can run the next occurrence after one `ttl`, 30 s by default.
+
+**What it does not guarantee:**
+
+- An occurrence lost in a crash is not run again. For work that must never be lost, publish a
+  [message](/guide/messaging).
+- `@Timeout` and `runOnStart` run once per process, not once for all the instances.
+
+::: details How it works: leases and occurrences
+A store has one method, `acquire(key, { owner, occurrence, ttlMs })`. It returns a **lease**, which the plugin renews
+every `ttl / 3` while the job runs. If the renewal fails, the run is aborted with `lock-lost`.
+
+The store accepts a claim only when no lease is live, **and** when the occurrence is later than all the ones claimed
+before. This second condition matters. Imagine two instances whose clocks differ by 300 ms:
+
+1. the first one claims "08:00", sends the digest in 50 ms, and releases the lease;
+2. the second one arrives late. The lease is free, but "08:00" was already claimed, so it is refused.
+
+With a plain mutex, the digest would be sent twice. Since occurrences only increase, `ctx.scheduledAt` can also serve
+as a fencing token for your own writes.
+:::
 
 ### Deployment topologies {#topologies}
 
-| Topology                                          | Settings                                                                                  | When                                                              |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| One instance                                      | No store                                                                                  | Small services, workers with a single replica                     |
-| Every replica schedules                           | A store; per-instance jobs declare `lock: false`                                          | The default: no extra deployment, jobs spread over the replicas   |
-| Web replicas plus scheduler replicas (same image) | `SCHEDULE_ENABLED=false` on the web replicas; a store, and two scheduler replicas or more | Heavy jobs that must not compete with requests for the event loop |
+| You run                                         | Settings                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| One instance                                    | No store                                                           |
+| Several replicas that all run jobs              | A store. The simplest choice                                       |
+| Some replicas for HTTP, and others for the jobs | A store, and `enabled: false` on the HTTP replicas. For heavy jobs |
 
-Whatever the topology:
-
-- **Rolling deploys** overlap old and new versions: with a store, a job never runs twice during the
-  rollout, and epoch-aligned intervals keep their rhythm across restarts.
-- **`SCHEDULE_ENABLED=false`** keeps the registry: jobs are still listed and run on demand
-  (`trigger()`), and dynamic jobs can still be added; nothing is armed and no timer keeps the process
-  alive. Keep the store on these replicas too: a manual run goes through the lock.
-- **Per-instance state** stays per instance: in-memory caches need `lock: false` jobs, dynamic jobs
-  need reconciling ([dynamic jobs](#dynamic-jobs)), and a pause from an admin endpoint applies to the
-  instance that served the request. For a fleet-wide switch, use a `jobs` override (`enabled: false`)
-  and redeploy, or a `schedule:run` hook wrapper that reads a feature flag (a wrapper that does not
-  call `next()` skips the run).
-- **TTL.** Shorter means a faster takeover after a crash and more renewals: 30 s suits most jobs;
-  lower it for jobs every few seconds, raise it when the store is far away.
+- **During a deployment**, old and new versions run together. With a store, no job runs twice.
+- **With `enabled: false`**, jobs are not scheduled, but you can still run them with `trigger()`. Keep the store on
+  these replicas, since a manual run also takes the lock.
+- **A pause applies to one instance.** To stop a job everywhere, override it with `enabled: false` in `jobs`, and
+  redeploy.
+- **The default `ttl` of 30 s suits most jobs.** A shorter one gives a faster takeover after a crash, with more
+  requests to the store.
 
 ### Postgres lock store {#postgres-lock-store}
 
-One row per job, one atomic upsert per claim; expiry uses the database clock, so the instances'
-clocks do not matter. The store takes a `query(sql, params)` port that returns rows, so it works with
-any client: the application's `Database` in the example (PGlite), `pg`, Bun's `SQL`. Copy the file
-into your application, and create the table in a migration:
+The store keeps one row per job. It uses the clock of the database, so the clocks of your instances do not matter.
+
+Copy the file into your application, and create its table in a migration:
 
 ```ts [src/db/migrations.ts (excerpt)]
 import { POSTGRES_LOCK_TABLE } from '../schedule/postgres-lock-store.js'
@@ -454,7 +475,7 @@ export class PostgresLockStore implements ScheduleLockStore {
 }
 ```
 
-Other clients only need the port:
+It works with any client that can run a query and return its rows:
 
 ```ts
 // Bun
@@ -467,18 +488,17 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 const store = new PostgresLockStore({ query: async (text, params) => (await pool.query(text, [...params])).rows })
 ```
 
-- `clock_timestamp()` (not `now()`, frozen for a transaction) keeps the expiry right inside long
-  transactions and connection poolers.
-- A random token identifies each lease: a stale `extend()` or `release()` from an instance whose
-  lease expired never touches the lease that took over.
-- A release keeps the row (and its occurrence): it only ends the lease, so the occurrence stays
-  claimed.
+::: details If you adapt the SQL
+
+- Keep `clock_timestamp()`. `now()` does not change during a transaction, so a lease would expire at the wrong time.
+- Keep the random token. It prevents an instance whose lease expired from touching the lease of the next one.
+- Keep the row on release. It remembers the last occurrence.
+  :::
 
 ### Redis lock store {#redis-lock-store}
 
-For fleets that share a Redis rather than a database: one lease key (`SET NX PX`, expired by Redis)
-and one key holding the last claimed occurrence per job, both updated by one Lua script. The keys
-share a hash tag (`{<key>}`), so they land in one slot: the store works on Redis Cluster.
+The store keeps two keys per job: the lease, and the last occurrence. A Lua script updates both at once. It also works
+on Redis Cluster.
 
 ```ts [src/schedule/redis-lock-store.ts]
 import type { LockClaim, LockLease, ScheduleLockStore } from '@znight/schedule'
@@ -525,7 +545,7 @@ export class RedisLockStore implements ScheduleLockStore {
 }
 ```
 
-The `eval` port fits any client:
+It works with any client that can run a script:
 
 ```ts
 // Bun (built-in client, no dependency)
@@ -540,15 +560,12 @@ const redis = new Redis(process.env.REDIS_URL)
 const store = new RedisLockStore({ eval: (script, keys, args) => redis.eval(script, keys.length, ...keys, ...args) })
 ```
 
-Use a Redis with persistence (AOF) if a restart of Redis must not forget the claimed occurrences: a
-Redis that lost them would accept a late instance's claim of an occurrence already run.
+Turn on the persistence of Redis (AOF). Otherwise, a restart forgets the last occurrences, and a job could run twice.
 
 ### Check a store {#lock-store-conformance}
 
-`@znight/schedule/testing` exports the semantics every store must implement as runner-agnostic
-scenarios: claim and refuse, occurrence fencing, expiry, extension, takeover, stale release, keys
-independence, and ten concurrent claims with exactly one winner. Run them against your store, on
-the real database:
+If you write your own store, test it with the scenarios of `@znight/schedule/testing`, on a real database. They cover
+expiry, takeover and concurrent claims:
 
 ```ts [test/postgres-lock-store.test.ts (excerpt)]
 import { PGlite } from '@electric-sql/pglite'
@@ -575,24 +592,18 @@ describe('PostgresLockStore', () => {
 })
 ```
 
-The example runs the Redis store through the same scenarios on a Redis container
-([`testcontainers`](https://node.testcontainers.org/), Bun's `RedisClient`), with
-`ZNIGHT_INTEGRATION=1 bun run test:integration`.
-
 ## Graceful shutdown {#shutdown}
 
-On `SIGTERM` (or `app.stop()`), the scheduler:
+On `SIGTERM` or `app.stop()`, the scheduler:
 
-1. disarms its timer and drops the queued runs; `trigger()` and `add*()` now fail with
-   [`ZNIGHT021`](/reference/error-codes#znight021);
-2. aborts the signal of **every** running run with `shutdown`, at once, so that jobs checkpoint and
-   return early;
-3. waits until they settle, at most `drainTimeoutMs` (4 s by default);
-4. abandons the runs still in flight, logged at `warn`. Their leases are not released: they expire.
+1. stops scheduling, and drops the runs that wait;
+2. aborts the signal of the running jobs, with the reason `shutdown`;
+3. waits for them, for at most `drainTimeoutMs` (4 s by default);
+4. gives up on the ones that are still running, and logs a warning. Their locks are not released: they expire, so that
+   no other instance starts the job while the old run may still be writing.
 
-List `SchedulePlugin` **before** `HttpPlugin`. Plugins stop in reverse order, so HTTP stops taking
-requests first (manual runs from an admin endpoint included) and closes its event streams, then the
-jobs drain, then providers stop and the database closes:
+List `SchedulePlugin` **before** `HttpPlugin`. Plugins stop in reverse order, so HTTP stops accepting requests before
+the jobs end:
 
 ```ts [src/plugins.ts (excerpt)]
 export function plugins(options: PluginsOptions = {}): Plugin[] {
@@ -605,17 +616,16 @@ export function plugins(options: PluginsOptions = {}): Plugin[] {
 }
 ```
 
-Keep `sse.shutdownGraceMs` (1 s) < `drainTimeoutMs` (4 s) < `shutdown.hookTimeoutMs` (5 s) <
-`shutdown.timeoutMs` < the grace period of your platform (see [Deployment](./deployment#graceful-shutdown-in-orchestrators)).
-A process whose only work is the scheduler needs nothing else: while the scheduler runs, its timer
-keeps the process alive, and `SIGTERM` ends it cleanly.
+If you raise `drainTimeoutMs`, also raise the timeouts of the application: see
+[how long each plugin waits](./deployment#plugin-timeouts).
+
+A process that only runs jobs stays alive as long as the scheduler runs.
 
 ## Test scheduled code {#testing}
 
 ### Unit tests: a job is a method {#unit-tests}
 
-`TestBed` builds the host with auto-mocked dependencies; `createJobContext()` gives the run of your
-choice, with an `abort(reason)` helper. No scheduler, no clock, no database:
+Call the method, with the dependencies mocked by `TestBed` and the occurrence that you want:
 
 ```ts [test/digest.jobs.test.ts (excerpt)]
 import { SchedulerRegistry } from '@znight/schedule'
@@ -644,9 +654,8 @@ test("reports on the period ending at the run's occurrence", async () => {
 
 ### The schedule on a virtual clock {#test-clock}
 
-To test **when** jobs run, boot the real application with a test clock. Time only moves when the
-test advances it, and `advance()` / `advanceTo()` wait for the runs they start, real I/O included:
-no sleep, no flaky timing.
+To test **when** a job runs, start the application with a test clock. Time moves only when your test calls
+`advance()` or `advanceTo()`, which wait for the jobs they start:
 
 ```ts [test/digest.schedule.test.ts (excerpt)]
 import { SchedulerRegistry } from '@znight/schedule'
@@ -667,15 +676,15 @@ test('runs at 08:00 Paris time on weekdays, across the March 2027 DST switch', a
 })
 ```
 
-`createTestApp()` ([`test/support/app.ts`](../../examples/uptime-monitor/test/support/app.ts)) boots
-`TestApp` with the same `plugins()` as `main.ts`, the clock, a fake network and silent logs, and
-waits for the runs started at boot (`await registry.idle()`). `onlyJobs(...)` turns the other
-decorated jobs off with `jobs` overrides (`{ enabled: false }`), so a test over three days does not
-run the per-minute ones thousands of times.
+Two helpers come from [the example](../../examples/uptime-monitor/test/support/app.ts):
+
+- `createTestApp()` starts a `TestApp` with the plugins of `main.ts` and the clock;
+- `onlyJobs()` turns the other jobs off. Without it, a test that covers three days would run the jobs of every minute
+  thousands of times.
 
 ### HTTP and time together {#http-and-clock}
 
-`TestApp.inject()` and the clock compose: create a monitor over HTTP, advance, read the result.
+This test creates a monitor over HTTP, then moves the clock:
 
 ```ts [test/monitors.http.test.ts (excerpt)]
 test("bounds a probe with the monitor's timeout", async () => {
@@ -696,13 +705,12 @@ test("bounds a probe with the monitor's timeout", async () => {
 })
 ```
 
-A run that makes no progress (a probe hanging on purpose) is waited for `settleTimeoutMs` of real
-time (1 000 ms by default) on each `advance()`: lower it in tests that keep runs pending. Event
-streams fed by jobs are read with `app.injectSse()` while the clock moves.
+Here, the job never ends by itself. `advance()` waits for such a run for one second of real time, then goes on. Lower
+`settleTimeoutMs`, as above, to make these tests faster.
 
 ### Several instances in one process {#instances-in-tests}
 
-Two `TestApp`s sharing one database (the lock store) and one clock are a two-replica deployment:
+Two `TestApp`s with the same database and the same clock behave like two replicas:
 
 ```ts [test/single-runner.test.ts (excerpt)]
 const database = await PGlite.create()
@@ -723,55 +731,48 @@ await clock.advance('2m')
 expect(prober.requests).toHaveLength(4) // one probe per occurrence, not two
 ```
 
-The example's test then stalls a probe (it ignores its signal), stops the instance holding it,
-checks that the other one is refused the next occurrence (the abandoned lease is still live), waits
-for the lease to expire on the database clock, and checks the takeover.
+The [test of the example](../../examples/uptime-monitor/test/single-runner.test.ts) also covers a crash and the takeover
+by the other instance.
 
 ### Build-time checks {#build-checks}
 
-`compile()` from `@znight/compiler` returns the diagnostics `znight build` would print.
-[`build-check.test.ts`](../../examples/uptime-monitor/test/build-check.test.ts) compiles a copy of the
-application with a broken expression, an unknown zone, a duplicated name and a private job method,
-and checks each diagnostic and its location.
+You can also test that a mistake fails the build. `compile()` of `@znight/compiler` returns the errors that
+`znight build` prints: see [`build-check.test.ts`](../../examples/uptime-monitor/test/build-check.test.ts).
 
 ## Observe and operate {#observability}
 
 ### Logs, metrics and traces {#logs-metrics-traces}
 
-Every occurrence goes through the `schedule:run` hook of `@znight/core`. With
-[`@znight/observability`](/packages/observability) listed first among the plugins:
-
-- **Logs**: one line per run, `job completed` (`info`), `job failed` (`error`, with the stack),
-  `job skipped` (`warn`: the previous run is still going), `job not acquired` (`debug`: another
-  instance holds the lock), with `job`, `runId`, `trigger`, `scheduledAt`, `durationMs`, `lateMs`
-  and `aborted`. Every line logged inside a run carries `job` and `runId`.
-- **Metrics** (with `prom-client`): `schedule_runs_total{job, outcome}`,
-  `schedule_run_duration_seconds`, `schedule_run_lateness_seconds`, `schedule_active_runs` and
-  `schedule_last_success_timestamp_seconds{job}`. The `job` label is capped (100 names, then
-  `_OTHER`), since dynamic job names are unbounded.
-- **Traces**: one `INTERNAL` span `schedule <job>` per executed run, the root of a new trace, or a
-  child of the request for a manual run.
+With [`@znight/observability`](/guide/observability), each run gets a log entry, metrics and a trace:
 
 ```txt
 {"level":30,"msg":"job completed","job":"monitor.1","runId":"a9512f88-…","trigger":"schedule","scheduledAt":"2026-10-28T11:10:00.000Z","durationMs":245.1,"lateMs":41}
 ```
 
-Alert on freshness, across the fleet (the maximum over the instances: with a lock store, any of
-them may have run the job):
+| Message            | Level   | Meaning                          |
+| ------------------ | ------- | -------------------------------- |
+| `job completed`    | `info`  | The run succeeded                |
+| `job failed`       | `error` | It threw an error                |
+| `job skipped`      | `warn`  | The previous run is not finished |
+| `job not acquired` | `debug` | Another instance has the lock    |
+
+Everything that your job logs carries its `job` and `runId`. The metrics are listed in the
+[reference](/packages/observability#scheduled-jobs-websockets-and-application-events).
+
+**Alert when a job has not succeeded for too long.** Take the maximum over the instances, since any of them may have
+run it:
 
 ```yaml
 - alert: DigestNotSent
   expr: time() - max(schedule_last_success_timestamp_seconds{job="digest.daily"}) > 26 * 3600
 ```
 
-(For a weekday job, account for the weekend: compare with the expected occurrences, or alert only
-on weekdays.)
+For a job that does not run on weekends, enable this alert on weekdays only.
 
 ### Health checks {#health}
 
-A `/health` route can flag the jobs of an instance that keep failing. The example records the last
-success of each job from the same hook, and reports the jobs whose **second occurrence** after their
-last success has passed:
+A `/health` route can also list the jobs that keep failing. This provider listens to the `schedule:run` hook, and
+reports the jobs that missed two occurrences in a row:
 
 ```ts [src/health/job-health.ts (simplified)]
 import { type Application, type Hooks, Injectable, type OnStart, type OnStop } from '@znight/core'
@@ -824,13 +825,12 @@ export class JobHealth implements OnStart, OnStop {
 }
 ```
 
-Report overdue jobs as `degraded` with a `200`, not as a `503`: an orchestrator restarting the
-instance would not fix a failing job, but the list is worth an alert.
+Answer `200` even when a job is late. With a `503`, your platform would restart the instance, which does not fix the
+job.
 
 ### Admin endpoints {#admin-endpoints}
 
-`@znight/schedule` does not depend on `@znight/http`: admin endpoints are plain routes on the
-injectable registry, behind your guards.
+To list, run and pause your jobs, write a controller that uses the registry, and protect it with your guards:
 
 ```ts [src/schedule/jobs.controller.ts (excerpt)]
 import { Controller, Get, HttpCode, NotFoundException, Param, Post } from '@znight/http'
@@ -869,21 +869,14 @@ export class JobsController {
 }
 ```
 
-A manual run goes through the whole pipeline: the job's overlap policy (a running job answers
-`skipped`), the lock, its own container scope (never the request's, which it may outlive) and the
-hooks. It works with the scheduler disabled (`SCHEDULE_ENABLED=false`).
+A manual run follows the same rules as the others: it is skipped when the job is already running, and it takes the
+lock.
 
 ## Limits {#limits}
 
-- **No durable jobs.** No persistence, history, retries or catch-up of occurrences missed while no
-  instance ran: publish a message from the job for work that must survive failures
-  ([`@znight/messaging`](/packages/messaging) retries and dead-letters it).
-- **Locks are at most once.** A crash mid-run loses that occurrence; design jobs to pick up what the
-  previous one left (the purge deletes everything older than the cut-off, not one day's worth).
-- **Per-process state.** Dynamic jobs, pauses and reschedules are not shared: rebuild and reconcile
-  them from your own data.
-- Lock stores for Postgres and Redis are recipes to copy, not subpaths of the package.
-
-See the [package page](/packages/schedule) for every option, the cron dialect and the diagnostics,
-and the [uptime-monitor example](https://github.com/znight-org/znight/tree/main/examples/uptime-monitor)
-for the whole application.
+- **No history, no retry, no catch-up.** A run missed while no instance was up is lost. Publish a
+  [message](/guide/messaging) for work that must survive a failure.
+- **A crash loses the current run.** Write jobs that finish what the previous one left: the purge deletes everything
+  that is too old, not one day of data.
+- **Dynamic jobs and pauses are not shared** between instances.
+- **Lock stores are files to copy**, not part of the package.

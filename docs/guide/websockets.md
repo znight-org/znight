@@ -4,20 +4,46 @@ description: Real time with Znight - WebSocket gateways on the HTTP server, the 
 
 # WebSockets
 
-[`@znight/websocket`](/packages/websocket) ([RFC 0003](https://github.com/znight-org/znight/blob/main/rfcs/0003-websocket.md))
-serves WebSocket gateways on the HTTP server. This guide follows the
-[`realtime-chat`](../../examples/realtime-chat/README.md) example: every file shown here is a file
-of the example, and its tests are the tests of this guide.
+With [`@znight/websocket`](/packages/websocket), a **gateway** handles the messages of a WebSocket the way a
+controller handles requests:
+
+```ts
+import { Gateway, OnMessage, Payload } from '@znight/websocket'
+import { z } from 'zod'
+
+export const Greet = z.object({ name: z.string() })
+
+@Gateway('/ws')
+export class GreetingGateway {
+  @OnMessage('greet')
+  greet(@Payload(Greet) input: z.output<typeof Greet>) {
+    return { message: `Hello, ${input.name}` } // the reply
+  }
+}
+```
+
+The client sends an event with an `id`, and receives the reply with the same `id`:
+
+```txt
+→ { "event": "greet", "data": { "name": "Ada" }, "id": 1 }
+← { "id": 1, "data": { "message": "Hello, Ada" } }
+```
+
+This page first shows how to set up gateways, then builds a chat with rooms, authentication and moderation. The
+chat is the [`realtime-chat`](../../examples/realtime-chat/README.md) example: you can run it, and read its
+tests.
+
+If you only push updates to the client, [Server-Sent Events](./files-and-streaming#server-sent-events) are
+simpler.
 
 ## Gateways are served by the HTTP server
-
-A gateway is a provider decorated with `@Gateway(path)`. `WebSocketPlugin` serves every gateway
-through `HttpPlugin`'s server, on the same port, with any adapter:
 
 ```sh
 npm install @znight/core @znight/http @znight/websocket zod
 npm install ws   # Node.js only: Bun serves WebSockets natively
 ```
+
+Add `WebSocketPlugin`. It serves your gateways on the server and the port of `HttpPlugin`, with any adapter:
 
 ```ts
 import { HttpPlugin } from '@znight/http'
@@ -29,14 +55,16 @@ const plugins = [
 ]
 ```
 
-Without `ws` on Node.js, the boot fails with [`ZNIGHT051`](/reference/error-codes#znight051).
+**The handshake is an HTTP request.** Your global guards and [access decisions](/guide/security) protect it, and
+it appears in your logs and traces.
 
-The **handshake is an HTTP request**: it goes through the request scope, the `http:request` hook
-(logs, metrics, traces), the global guards, the gateway's handshake guards and the access decisions
-of [Security](/guide/security). The request scope then lasts as long as the connection: a
-request-scoped provider filled by a guard at the handshake is there for every message.
+**The request scope lasts as long as the connection.** What a guard stores in a request-scoped provider during
+the handshake, such as the current user, is there for every message.
 
 ## The chat gateway
+
+This gateway lets users join rooms, send messages and kick each other. Read the comments first; the points
+below explain the rest.
 
 ```ts [src/chat/chat.gateway.ts]
 import type { Lazy } from '@znight/core'
@@ -135,20 +163,17 @@ export class ChatGateway {
 }
 ```
 
-- `@OnMessage('room.join')` handles the `room.join` event; the value a handler returns is the
-  **reply** of a message sent with an `id` (`{ "event": "room.join", "data": {...}, "id": 1 }` →
-  `{ "id": 1, "data": { "members": 1 } }`).
-- `@Payload(JoinRoom)` validates the data with a Standard Schema (Zod here): an invalid payload is
-  answered `BAD_REQUEST` with `details: [{ path, message }]`, without reaching the handler.
-- Rooms are strings scoped per gateway; `WsServer.of(ChatGateway).to(room).emit(...)` encodes the
-  frame once and sends it to every member, each with its own backpressure policy.
-- A `WsException(code, message)` answers its code (`FORBIDDEN` here); a message without `id` gets
-  an `$error` event instead of a reply.
-- Clients choose room names, so whatever the server keeps per room needs a bound: a connection
-  joins at most `MAX_ROOMS_PER_CONNECTION` rooms, and `MessageService` keeps the history of the
-  1,000 most recently active rooms only.
+- **Replies.** The value that a handler returns is the reply to a message that has an `id`.
+- **Validation.** An invalid payload is answered with `BAD_REQUEST` and the list of problems. The handler does
+  not run.
+- **Rooms.** A room is a name, and belongs to one gateway. `this.#chat.to(room).emit(...)` sends an event to all
+  its members.
+- **Errors.** `throw new WsException('FORBIDDEN', message)` answers with this code. If the message had no `id`,
+  the client receives an `$error` event instead of a reply.
+- **Limits.** Clients choose the names of the rooms, so limit whatever you keep per room. Here, a connection
+  joins at most 20 rooms, and `MessageService` keeps the history of the 1,000 most recent ones.
 
-The events of the protocol are typed in one place, shared by the gateway and the tests:
+The schemas and the types of the events live in one file, shared by the gateway and the tests:
 
 ```ts [src/chat/chat.protocol.ts]
 import type { WsConnection } from '@znight/websocket'
@@ -190,16 +215,22 @@ export type ChatConnection = WsConnection<ChatData, ChatEvents>
 
 ## Authentication: API keys and tickets
 
-The global `AuthGuard` protects routes **and** handshakes. Browsers cannot set headers on a
-WebSocket, so they ask an authenticated `POST /ws/tickets` for a single-use ticket valid 30 s and
-connect to `/chat?ticket=...`. The ticket store must stay bounded, since clients may never present
-a ticket: [`TicketStore`](../../examples/realtime-chat/src/auth/tickets.ts) drops expired tickets
-and keeps at most ten outstanding tickets per user.
+The global `AuthGuard` protects routes **and** handshakes.
 
-The guard accepts a ticket only on the handshake of a gateway marked `@TicketAuth()`, a route
-decorator read from the matched route, so that a ticket never works as a URL credential elsewhere.
-Do not decide it from the `upgrade` header: the client sets it, and a request to an ordinary route
-carrying `upgrade: websocket` is still served by that route.
+A server-side client sends its API key in a header. A browser cannot set headers on a WebSocket, so it uses a
+**ticket**:
+
+1. it calls `POST /ws/tickets` with its usual credentials, and receives a ticket that works once, for 30 seconds;
+2. it connects to `/chat?ticket=...`.
+
+Two precautions make tickets safe:
+
+- **Accept them on gateways only.** Tickets end up in URLs, so they must not open ordinary routes. The guard
+  accepts one only when the matched route has the `@TicketAuth()` decorator. Do not check the `upgrade` header
+  instead: the client controls it.
+- **Limit how many you keep.** A client may never use its ticket.
+  [`TicketStore`](../../examples/realtime-chat/src/auth/tickets.ts) drops the expired ones, and keeps at most ten
+  per user.
 
 ```ts [src/auth/auth.guard.ts]
 import type { ApiKeys } from './api-keys.js'
@@ -244,20 +275,26 @@ export class AuthGuard implements CanActivate {
 }
 ```
 
-**Origins.** WebSockets have no CORS and browsers send cookies with cross-site handshakes:
-`WebSocketPlugin` checks the `Origin` before any guard (`'same-origin'` by default, a list with the
-`origins` option), refusing others with `403`.
+### Origins {#origins}
 
-**Handshake and message guards.** `@UseHandshakeGuard(ConnectionQuotaGuard)` runs an HTTP guard
-after the global ones (five tabs per user, `429` above). A guard runs before the upgrade, so
-concurrent handshakes of one user can all pass it: `@OnConnect` counts again once the connection is
-in its `user:<name>` room and closes the extra ones with `4429`. A handshake guard that calls
-another service passes it `ctx.signal`: the signal aborts when the client leaves before the
-connection opens (the handshake is then not completed) or when `handshakeTimeoutMs` answers `408`,
-never when the open connection closes later. The guard can let the resulting `AbortError`
-propagate: a handshake failing with its own client's abort is answered like a client that left,
-without an error log. `@UseMessageGuard(ModeratorGuard)` runs a `WsGuard`
-before a handler, here reading the handler's `@Roles`:
+WebSockets have no CORS, and a browser sends cookies even when another site opens the connection. So
+`WebSocketPlugin` checks the `Origin` header before any guard, and refuses other sites with `403`. To accept
+other origins, list them in the `origins` option.
+
+### Handshake guards {#handshake-guards}
+
+`@UseHandshakeGuard()` runs an HTTP guard before the connection opens, after the global ones. Here,
+`ConnectionQuotaGuard` refuses a sixth tab with `429`.
+
+Several handshakes of the same user can pass this guard at the same time. That is why `@OnConnect` counts again,
+once the connection is in its `user:<name>` room, and closes the extra ones with `4429`.
+
+If a guard calls another service, pass it `ctx.signal`: it aborts when the client leaves before the connection
+opens, or when the handshake takes too long. You can let the resulting `AbortError` propagate.
+
+### Message guards {#message-guards}
+
+`@UseMessageGuard()` runs a `WsGuard` before a handler. This one reads the `@Roles` of the handler:
 
 ```ts [src/chat/moderator.guard.ts]
 import type { WsGuard, WsMessageContext } from '@znight/websocket'
@@ -281,12 +318,14 @@ export class ModeratorGuard implements WsGuard {
 
 ## Raw gateways and backpressure
 
-A `raw` gateway has no envelope: its single `@OnMessage()` handler receives every frame, and
-`conn.send()` sends frames as they are. A producer follows the client's pace: `send()` returns
-`'queued'` once the outbound buffer is above half of `backpressure.limit`, and `await conn.drained()`
-waits for it to fall below a quarter. Above
-`backpressure.limit`, the connection is closed with `1013` (or frames are dropped with
-`onLimit: 'drop'`, for lossy feeds).
+With `protocol: 'raw'`, a gateway exchanges plain frames, without events nor replies. Use it for binary data or
+for an existing protocol. `conn.send()` sends a frame as is, and one `@OnMessage()` handler receives them all.
+
+A client may be slower than your data. Follow its pace: when `send()` returns `'queued'`, wait for
+`conn.drained()` before you send more.
+
+If you do not, the connection is closed with `1013` once its buffer reaches `backpressure.limit`. For a feed that
+can lose frames, `onLimit: 'drop'` drops them instead.
 
 ```ts [src/ticker/ticker.gateway.ts]
 import { Conn, Gateway, OnConnect, type WsConnection, WsException } from '@znight/websocket'
@@ -320,30 +359,31 @@ export class TickerGateway {
 
 ## Errors and close codes
 
-| Thrown in       | `WsException`                         | `HttpException`             | Anything else               |
-| --------------- | ------------------------------------- | --------------------------- | --------------------------- |
-| a handler/guard | reply or `$error` with its code       | code from the status        | `INTERNAL` (logged)         |
-| `@OnConnect`    | closes with its `close` code (`1008`) | closes with `4000 + status` | closes with `1011` (logged) |
+What the client receives depends on where the error is thrown:
 
-A close reason is cut to the 123 bytes a close frame carries (exception messages often hold
-client input), and a close code a server may not send (`1005`, `1006`...) becomes `1011`.
+| Error           | In a handler or a message guard | In `@OnConnect`                                   |
+| --------------- | ------------------------------- | ------------------------------------------------- |
+| `WsException`   | Its code                        | A close with its `close` code (`1008` by default) |
+| `HttpException` | A code that matches its status  | A close with `4000 + status`                      |
+| Anything else   | `INTERNAL`, and a log entry     | A close with `1011`, and a log entry              |
 
-A refused handshake is an HTTP error (`401`, `403`, `429`...): browsers only see a `1006` close,
-so an application that must tell "unauthorized" from "network error" in a browser authenticates in
-`@OnConnect` and closes with `4401`. On shutdown, every connection is closed with `1001` after its
-running handlers, and `@OnDisconnect` runs.
+**A browser cannot read why a handshake was refused.** The server answers with an HTTP error (`401`, `403`,
+`429`), but the browser only sees a close with `1006`. If your front-end must tell "unauthorized" from "network
+error", authenticate in `@OnConnect` and close with `4401`.
+
+**On shutdown**, connections are closed with `1001` once their running handlers are done, and `@OnDisconnect`
+runs.
 
 ## Scaling out
 
-Rooms are per process. To broadcast across instances, publish through
-[`@znight/messaging`](/packages/messaging) (a topic every instance consumes) and broadcast locally
-in the consumer with `WsServer`.
+Rooms belong to one process. To reach the members connected to other instances, publish to a topic that every
+instance consumes with [`@znight/messaging`](/packages/messaging). Each consumer then broadcasts to its own
+connections with `WsServer`.
 
 ## Testing
 
-`app.connect()` of [`TestApp`](/packages/testing) runs the real handshake in memory (guards,
-origin, subprotocols) and returns a client that buffers every frame, so tests never race the
-server:
+`app.connect()` of [`TestApp`](/packages/testing) opens a connection in memory, with the real handshake: guards,
+origin and subprotocols. The client keeps every frame it receives, so a test never misses one:
 
 ```ts [test/chat.ws.test.ts]
 import type { ChatMessage } from '../src/chat/chat.protocol.js'
@@ -410,13 +450,15 @@ describe('/chat', () => {
 })
 ```
 
-`connectWebSocket(url)` of `@znight/testing` gives the same client over the network, and
-`@znight/websocket/testing` provides `createTestConnection()` and `createTestServer()` for unit
-tests of gateways and services.
+- To test over the network, `connectWebSocket(url)` of `@znight/testing` gives the same client.
+- To unit test a gateway or a service, `@znight/websocket/testing` has `createTestConnection()` and
+  `createTestServer()`.
 
 ## Observability
 
-Handshakes are `http:request` events (`status: 101`). With
-[`@znight/observability`](/packages/observability), every message is a `SERVER` span (a new trace
-linked to the handshake's span), the `websocket_*` metrics count connections and messages, and one
-log entry records each closed connection.
+A handshake is logged and traced like any request, with the status `101`. With
+[`@znight/observability`](/packages/observability), you also get:
+
+- a trace per message, linked to the one of the handshake;
+- the `websocket_*` metrics, which count connections and messages;
+- a log entry for each closed connection.

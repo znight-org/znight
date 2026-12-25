@@ -4,22 +4,47 @@ description: Build a GraphQL API with Znight - types as the schema, resolvers, v
 
 # GraphQL
 
-`@znight/graphql` serves a GraphQL API whose schema is **derived from your TypeScript types at build
-time**. This guide builds a small book catalog step by step. When the `.graphql` files are your
-contract, the [schema-first mode](#schema-first) checks resolvers against them instead. The [package page](/packages/graphql)
-summarises the API, and the [package README](../../packages/graphql/README.md) is the complete
-reference.
+With `@znight/graphql`, **your TypeScript types are the schema**. The compiler reads them at build time:
 
-::: info The graphql-api example
-The catalog of this guide is a complete application:
-[`examples/graphql-api`](https://github.com/znight-org/znight/tree/main/examples/graphql-api), running
-on Node.js 24 and Bun (Hono). Its [resolvers](../../examples/graphql-api/src/catalog/book.resolver.ts),
-[loaders](../../examples/graphql-api/src/catalog/authors-by-id.loader.ts),
-[access guard](../../examples/graphql-api/src/auth/access.guard.ts) and committed
-[`schema.graphql`](../../examples/graphql-api/schema.graphql) are the full versions of the snippets
-below, and its tests cover each section: batching, the access matrix of every root field,
-subscriptions, GraphQL over HTTP and the build-time diagnostics.
-:::
+```ts
+import { Args, type ID, Query, Resolver } from '@znight/graphql'
+
+export interface Book {
+  readonly id: ID
+  readonly title: string
+}
+
+@Resolver()
+export class BookResolver {
+  constructor(private readonly catalog: CatalogService) {}
+
+  @Query()
+  book(@Args('id') id: ID): Promise<Book | null> {
+    return this.catalog.find(id)
+  }
+}
+```
+
+gives this schema, without any other declaration:
+
+```graphql
+type Book {
+  id: ID!
+  title: String!
+}
+
+type Query {
+  book(id: ID!): Book
+}
+```
+
+This guide builds a book catalog step by step. You can run the result: it is the
+[`graphql-api` example](/examples#graphql-api). Its
+[resolvers](../../examples/graphql-api/src/catalog/book.resolver.ts) and its
+[schema](../../examples/graphql-api/schema.graphql) show where you are going.
+
+- **You already have `.graphql` files?** Read [Schema-first](#schema-first).
+- **You need an option or a rule?** See the [package reference](/packages/graphql).
 
 ## Set up {#setup}
 
@@ -28,7 +53,7 @@ npm install @znight/core @znight/http @znight/graphql graphql
 npm install -D @znight/compiler vite
 ```
 
-`GraphQLPlugin` serves its endpoint through `HttpPlugin`, so both are registered:
+`GraphQLPlugin` needs `HttpPlugin`, which serves its endpoint:
 
 ```ts [src/main.ts]
 import { GraphQLPlugin } from '@znight/graphql'
@@ -42,13 +67,12 @@ const app = await createApplication({
 await app.start()
 ```
 
-The compiler extension is discovered from the package: as soon as a file imports
-`@znight/graphql`, `znight dev`, `znight build`, the Vite plugin and the Bun preload derive the
-schema. With `NODE_ENV=development`, `http://localhost:3000/graphql` opens GraphiQL in a browser.
+That is all: the compiler finds the package by itself. In development, open `http://localhost:3000/graphql` in a
+browser to use GraphiQL.
 
 ## Describe the data {#types}
 
-Write the types you would write anyway. They are the schema:
+Write the types that you would write anyway:
 
 ```ts [src/catalog/book.ts]
 import type { ID, Int } from '@znight/graphql'
@@ -96,28 +120,28 @@ export type BookSort = 'title' | 'newest'
 export type SearchResult = Book | Author
 ```
 
-A few rules cover most of it:
+How they become GraphQL types:
 
-- **Nullability comes from the type.** `T` is `T!`; `T | null`, `T | undefined` and `?` are nullable.
-  `readonly string[]` is `[String!]!`.
-- **Numbers are `Float`** unless typed `Int` (or `ID`): `ID`, `Int`, `Float` and `JSONValue` are
-  plain aliases exported by `@znight/graphql`, so values need no cast. Set the compiler option
-  `number: 'Int'` if most of your numbers are counts.
-- **`Date` is `DateTime`**, `bigint` is `BigInt`. Other types with a wire format of their own are
-  custom scalars, declared with `scalar<T>('Name', { serialize, parseValue })`
-  ([how types map](/packages/graphql#how-types-map)).
-- **Enums**: a TypeScript `enum` (the member names are the GraphQL values, resolvers see the member
-  values) or a named union of string literals (`BookSort`).
-- **Generics** are named after their arguments: `Page<Book>` is `BookPage`. An alias names it
-  otherwise: `export type BookList = Page<Book>`.
-- **Unions** are named aliases of object types. The compiler finds how to tell the members apart: a
-  literal property with a different value in each (`kind` here), `__typename`, or `instanceof`
-  when the members are exported classes.
-- **JSDoc** becomes descriptions and deprecations; `@gqlHidden` leaves a property out, `@gqlName`
-  renames a type.
+| In TypeScript                                    | In GraphQL                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| `string`                                         | `String!`. A field is non-null by default                         |
+| `string \| null`, `string \| undefined`, `name?` | `String`, nullable                                                |
+| `number`                                         | `Float!`. Import `Int` for an integer                             |
+| `Date`, `bigint`                                 | `DateTime`, `BigInt`                                              |
+| `readonly string[]`                              | `[String!]!`                                                      |
+| An `enum`, or a named union of strings           | An enum                                                           |
+| `Page<Book>`                                     | `BookPage`. For another name: `export type BookList = Page<Book>` |
+| A named union of objects                         | A union                                                           |
+| JSDoc comments                                   | Descriptions, and `@deprecated`                                   |
 
-What GraphQL cannot express fails the build, at the property, with the path from the query that
-reaches it:
+- **`Int`, `ID` and `Float` are plain aliases** of `number` and `string`: your values need no conversion.
+- **For a union, the members must be told apart** at runtime. Give them a property with a different value, like `kind`
+  here, or a `__typename`. Exported classes also work.
+- **Two tags change the schema**: `@gqlHidden` leaves a property out, and `@gqlName` renames a type.
+- **For another type**, declare a scalar with `scalar<T>('Name', { serialize, parseValue })`. The reference has
+  [all the rules](/packages/graphql#how-types-map).
+
+What GraphQL cannot express fails the build. The error shows the property, and which query reaches it:
 
 ```txt
 ✗ ZNIGHT060: Cannot map binary data to a GraphQL type (Book.cover)
@@ -135,7 +159,7 @@ reaches it:
 
 ## Write resolvers {#resolvers}
 
-A resolver is a provider: constructor injection, scopes and AOP work as everywhere else.
+A resolver is a provider: it injects your services through its constructor.
 
 ```ts [src/catalog/book.resolver.ts]
 import { Args, type ID, Query, Resolver } from '@znight/graphql'
@@ -171,9 +195,9 @@ export class BookResolver {
 }
 ```
 
-Annotate every return type: the compiler reads annotations, it does not infer. Keep resolvers thin:
-they map GraphQL to your services, which stay reusable from controllers, consumers and jobs. A
-synchronous method stays synchronous all the way: return a `Promise` only when there is I/O.
+**Always write the return type.** The compiler reads it, and does not infer it.
+
+**Keep resolvers thin.** Put the logic in services, which your controllers, consumers and jobs can also use.
 
 ## Arguments and validation {#arguments}
 
@@ -194,12 +218,23 @@ export interface BookFilter {
 }
 ```
 
-`@Args() filter: BookFilter` gives `books(search: String, genre: Genre, sort: BookSort = title,
-limit: Int = 20)`. When the client sends `null` for `limit`, the resolver receives `undefined`: the
-type of `limit` does not accept `null`, so values always match their declared type.
+With `@Args() filter: BookFilter`, each property is an argument of the query:
 
-Inputs that need more than GraphQL's type checks get a [Standard Schema](https://standardschema.dev)
-of the same name:
+```graphql
+books(search: String, genre: Genre, sort: BookSort = title, limit: Int = 20): BookPage!
+```
+
+With `@Args('id')`, the parameter is one argument.
+
+::: tip `null` becomes `undefined`
+If a client sends `null` for `limit`, the resolver receives `undefined`, because the type of `limit` does not accept
+`null`. A value always matches its declared type.
+:::
+
+### Validate an input {#validation}
+
+GraphQL only checks types. To check more, such as the format of an ISBN, write a schema with the same name as the
+type. Any [Standard Schema](https://standardschema.dev) library works:
 
 ```ts [src/catalog/book.inputs.ts]
 import type { Int, StandardSchemaV1 } from '@znight/graphql'
@@ -232,18 +267,15 @@ async addBook(@Args('input', NewBookInput) input: NewBookInput): Promise<Book> {
 }
 ```
 
-The interface is the GraphQL type and the schema validates the value after GraphQL coerced it. A
-rejected value is a `BAD_USER_INPUT` error whose `extensions.issues` lists `{ path, message }`. A
-schema that validates synchronously (Zod, Valibot) adds no promise to the call.
+A rejected value gives a `BAD_USER_INPUT` error, whose `extensions.issues` lists the problems.
 
-A declaration is either an output or an input type. When the same shape is both, extend it:
-`export interface MoneyInput extends Money {}` ([`ZNIGHT063`](/reference/error-codes#znight063)
-shows the fix).
+**A type is either an output or an input.** When you need the same shape for both, extend it:
+`export interface MoneyInput extends Money {}`.
 
 ## Batch with loaders {#loaders}
 
-A field resolver that loads something per parent is the classic N+1 trap: twenty books, twenty
-author queries. A loader batches the keys requested during one execution:
+A list of twenty books should not run twenty queries to find their authors. A **loader** collects the ids asked during
+an operation, and loads them all at once:
 
 ```ts [src/catalog/authors-by-id.loader.ts]
 import { Injectable } from '@znight/core'
@@ -270,20 +302,15 @@ author(@Parent() book: Book, @Loader() authors: Loader<AuthorsById>): Promise<Au
 }
 ```
 
-- `@ResolveField()` adds `author` to `Book` (the type of the `@Parent()` parameter). The hidden
-  `authorId` stays out of the schema.
-- `@Loader()` injects the DataLoader of the **current execution**: a fresh cache per operation and
-  per subscription event, so values never leak between requests or go stale between events.
-- `load(keys)` returns one value per key, in order: `orderByKeys()` does it and turns a missing key
-  into a `NOT_FOUND` error for that key only. A wrong number of values fails the whole batch with
-  [`ZNIGHT065`](/reference/error-codes#znight065).
-- Loaders may be request-scoped (a per-tenant repository) even when the resolver is a singleton:
-  they are resolved per execution, in the current scope.
+- **`@ResolveField()`** adds the field `author` to `Book`, the type of the `@Parent()` parameter.
+- **`load()` must return one value per key, in the same order.** `orderByKeys()` does it for you, and gives a
+  `NOT_FOUND` error for a missing key.
+- **`@Loader()`** gives a new cache to each operation, so nothing is shared between two requests.
 
 ## Stream with subscriptions {#subscriptions}
 
-Subscriptions use Server-Sent Events: plain HTTP through the same route, adapters and proxies, no
-WebSocket server. Publish events through the injectable `PubSub` ([what it is for](#pubsub)):
+A subscription is a method that returns events as they come. It listens to the injectable `PubSub`, where your
+mutations publish:
 
 ```ts [src/catalog/catalog.events.ts]
 import type { Book } from './book.js'
@@ -319,6 +346,9 @@ export class BookResolver {
 }
 ```
 
+Clients subscribe with Server-Sent Events. It is plain HTTP: you need no WebSocket server, and it goes through your
+proxies.
+
 ```sh
 curl -N -H 'accept: text/event-stream' -H 'content-type: application/json' \
   -d '{"query":"subscription { bookAdded(genre: Fantasy) { title } }"}' http://localhost:3000/graphql
@@ -326,11 +356,8 @@ curl -N -H 'accept: text/event-stream' -H 'content-type: application/json' \
 
 ### What the PubSub is for {#pubsub}
 
-A subscription is a request that stays open: the client sends `subscription { bookAdded { title } }`
-once, and the answer is an event stream that lasts as long as the subscription. The events are born
-elsewhere, at moments the stream does not choose: a mutation adds a book, a scheduled job notices a
-change, a message consumer receives one from another service. The producer does not know which
-streams are open, and the streams cannot call the producer. The `PubSub` is the mailbox between them:
+The code that adds a book does not know who is listening. The `PubSub` links them: any provider publishes on a topic,
+and every open subscription to this topic receives the event.
 
 ```txt
 mutation addBook ─┐                                          ┌─▶ stream of client 1: bookAdded
@@ -338,60 +365,32 @@ mutation addBook ─┐                                          ┌─▶ strea
 message consumer ─┘                                          └─▶ stream of client 3: bookAdded(genre: Fantasy)
 ```
 
-- **Producers publish** with `publish(topic, payload)`, from any provider that injects `PubSub`:
-  resolvers, services, `@Cron` jobs, message consumers.
-- **Every open subscription subscribes** with `subscribe(topic, { signal })` and receives what is
-  published on that topic **from then on**. Nothing is stored or replayed: an event published before
-  the subscription started, or while a client was disconnected, is not delivered. A client that
-  reconnects queries the current state again.
-- **Topics are typed** by the `Events` interface: `PubSub<CatalogEvents>` accepts only the topics it
-  declares, checks the payload of `publish()` and types what `subscribe()` yields. The application
-  has **one** `PubSub`, a singleton provided by `GraphQLPlugin`: every provider that injects
-  `PubSub<SomeEvents>` gets the same instance, the type parameter only types its API.
-- **Filtering is the subscription's job**: `bookAdded(genre: Fantasy)` subscribes to `bookAdded` and
-  skips the other genres in the generator.
-- **Always pass `ctx.signal`** to `subscribe()`: it aborts when the client leaves, when the
-  application shuts down and after `subscriptions.maxDuration`, and the subscription then leaves the
-  topic. Without it, the generator only notices with the next event.
-- **Subscribe first, then await.** The generator starts with the subscription: it has subscribed to
-  the PubSub by the time the client is connected, so an event published right after reaches it,
-  provided it calls `subscribe()` before its first `await`.
-- **Every subscriber has a bounded buffer.** A client reading slower than events are published
-  piles them up; the default `MemoryPubSub` keeps 100 events per subscriber
-  (`subscriptions.bufferSize`), and a subscriber that falls further behind ends with a
-  `SUBSCRIPTION_OVERFLOW` error instead of growing the memory of the server.
-- On shutdown, streams end **without** the `complete` event, which GraphQL-over-SSE clients treat
-  as a lost connection: they reconnect to another instance.
+Two rules when you write a subscription:
+
+- **Pass `ctx.signal` to `subscribe()`.** It aborts when the client leaves or when the application stops.
+  Otherwise, the subscription stays open until the next event.
+- **Call `subscribe()` before the first `await`.** You then miss no event published after the client is connected.
+
+And two things to know:
+
+- **Nothing is stored.** A client receives the events published while it is connected. After a reconnection, it must
+  query the current state again.
+- **A slow client is disconnected.** The server keeps at most 100 events per subscriber (`subscriptions.bufferSize`).
+  Above, the subscription ends with a `SUBSCRIPTION_OVERFLOW` error.
 
 ### One instance or several {#pubsub-instances}
 
-The default `MemoryPubSub` lives in the memory of the process: what one instance publishes reaches
-the streams open **on that instance** only. That is enough for one instance. With several replicas
-behind a load balancer, the mutation runs on one of them while the subscribers are spread across
-all of them, and most would never hear of the new book.
+The default `PubSub` lives in the memory of the process. With several instances, an event only reaches the clients
+connected to the instance that published it.
 
-Several instances need a `PubSub` they share through a server: Redis pub/sub, NATS, Postgres
-`LISTEN`/`NOTIFY`, your message broker. Znight does not ship one: extend `PubSub` (two methods) and
-give an instance to the `pubsub` option. Resolvers do not change: they keep injecting
-`PubSub<CatalogEvents>`. An implementation:
-
-- `publish(topic, payload)` hands the event to the server and resolves once it is sent;
-- `subscribe(topic, { signal })` returns an `AsyncIterableIterator` **synchronously** (start
-  listening right away) that yields the events of the topic until `signal` aborts or `return()` is
-  called, then releases what it holds;
-- gives every subscriber a bounded buffer, ending with `SUBSCRIPTION_OVERFLOW` (a
-  `GraphQLException` with `GraphQLErrorCode.SubscriptionOverflow`) when it overflows;
-- sends payloads that survive the trip: serializable data, not class instances or functions.
-
-`GraphQLPlugin` closes the `MemoryPubSub` it created; a `PubSub` you pass is yours to close.
+To reach them all, share the events through a server: Redis, NATS, Postgres `LISTEN`/`NOTIFY`, or your broker. Extend
+the `PubSub` class, and pass your instance to the `pubsub` option. Your resolvers do not change.
 
 ### Write your own PubSub {#custom-pubsub}
 
-A Redis `PubSub` for [ioredis](https://github.com/redis/ioredis): each instance publishes to a Redis
-channel per topic (`graphql:bookAdded`), listens to the channels its own subscribers need, once per
-topic, and fans every message out to them through a bounded
-[`EventChannel`](../../packages/http/README.md#eventchannel) per subscriber. A connection in
-subscriber mode runs no other command, hence two connections.
+This one uses Redis, with [ioredis](https://github.com/redis/ioredis). Copy it, or use it as a model for another
+server. It needs two connections, because a Redis connection that listens cannot do anything else. The file,
+[`redis-pubsub.ts`](../../packages/graphql/test/recipes/redis-pubsub.ts), is tested in the repository.
 
 ```ts [src/graphql/redis-pubsub.ts]
 import type { SubscribeOptions } from '@znight/graphql'
@@ -523,8 +522,8 @@ export class RedisPubSub<Events extends object = Record<string, unknown>> extend
 }
 ```
 
-Give it to the `pubsub` option, and close it with the connections once everything else has stopped:
-a plugin listed first is disposed last, after the requests and the streams are drained.
+Pass it to the plugin, and close it on shutdown. The first plugin of the list is disposed last, once the streams are
+closed:
 
 ```ts [src/main.ts]
 import { GraphQLPlugin } from '@znight/graphql'
@@ -554,25 +553,23 @@ const app = await createApplication({
 await app.start()
 ```
 
-- **Payloads travel as JSON.** A `Date` arrives as an ISO string (the built-in `DateTime` scalar
-  serializes those too), a class instance as a plain object. Publish data, or ids the subscription
-  reloads.
-- **Redis pub/sub delivers at most once.** It stores nothing: an instance that is down or
-  reconnecting misses what is published meanwhile, and so does a subscription during the round trip
-  of its first `SUBSCRIBE` (later subscriptions of the same topic on the same instance share it). When
-  every event matters, publish ids and let the client query what changed, or use Redis Streams or
-  your broker with a replay.
-- `prefix` keeps applications sharing a Redis apart; another PubSub's messages are ignored.
-- The other shared stores follow the same shape: NATS subjects, Postgres `LISTEN`/`NOTIFY`
-  channels (payloads up to 8 000 bytes), a fan-out exchange of your broker.
+- **Events travel as JSON.** A `Date` arrives as a string, and a class instance as a plain object. Publish plain data,
+  or an id that the subscription loads.
+- **An event can be lost** when an instance is disconnected from Redis, which stores nothing. If every event matters,
+  let the client query what changed.
 
-The recipe is tested in the repository against an in-memory Redis and, with Docker, a real one:
-[`redis-pubsub.ts`](../../packages/graphql/test/recipes/redis-pubsub.ts) and its tests.
+::: details If you write one for another server
+
+- `subscribe()` must return its iterator at once, without waiting for the server.
+- It must release everything when `signal` aborts or when `return()` is called.
+- Limit the buffer of each subscriber, and end it with `GraphQLErrorCode.SubscriptionOverflow`.
+- Postgres limits a `NOTIFY` payload to 8 000 bytes.
+  :::
 
 ## Protect fields {#authorization}
 
-Access decisions are the route decorators of `@znight/http`, shared with controllers. With a
-**required** group, a root field without a decision fails the build:
+Use the same decorators as for your [HTTP routes](/guide/security#route-decisions). With a **required** group, a query
+or a mutation without a decision fails the build:
 
 ```ts [src/auth/access.ts]
 import { createRouteDecorator } from '@znight/http'
@@ -602,8 +599,8 @@ export class BookResolver {
    = hint: Add @Public(), @Authenticated() or @Roles(...) to the method or to BookResolver
 ```
 
-A guard enforces the decisions. One class can serve HTTP routes (`canActivate`) and GraphQL fields
-(`canResolve`), since `ResolverContext` is a `RouteMetaCarrier`:
+Then write a guard that enforces the decisions. The same class can protect HTTP routes with `canActivate`, and GraphQL
+fields with `canResolve`:
 
 ```ts [src/auth/access.guard.ts]
 import { Injectable, type Lazy } from '@znight/core'
@@ -645,26 +642,31 @@ GraphQLPlugin.configure({
 })
 ```
 
-- `AuthenticationGuard` (an HTTP guard, see the [Security guide](/guide/security)) identifies the
-  caller once per request and fills the request-scoped `CurrentUser`; `AccessGuard` decides per
-  field.
-- Global GraphQL guards run on root fields, and on field resolvers that carry their own decorator.
-  A field resolver without one is covered by the root field it descends from: authorization
-  happens at entry points, and plain properties never run guards.
-- `@UseGuard(Guard)` on a class or method adds guards after the global ones.
-- At boot, every decision of a group that a guard class of the application enforces (`static
-  enforces`, in a GraphQL chain or not) must be enforced by a guard of the field's chain
-  ([`ZNIGHT023`](/reference/error-codes#znight023)). Since 0.6.3, an application, or a
-  `TestApp` of resolver tests, whose GraphQL chain has no such guard now fails to boot: register
-  the guard in `GraphQLPlugin.configure({ guards })`, or pass `enforcement: 'warn'` where the
-  missing guard is intended (tests that check resolvers without authorization).
-- A guard returning `false` gives `FORBIDDEN` on that field only; other fields of the response
-  still resolve. Guards run once per call (once per item of a list), so keep them cheap.
-- Subscription guards run once, when the subscription starts.
+How the work is split:
+
+- **`AuthenticationGuard`** is an HTTP guard. It identifies the user once per request, and fills `CurrentUser`. See the
+  [Security guide](/guide/security).
+- **`AccessGuard`** decides for each field.
+
+Which fields are checked?
+
+- **Queries, mutations and subscriptions** always are. A subscription is checked once, when it starts.
+- **A field added with `@ResolveField()`** is checked only if it has its own decorator. Otherwise, the decision of the
+  query that leads to it is enough.
+
+When a guard returns `false`, the client receives `FORBIDDEN` for this field, and the other fields are still resolved.
+
+To add a guard to one class or one method, use `@UseGuard(Guard)`.
+
+::: details The boot fails with ZNIGHT023
+The application has decisions that no GraphQL guard enforces. Add the guard to
+`GraphQLPlugin.configure({ guards })`. In a test that checks resolvers without authorization, pass
+`enforcement: 'warn'`.
+:::
 
 ## Report errors {#errors}
 
-Throw a `GraphQLException` for an error the client should see, with a code clients can switch on:
+Throw a `GraphQLException` for an error that the client should see. The `code` lets the client react to it:
 
 ```ts
 import { GraphQLException } from '@znight/graphql'
@@ -672,7 +674,7 @@ import { GraphQLException } from '@znight/graphql'
 throw new GraphQLException(`No book ${id}`, { code: 'NOT_FOUND', extensions: { bookId: id } })
 ```
 
-Domain errors are converted in one place with an error mapper:
+Your services should not know about GraphQL. Let them throw their own errors, and convert these in an error mapper:
 
 ```ts [src/shared/catalog-error.mapper.ts]
 import { Injectable } from '@znight/core'
@@ -694,17 +696,15 @@ export class CatalogErrorMapper implements GraphQLErrorMapper {
 GraphQLPlugin.configure({ errorMappers: [CatalogErrorMapper] })
 ```
 
-`HttpException`s of `@znight/http` are mapped by status (`UNAUTHENTICATED`, `FORBIDDEN`,
-`NOT_FOUND`, `CONFLICT`...). Everything else is masked as `Unexpected error.` and logged once with
-the request id, the field (`Query.book`) and the cause: stack traces and SQL never reach clients.
-Set `exposeErrors: true` in development to see the real messages.
+An `HttpException` also works: a `404` becomes `NOT_FOUND`.
+
+**Any other error is hidden.** The client receives `Unexpected error.`, and the server logs the details with the
+request id. To see the real messages in development, set `exposeErrors: true`.
 
 ### Return errors as data {#errors-as-data}
 
-Errors a client is expected to handle (a missing book, invalid input, a forbidden action) can be
-**values** of the field rather than entries of `errors[]`: the field returns a union, and clients
-select the failures with fragments, checked by their query compiler. Declare the failures as
-members of the field's return type:
+An error that the client must handle, such as an invalid input, can be a **value** of the field instead of an entry of
+`errors[]`. The field returns a union, so the types of the client cover the failures too:
 
 ```ts [src/catalog/rejections.ts]
 import type { Book } from './book.js'
@@ -735,9 +735,8 @@ addBook(@Args('input', NewBookInput) input: NewBookInput): Promise<BookResult> {
 }
 ```
 
-Then turn errors into those values in one place, with a result mapper. `static types` lists the
-types it produces: only the fields whose union holds one of them are wrapped, decided at boot, and a
-typo fails the boot.
+Then write a result mapper, which turns errors into these values. `static types` lists what it can produce. The mapper
+only applies to the fields that can return one of them:
 
 ```ts [src/shared/rejections.mapper.ts]
 import { Injectable } from '@znight/core'
@@ -780,16 +779,22 @@ mutation {
 }
 ```
 
-answers `{ "data": { "addBook": { "issues": ["A title is required"] } } }`, with no `errors`. Guards can be
-mapped too: a guard returning `false` is a `GraphQLException` with code `FORBIDDEN`. An error the
-mappers leave alone, or an error on a field whose union does not hold the produced type, stays in
-`errors[]`; so do errors of nested fields, unless that field returns a union of its own. Keep
-unexpected failures there: a catch-all `InternalErrorRejection` hides them unless the mapper logs
-them. The [package README](../../packages/graphql/README.md#errors-as-data) lists every rule.
+answers, without `errors`:
+
+```json
+{ "data": { "addBook": { "issues": ["A title is required"] } } }
+```
+
+- **You can map refused accesses too**: a guard that returns `false` gives a `GraphQLException` with the code
+  `FORBIDDEN`.
+- **What the mapper does not convert stays in `errors[]`.** Leave the unexpected failures there. If you turn them into
+  data, log them yourself.
+
+The [package README](../../packages/graphql/README.md#errors-as-data) has every rule.
 
 ## Test GraphQL code {#testing}
 
-Unit-test a resolver like any provider, with `TestBed` and a fake loader:
+Test a resolver like any provider, with `TestBed` and a fake loader:
 
 ```ts [test/book.resolver.test.ts]
 import { expect, test } from 'bun:test'
@@ -816,7 +821,7 @@ test('author() goes through the loader', async () => {
 })
 ```
 
-Run operations through the whole stack, guards and loaders included, with `TestApp`:
+With `TestApp`, run operations through the real application, with its guards and loaders:
 
 ```ts [test/books.graphql.test.ts]
 import { expect, spyOn, test } from 'bun:test'
@@ -855,14 +860,13 @@ test('bookAdded streams new books', async () => {
 })
 ```
 
-`executeOperation()` sends a `POST` through `app.inject()`: HTTP guards, hooks and the adapter run
-as in production, and the response carries `status`, `headers`, `data` and `errors`.
-`subscribeOperation()` streams over SSE in memory and resolves once the subscription is
-established (the resolver's generator has subscribed, when it subscribes before its first `await`),
-so the mutation can publish right away; its
-`next()` times out after 2 s, so a missing event fails the test instead of hanging it.
+- `executeOperation()` returns `status`, `headers`, `data` and `errors`.
+- `subscribeOperation()` resolves once the subscription is open, so the test can publish right away. `next()` fails
+  after 2 s without event.
 
 ## Review the schema in pull requests {#sdl}
+
+Ask the compiler to write the schema to a file, and commit it:
 
 ```ts [znight.config.ts]
 import graphql from '@znight/graphql/compiler'
@@ -873,13 +877,11 @@ export default {
 } satisfies ZnightOptions
 ```
 
-The compiler writes `schema.graphql` next to the generated module, exactly as graphql-js would
-print it. Commit it: a change to a TypeScript type now shows as a schema diff in the pull request,
-and `znight generate --check` in CI fails when the committed file is stale. Client code generators
-(GraphQL Code Generator, gql.tada) can read it without starting the server.
+- **Reviewers see the changes** of the schema in the pull request.
+- **CI can check it**: `znight generate --check` fails when the file is not up to date.
+- **Client tools can read it** without starting the server: GraphQL Code Generator, gql.tada.
 
-The committed file is compared byte for byte with the compiler's output, so keep formatters away
-from it. With Biome, exclude it in `biome.jsonc` (the repository does so for `examples/graphql-api`):
+Exclude the file from your formatter, or the check fails. With Biome:
 
 ```jsonc [biome.jsonc]
 {
@@ -891,72 +893,47 @@ from it. With Biome, exclude it in `biome.jsonc` (the repository does so for `ex
 
 ## Go to production {#production}
 
-The defaults are production-safe, keyed on `NODE_ENV`:
+The defaults are made for production:
 
-| Concern       | Default                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------- |
-| Introspection | Off in production, with suggestions hidden; `introspection: true` to keep it                            |
-| GraphiQL      | Only with `NODE_ENV=development`                                                                        |
-| Errors        | Masked (`Unexpected error.`), logged with the request id                                                |
-| Abuse         | 2 000 tokens, depth 12, 30 aliases, 50 directives per document; 100 KiB bodies; no batching             |
-| CSRF          | JSON-only `POST`, queries only over `GET`: cross-site requests are always preflighted                   |
-| Streams       | 10 000 active subscriptions at most (503 beyond), bounded buffers, heartbeats from the `HttpPlugin` SSE |
+| Concern       | Default                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------- |
+| Introspection | Off when `NODE_ENV` is `production`. Set `introspection: true` to keep it               |
+| GraphiQL      | Only when `NODE_ENV` is `development`                                                   |
+| Errors        | Hidden from the client, logged with the request id                                      |
+| Large queries | Limited to 2 000 tokens, a depth of 12, 30 aliases and 50 directives. Bodies of 100 KiB |
+| CSRF          | Mutations need a JSON body, which another site cannot send without a CORS preflight     |
+| Subscriptions | 10 000 at most per process. Above, the server answers `503`                             |
 
-Raise `limits` only for the operations that need it, and prefer pagination arguments (`limit`,
-`offset` or cursors) to large lists. The document cache (1 000 distinct documents) means a client
-sending the same queries pays parsing and validation once.
+If an operation needs more, raise its limit in `limits`. For large lists, add pagination arguments.
 
-The `graphql:operation` hook observes every operation (type, name, outcome, error codes), for logs
-and metrics of your own. [`@znight/observability`](/packages/observability#graphql-operations)
-wraps it: a span per operation under the HTTP request span, `graphql_operations_total` and
-`graphql_operation_duration_seconds` by type and (capped) operation name, and opt-in operation logs
-(`logging: { graphql: true }`).
+With [`@znight/observability`](/packages/observability#graphql-operations), you get a trace and metrics per operation.
+Set `logging: { graphql: true }` to log them too.
 
 ## Choose a driver {#drivers}
 
-The built-in endpoint (GraphQL over HTTP and SSE, GraphiQL) is the default and the fastest path.
-A **driver** serves the same schema with another GraphQL server when you need its protocol
-features or its plugin ecosystem (persisted operations, response caching, usage reporting):
-Znight stays the engine, the driver owns the transport
-([RFC 0009](../../rfcs/0009-graphql-drivers.md)).
+A **driver** serves your schema with another GraphQL server, to use its plugins: persisted operations, response
+caching, usage reporting. You do not need one otherwise, since the built-in server is the fastest.
 
 ```ts
 GraphQLPlugin.configure({ guards: [AccessGuard], driver: yogaDriver() })
 ```
 
-Nothing of this guide changes with a driver: the server calls `plugin.engine`, whose `parse`,
-`validate`, `execute` and `subscribe` run the compiled schema with its guards, loaders, request
-scope, error and result mappers, masking, limits and the `graphql:operation` hook (with the
-driver's name). The driver's routes run in the HTTP pipeline like the built-in endpoint, so HTTP
-guards, CORS, `http.meta` decisions and the drain apply, and `executeOperation()` and
-`subscribeOperation()` reach them in tests. What differs is the server's: its protocol choices,
-its IDE (`graphiql: true` serves it), its subscription transports and its keep-alive options
-(`subscriptions.heartbeat` and `maxDuration` belong to the built-in SSE transport).
+| Driver        | How                                                                          | Use it for                      |
+| ------------- | ---------------------------------------------------------------------------- | ------------------------------- |
+| Built-in      | Nothing to configure                                                         | The default, and the fastest    |
+| GraphQL Yoga  | [`yogaDriver()`](#yoga) from `@znight/graphql/yoga`                          | Envelop and Yoga plugins        |
+| Apollo Server | [Planned](/roadmap), once it accepts graphql-js 17                           | Apollo plugins, usage reporting |
+| Your own      | A [`GraphQLDriver`](../../packages/graphql/README.md#drivers-and-the-engine) | Another server                  |
 
-| Driver                 | Entry                                                            | Use it for                                                    |
-| ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------- |
-| Built-in (no `driver`) | `@znight/graphql`                                                | The default: GraphQL over HTTP and SSE, GraphiQL, the fastest |
-| GraphQL Yoga           | [`yogaDriver()`](#yoga) from `@znight/graphql/yoga`              | Envelop and Yoga plugins, Yoga's GraphiQL and SSE             |
-| Apollo Server          | Once Apollo Server accepts graphql-js 17                         | Apollo plugins and usage reporting (planned, RFC 0009 M3)     |
-| Your own               | A `GraphQLDriver`: `name`, `routes()`, `start(engine)`, `stop()` | Another server; check it with `describeDriverConformance()`   |
+**Your code does not change.** Znight still runs the operations, with your guards, loaders, error mappers and limits.
+The driver only handles the requests.
 
-Drivers buy an ecosystem, the built-in transport buys throughput: over a network, the Yoga driver
-serves about half the requests per second of the built-in transport for a one-object query (Yoga's
-request parsing, its plugin chain and the Web `Request` and `Response` objects), and the gap narrows
-as resolvers do real work ([benchmarks](/benchmarks#graphql)). Measure your own operations before
-choosing.
-
-The engine and the driver contract are described in the
-[package README](../../packages/graphql/README.md#drivers-and-the-engine), with a complete driver
-built on `graphql-http`.
+**A driver has a cost.** With Yoga, a very simple query runs at about half the requests per second. The difference
+shrinks when your resolvers do real work: see the [benchmarks](/benchmarks#graphql).
 
 ## Serve the schema with GraphQL Yoga {#yoga}
 
-[GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) serves the schema with its protocol
-support, its GraphiQL, its SSE subscriptions and its Envelop plugins when the driver of
-`GraphQLPlugin` is `yogaDriver()`. Yoga handles each request and hands the document to the engine,
-which parses it through its document cache, validates it with its limits and executes it, in the
-request scope of the route:
+Install [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server), then pass `yogaDriver()` to the plugin:
 
 ```ts [src/graphql/yoga.plugins.ts]
 import type { Plugin } from '@znight/core'
@@ -992,57 +969,25 @@ const app = await createApplication({ plugins: plugins() })
 npm install graphql-yoga
 ```
 
-The resolvers, guards, loaders and tests of the application do not change: resolvers keep
-`GraphQLContext` (`@Ctx()`, `@Loader()`, `ctx.signal`), guards see the HTTP request of the route in
-`ctx.http`, request-scoped providers are created once per request, errors are mapped and masked
-once by the engine, and the `graphql:operation` hook reports every operation with `driver: 'yoga'`
-(`transport: 'sse'` for subscriptions). What to know:
+This file is a [recipe tested in the repository](../../packages/graphql/test/recipes/yoga.plugins.ts). Your resolvers,
+guards and tests stay the same. A few things to know:
 
-- **Options.** `yogaDriver()` takes Yoga's options, except those Znight owns: the schema, the
-  context, the endpoint (`path`), masking (`exposeErrors`), CORS (`HttpPlugin`'s), the body limit
-  (`http.bodyLimit`), the document cache and the request id (`HttpPlugin`'s); and `batching` and
-  `multipart`, which the driver refuses: one operation per request scope, and JSON bodies only
-  (below). Passing one is a type error, and ZNIGHT066 for untyped callers. Yoga's `logging` is off unless set: Znight logs requests
-  and operations. `graphiql: true` on `GraphQLPlugin` serves Yoga's GraphiQL; `yogaDriver({ graphiql:
-  { title } })` configures it.
-- **Plugins.** Envelop and Yoga plugins run around the engine: persisted operations, response
-  caching, rate limits, usage reporting, plugins wrapping the execution. A plugin that replaces the
-  execution (`useGraphQlJit`) would bypass the engine: such an operation fails with ZNIGHT066,
-  logged once. Prefer Znight's tracing (`@znight/observability`) to Yoga's: both would trace the
-  same operations.
-- **Yoga's context.** Resolvers rarely need it; `yogaContext(ctx)` returns it (`request`, `params`,
-  what a plugin added, and `znight`, the `HttpContext`) for an operation the driver received.
-- **Subscriptions** use Yoga's SSE (distinct connections; `useGraphQLSSE` for the single
-  connection mode). The engine keeps `subscriptions.maxActive` and ends every stream when the
-  application stops: the client receives Yoga's `complete` event rather than the built-in
-  transport's `retry` hint. Yoga's `keepAlive` pings replace `subscriptions.heartbeat`.
-- **Protocol.** Yoga follows the GraphQL-over-HTTP draft (the `graphql-http` audits pass through it
-  on every adapter); its request errors (malformed JSON, missing query) carry its own messages. A
-  body past `http.bodyLimit` is `HttpPlugin`'s 413, as with the built-in endpoint.
-- **CSRF.** As with the built-in endpoint, a `POST` body is `application/json` only: a form, a
-  multipart or a text body is a 415 before Yoga parses it, and a mutation over `GET` is a 405. A
-  cross-site page therefore cannot run a mutation with the user's cookies: a JSON body always needs
-  a CORS preflight.
-- **Errors.** The engine masks the errors of the execution. An unexpected error thrown outside of
-  it, by an Envelop plugin or by Yoga, is masked the same way (`Unexpected error.`, its message
-  with `exposeErrors`) and logged once; a `GraphQLError` a plugin throws on purpose (a rate limit)
-  is sent as it is.
-- **Shutdown.** When `HttpPlugin` starts draining, whatever the plugin order, the engine ends Yoga's
-  subscriptions and refuses new ones; queries and mutations in flight are served, then Yoga is
-  disposed (`yoga.dispose()`).
-- **Route decisions.** An application whose route decisions are required gives the endpoint its
-  decision with `http: { meta: [Public.meta()] }`, as for the built-in endpoint.
+- **Options.** `yogaDriver()` takes the options of Yoga, except the ones that Znight already handles: the schema, the
+  path, CORS, the body limit, error masking. Set these on `GraphQLPlugin` or `HttpPlugin`. `batching` and `multipart`
+  are not supported.
+- **Plugins.** Envelop and Yoga plugins work, unless they replace the execution. `useGraphQlJit` does, and fails with
+  [`ZNIGHT066`](/reference/error-codes#znight066).
+- **Tracing.** Use `@znight/observability`, and not the tracing plugin of Yoga, which would trace everything twice.
+- **Subscriptions.** Yoga sends its own keep-alive pings, so `subscriptions.heartbeat` does not apply. On shutdown,
+  clients receive a `complete` event.
+- **The context of Yoga.** If a resolver needs it, call `yogaContext(ctx)`.
 
-The recipe is tested in the repository on a compiled application:
-[`yoga.plugins.ts`](../../packages/graphql/test/recipes/yoga.plugins.ts) and its tests.
+The [package README](../../packages/graphql/README.md) has the full behaviour, including CSRF and errors.
 
 ## Schema-first {#schema-first}
 
-Code-first suits a schema owned by the server. When the `.graphql` files are the contract, shared
-with clients and with [GraphQL Code Generator](https://the-guild.dev/graphql/codegen), switch the
-compiler extension to schema-first: the SDL becomes the schema, resolvers are bound to its fields
-by name, and the compiler checks at build time that every field is resolved and that every
-resolver signature conforms to the SDL ([RFC 0007](../../rfcs/0007-graphql-schema-first.md)).
+If your `.graphql` files are the contract, shared with your clients for example, keep them. The compiler reads them,
+finds your resolvers by name, and checks that everything matches:
 
 ```ts [znight.config.ts]
 import graphql from '@znight/graphql/compiler'
@@ -1053,10 +998,7 @@ export default {
 } satisfies ZnightOptions
 ```
 
-The globs are relative to the project root; the files are inputs of the compile, so `znight dev`
-rebuilds when one changes or appears. The two modes do not mix: with `schema`, TypeScript types
-only get checked. The runtime is the same, and so are the generated metadata, `schemaHash` and the
-`sdl` artifact (the served schema, without custom directives).
+You cannot mix the two modes: with `schema`, the TypeScript types are only checked against the files.
 
 ```graphql [src/catalog/catalog.graphql]
 type Book {
@@ -1073,9 +1015,9 @@ extend type Query {
 ```ts [src/catalog/book.resolver.ts]
 import { Args, Loader, Parent, Query, ResolveField, Resolver } from '@znight/graphql'
 
-import type { Author, QueryBooksArgs } from '../graphql.generated.ts'
-import { AuthorsById } from './authors-by-id.loader.ts'
-import { type BookModel, CatalogService } from './catalog.service.ts'
+import type { Author, QueryBooksArgs } from '../graphql.generated.js'
+import { AuthorsById } from './authors-by-id.loader.js'
+import { type BookModel, CatalogService } from './catalog.service.js'
 
 @Resolver('Book')
 export class BookResolver {
@@ -1094,36 +1036,35 @@ export class BookResolver {
 }
 ```
 
-- Root fields are bound by method name, or by the name given to `@Query('name')`, `@Mutation()` or
-  `@Subscription()`. Fields of other types need the type name: `@Resolver('Book')` +
-  `@ResolveField()` (the method name, or `@ResolveField('name')`); `@Parent()` is optional.
-- `@Args('name')` receives one argument, `@Args()` all of them; `@Args('input', Schema)` validates
-  with a Standard Schema, as in code-first. Guards, route decorators, loaders and subscriptions
-  work the same way.
-- Descriptions, deprecations and default values come from the SDL. `extend type`, enums, unions,
-  **interfaces**, input objects and `@specifiedBy` are supported. Enum values are their SDL names
-  on both sides. Union members and interface implementations are told apart by `instanceof` for
-  the exported classes the resolvers return, else by `__typename`: graphql-codegen declares it
-  optional, so make sure the returned objects carry it.
-- Every custom scalar is declared once in TypeScript with `scalar<T>('Name', definition)`, `T` being
-  the type of its values; `DateTime`, `BigInt` and `JSON` are built in. A custom directive is
-  ignored with a warning; a directive kept for another tool (a graphql-codegen transform, say) is
-  listed in `graphql.configure({ ignoredDirectives: ['resolved'] })` and ignored silently.
+How the names match:
 
-**What the compiler checks.** A root field without resolver, a resolver for a field the SDL does not
-declare, an unknown argument, `@Resolver('Bok')`, or an object field that neither a resolver nor the
-returned TypeScript type provides: each is a [ZNIGHT068](/reference/error-codes#znight068) with a
-suggestion. Then the types: a resolver returning `Book | null` for `Book!`, a `string` for an
-`Int`, a value outside an enum, an argument typed `string` for a nullable `String` (it may be
-omitted), a union member the SDL does not list: one ZNIGHT068 per mismatch, on the TypeScript
-annotation, with the SDL definition next to it. SDL errors are
-[ZNIGHT067](/reference/error-codes#znight067), located in the `.graphql` file. `any`, `unknown` and
-missing annotations are not checked.
+| In the schema      | In TypeScript                                                   |
+| ------------------ | --------------------------------------------------------------- |
+| A field of `Query` | A `@Query()` method with the same name, or `@Query('name')`     |
+| A field of `Book`  | A `@ResolveField()` method, in a class with `@Resolver('Book')` |
+| An argument        | `@Args('name')`. `@Args()` receives them all                    |
+| A custom scalar    | `scalar<T>('Name', definition)`, declared once                  |
 
-**TypeScript types from the SDL.** Generate them with GraphQL Code Generator's `typescript` plugin,
-mapping the custom scalars to the types of their `scalar<T>()` declarations; its output passes the
-checks as is (`Scalars['X']['output']`, `Maybe<T>`, the `QueryXxxArgs` types, `__typename` on every
-object type):
+- **Everything else works as in code-first**: validation, guards, loaders and subscriptions.
+- **Interfaces and unions.** Return instances of exported classes, or objects with a `__typename`.
+- **Custom directives** are ignored, with a warning. If a directive serves another tool, silence the warning with
+  `graphql.configure({ ignoredDirectives: ['resolved'] })`.
+
+### What the compiler checks {#schema-first-checks}
+
+These are [`ZNIGHT068`](/reference/error-codes#znight068) errors, which show the TypeScript code next to the schema:
+
+- a query without resolver, or a resolver for a field that does not exist;
+- a field of an object that no resolver and no returned type provides;
+- a type that does not match, such as `Book | null` for a `Book!`, or a `string` for an `Int`.
+
+A problem in a `.graphql` file is [`ZNIGHT067`](/reference/error-codes#znight067). `any`, `unknown` and missing types
+are not checked.
+
+### Generate the TypeScript types {#codegen}
+
+The `typescript` plugin of [GraphQL Code Generator](https://the-guild.dev/graphql/codegen) writes types that pass the
+checks as they are. Map your custom scalars to the types of their `scalar<T>()` declarations:
 
 ```ts [codegen.ts]
 import type { CodegenConfig } from '@graphql-codegen/cli'
@@ -1145,16 +1086,14 @@ const config: CodegenConfig = {
 export default config
 ```
 
-`typescript-resolvers` adds its `Resolvers` types: not needed, the decorated methods are checked
-directly. Models that leave out the fields a field resolver computes (`authorId` instead of
-`author`) work too: only the fields without resolver must be properties of the returned type.
+You do not need `typescript-resolvers`: Znight checks the methods directly.
 
 ## Coming from `@nestjs/graphql` {#nestjs}
 
-Schema-first NestJS applications (`typePaths`) move with the [schema-first mode](#schema-first):
-the same `.graphql` files, the same decorators bound by name (`@Resolver('Book')`,
-`@ResolveField()`, `@Args('id')`), `@Context()` becoming `@Ctx()`. The table below maps code-first
-NestJS.
+**Schema-first** (`typePaths`): keep your `.graphql` files and your decorators. See
+[the migration guide](/guide/migrating-from-nestjs#graphql-schema-first).
+
+**Code-first**: remove the GraphQL decorators of your types. This table has the rest:
 
 | NestJS (code first)                                  | Znight                                                             |
 | ---------------------------------------------------- | ------------------------------------------------------------------ |
@@ -1172,19 +1111,13 @@ NestJS.
 | A plugin rewriting exceptions into union members     | `resultMappers`, per field ([errors as data](#errors-as-data))     |
 | Schema errors at boot or at the first request        | Schema errors at build time (`ZNIGHT060`–`ZNIGHT068`)              |
 
-An Envelop or Yoga plugin that rewrites `data` from the first error of the execution (an
-`onExecuteDone` replacing the root field with a rejection) becomes a result mapper. The difference
-to plan for: result mappers work per field. The rejection replaces the field that failed, partial
-results are kept, and an error of a nested field stays in `errors[]` unless that field returns a
-union of its own.
+If a plugin turns exceptions into union members in `onExecuteDone`, replace it with a result mapper. One difference: a
+result mapper works per field. It replaces only the field that failed, and keeps the others.
 
 ## Limits {#limits}
 
-- Code-first maps no TypeScript type to a GraphQL interface: use unions, or the schema-first mode,
-  which supports interfaces.
-- Schema-first: no custom directives with behaviour, no `@oneOf` inputs, no `__resolveType`
-  methods (return objects carrying `__typename`).
-- Subscriptions are over SSE only (`graphql-ws` is a follow-up), and `MemoryPubSub` serves one
-  process ([write your own](#custom-pubsub) for several).
-- No `@defer` / `@stream`, trusted documents, cost analysis or federation in this version.
-- Types must be written: return types and property types are read from annotations.
+- **Interfaces**: only in schema-first. In code-first, use unions.
+- **Custom directives, `@oneOf` inputs and `__resolveType`**: not supported in schema-first.
+- **`graphql-ws`**: not supported. Subscriptions use SSE.
+- **`@defer` and `@stream`, trusted documents, cost analysis, federation**: not supported. Some are
+  [considered](/roadmap#considered).

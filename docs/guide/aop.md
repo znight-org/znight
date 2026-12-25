@@ -4,9 +4,8 @@ description: Method interceptors (AOP) in Znight - @Intercept, MethodInterceptor
 
 # Method interceptors (AOP)
 
-Cross-cutting concerns (timing, caching, retries, auditing, transactions) do not belong in business
-code. Znight lets you wrap any provider method with **interceptors**: providers that receive the call,
-decide what to do, and `proceed()` to the original method.
+Timing, caching, retries and audit logs do not belong in your business code. With an **interceptor**, you write them
+once and apply them to any method of a provider:
 
 ```ts
 @Injectable()
@@ -18,13 +17,12 @@ export class UserService {
 }
 ```
 
-There is no runtime decorator magic: the compiler records the interceptor chain of each method in the
-metadata, and the container installs it right after creating the instance.
+The interceptor receives the call, and decides when to run the original method.
 
 ## Writing an interceptor
 
-An interceptor is a provider implementing `MethodInterceptor<O>`, where `O` is the type of its
-options:
+An interceptor is a provider that implements `MethodInterceptor<O>`, where `O` is the type of its options. It calls
+`invocation.proceed()` to run the method:
 
 ```ts
 import { Injectable, type MethodInterceptor, type MethodInvocation } from '@znight/core'
@@ -49,19 +47,20 @@ export class TimingInterceptor implements MethodInterceptor<{ label?: string }> 
 
 `MethodInvocation` describes the call:
 
-| Member           | Description                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ |
-| `target`         | The instance the method is called on                                                                         |
-| `className`      | Display name of the provider (`UserService`)                                                                 |
-| `methodName`     | Name of the intercepted method                                                                               |
-| `args`           | Arguments of this call                                                                                       |
-| `isAsync`        | Whether the method is async (the interceptor must then return a promise)                                     |
-| `proceed(args?)` | Calls the next interceptor, or the method itself; optionally with new arguments. May be called several times |
+| Member           | Description                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `proceed(args?)` | Runs the next interceptor or the method, with new arguments if you pass some       |
+| `args`           | The arguments of this call                                                         |
+| `className`      | The name of the class (`UserService`)                                              |
+| `methodName`     | The name of the method                                                             |
+| `target`         | The instance                                                                       |
+| `isAsync`        | Whether the method is async: see [Sync and async methods](#sync-and-async-methods) |
+
+You can call `proceed()` several times, to retry for example, or not at all.
 
 ## Applying interceptors
 
-`@Intercept(Interceptor, options?)` goes on a method. Options are type-checked against the
-interceptor (`MethodInterceptor<O>`); they are required when `O` does not accept `undefined`.
+Put `@Intercept(Interceptor, options)` on a method. TypeScript checks the options against the interceptor:
 
 ```ts
 @Injectable()
@@ -74,25 +73,21 @@ export class InvoiceService {
 }
 ```
 
-- **Order**: the top-most `@Intercept` is the **outermost** interceptor. Above, `AuditInterceptor`
-  sees one call, `RetryInterceptor` may call the method three times.
-- **Options** are evaluated by the compiler (literals, `const` references, or a reference to an
-  exported value).
-- **Scopes**: interceptors are dependencies of the intercepted provider, so the
-  [scope rules](./scopes#rules-between-scopes) apply: a singleton cannot be intercepted by a
-  request-scoped interceptor.
+- **Order.** The first `@Intercept` is the outermost. Here, `AuditInterceptor` sees one call, even when
+  `RetryInterceptor` runs the method three times.
+- **Options.** The compiler evaluates them, so use literals, constants or exported values.
+- **Scopes.** An interceptor is a dependency of the class. A singleton cannot use a request-scoped interceptor: see
+  the [scope rules](./scopes#rules-between-scopes).
 
 ## Sync and async methods
 
-The compiler knows whether a method is async (`async` keyword or `Promise` return type) and tells the
-interceptor through `invocation.isAsync`:
+An interceptor must keep the nature of the method:
 
-- for an **async** method, return a promise (an `async intercept()` is the easiest);
-- for a **synchronous** method, return synchronously. In development
-  (`NODE_ENV !== 'production'`), returning a promise for a sync method throws a
-  [`ZNIGHT005`](/reference/error-codes#znight005) error naming the interceptor.
+- for an **async** method, return a promise. An `async intercept()` does it;
+- for a **synchronous** method, return the value itself. Otherwise, a
+  [`ZNIGHT005`](/reference/error-codes#znight005) error is thrown in development.
 
-An interceptor meant for both can branch:
+An interceptor made for both reads `invocation.isAsync`:
 
 ```ts
 intercept(invocation: MethodInvocation) {
@@ -111,15 +106,12 @@ intercept(invocation: MethodInvocation) {
 
 ## How it works
 
-Interceptors are installed as **own properties** of the instance, right after the factory runs, for
-every scope. There is no `Proxy`:
+The compiler records the interceptors of each method, and the container installs them on the instance when it creates
+it. There is no `Proxy` and no reflection, so:
 
-- `#private` fields keep working;
-- self-invocation is intercepted: `this.findById()` inside the class goes through the chain;
-- `instance.method.name` is preserved.
-
-Calls are dispatched through a pre-built chain, so an intercepted call costs a few function calls,
-not a reflection lookup.
+- an intercepted call costs a few function calls;
+- `#private` fields work;
+- calls inside the class are intercepted too: `this.findById()` goes through the interceptors.
 
 ## Recipes
 
@@ -143,9 +135,8 @@ export class RetryInterceptor implements MethodInterceptor<{ attempts: number; d
 
 ### Cache
 
-Cache the result of an expensive async method for a while: the key is derived from the arguments,
-the time to live comes from the options, and the values live in a store you inject, in memory to
-start with.
+This recipe caches the result of an async method for a while. The key comes from the arguments, and the values live in
+a store that you can replace:
 
 ::: code-group
 
@@ -246,22 +237,18 @@ export class ProductService {
 
 :::
 
-- `CacheInterceptor` injects the `CacheStore` **interface**: the compiler binds it to its only
-  implementation. To use Redis in production, add a `RedisCacheStore implements CacheStore` and
-  mark it `@Primary()` (or remove the memory store); two implementations without `@Primary()` are
-  [`ZNIGHT008`](/reference/error-codes#znight008).
-- The memory store is per process and only drops an expired entry when it is read again: bound it
-  (an LRU) for keys that never come back, or use a shared store when you run several instances.
-- Keys serialise the arguments with `JSON.stringify`: fine for ids, strings and plain objects, not
-  for class instances or `bigint`. Pass a `prefix` to share entries between methods, and invalidate
-  an entry after a write by injecting `CacheStore` and calling `delete(key)`.
-- Cached values are shared between callers: return immutable data (or copy it).
-- Options are evaluated at build time, so they are literals or exported constants
-  (`{ ttlMs: PRODUCT_TTL_MS }`).
+Before you use it in production:
 
-A dedicated `@znight/cache` package is on the [roadmap](/roadmap#znight-cache). Until it lands,
-this recipe is the recommended way to cache method results; declare a shorthand such as `@Cached()`
-for it in a package manifest ([below](#shorthand-decorators-in-your-own-packages)).
+- **Limit the memory store.** It drops an expired entry only when it is read again. Use an LRU if your keys never
+  come back.
+- **Share the store between instances.** The memory store belongs to one process. To use Redis, write a
+  `RedisCacheStore implements CacheStore` and mark it `@Primary()`.
+- **Check your arguments.** The key uses `JSON.stringify`, which works for ids, strings and plain objects, but not for
+  class instances nor `bigint`.
+- **Invalidate after a write.** Inject `CacheStore` and call `delete(key)`.
+- **Do not modify a cached value.** All the callers share it.
+
+A dedicated `@znight/cache` package is on the [roadmap](/roadmap#znight-cache).
 
 ### Rewriting arguments
 
@@ -276,7 +263,7 @@ export class TrimInterceptor implements MethodInterceptor {
 
 ## Built-in interceptor decorators
 
-`@znight/observability` ships shorthand decorators backed by interceptors:
+`@znight/observability` has three decorators that work as interceptors:
 
 ```ts
 import { Logged, Metric, Traced } from '@znight/observability'
@@ -292,29 +279,16 @@ export class PaymentService {
 }
 ```
 
-`@Logged()` maps to `LoggedInterceptor`, `@Traced()` to `TracedInterceptor` and `@Metric()` to
-`MetricInterceptor`, provided at runtime by `ObservabilityPlugin`. Their options are literals,
-validated when the application is created (a bad option fails `Application.create()` with
-[`ZNIGHT005`](/reference/error-codes#znight005)):
-
-| Decorator   | Options                                                                                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@Logged()` | `level` (`'debug'`), `errorLevel` (`'error'`), `args` / `result` (log them, `false`), `message` (`<Class>.<method>()`)                        |
-| `@Traced()` | `name` (`<Class>.<method>`), `attributes` (static span attributes), `kind` (`'internal'`, `'server'`, `'client'`, `'producer'`, `'consumer'`) |
-| `@Metric()` | `type` (`'histogram'` of durations, or `'counter'`), `name`, `help`, `labels` (static), `buckets`                                             |
-
-Synchronous methods stay synchronous; async methods are measured until their promise settles. See
-[observability](/packages/observability).
+They need the `ObservabilityPlugin`. Their options are in the
+[observability reference](/packages/observability#interceptor-decorators).
 
 ### Shorthand decorators in your own packages
 
-A wrapper function such as `const Timed = () => Intercept(TimingInterceptor)` is **not** visible to
-the compiler (it reads decorators from the source, it does not run them) and triggers a
-[`ZNIGHT005`](/reference/error-codes#znight005) warning, like a `const` alias
-(`export const Service = Injectable`). Renaming works through a re-export
-(`export { Injectable as Service } from '@znight/core'`), also from a package of yours (a preset
-re-exporting Znight decorators: the compiler extension of the package declaring them is loaded).
-Packages declare shorthand decorators in their manifest instead, which is how `@Logged()` works:
+You may want to write `@Timed()` instead of `@Intercept(TimingInterceptor)`. A function that wraps `Intercept` does
+**not** work, because the compiler reads your decorators without running them. It warns you with
+[`ZNIGHT005`](/reference/error-codes#znight005).
+
+Declare the shorthand in the manifest of a package instead, as `@znight/observability` does:
 
 ::: code-group
 
@@ -332,8 +306,7 @@ Packages declare shorthand decorators in their manifest instead, which is how `@
 
 ## Interceptors outside of the container
 
-`interceptMethod()` and `applyInterceptors()` (from `@znight/core`) apply a chain to any object.
-They are what the container uses, and they are handy to unit test an interceptor:
+`interceptMethod()` applies interceptors to any object. It is handy to unit test one:
 
 ```ts
 import { interceptMethod } from '@znight/core'
@@ -348,7 +321,6 @@ await service.find('42')
 ```
 
 ::: info HTTP interceptors are different
-`@UseInterceptor()` in `@znight/http` wraps a **route** (it sees the HTTP context and the response).
-`@Intercept()` wraps a **method** of any provider. Use the former for request/response concerns and
-the latter for business-level concerns.
+`@UseInterceptor()` of `@znight/http` wraps a **route**, and sees the request and the response. `@Intercept()` wraps a
+**method** of any provider.
 :::

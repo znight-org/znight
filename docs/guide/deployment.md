@@ -4,28 +4,20 @@ description: Build and run Znight applications in production on Node.js 24 or Bu
 
 # Deployment
 
-A Znight application builds to a plain ESM bundle. There is no runtime compiler, no reflection and no
-decorator code left: the output runs anywhere Node.js 24+ or Bun 1.3+ runs.
+A Znight application builds to a plain JavaScript file. It runs anywhere Node.js 24+ or Bun 1.3+ runs:
+
+```sh
+znight build
+NODE_ENV=production node --enable-source-maps dist/main.js
+```
 
 ## Build
 
-```sh
-vite build   # or: znight build
-```
+`znight build` and `vite build` do the same thing: they compile `src/main.ts` to `dist/main.js`, with its source map.
+A Znight error fails the build, so a broken dependency graph never reaches production.
 
-With the default `app` options, the Vite plugin produces a server build:
-
-| Setting                   | Value                              |
-| ------------------------- | ---------------------------------- |
-| Entry                     | `src/main.ts`                      |
-| Output                    | `dist/main.js`                     |
-| Target                    | `node24`                           |
-| Source maps               | on (`dist/main.js.map`)            |
-| Provider source locations | omitted (`sourceLocations: 'dev'`) |
-
-Like any Vite server build, dependencies from `node_modules` stay **external** by default: install
-production dependencies next to `dist/` at runtime. To ship a single self-contained file (handy for
-serverless), bundle them:
+The dependencies in `node_modules` are **not** in the bundle: install them next to `dist/`. To get a single file
+instead, for a serverless function for example, bundle them:
 
 ::: code-group
 
@@ -37,8 +29,6 @@ export default defineConfig({
 ```
 
 :::
-
-The build fails on any Znight error, so a broken dependency graph never reaches an artifact.
 
 ## Run
 
@@ -54,21 +44,15 @@ NODE_ENV=production bun --no-env-file dist/main.js
 
 :::
 
-- `NODE_ENV=production` disables development-only checks (such as the interceptor sync/async check).
-- `--enable-source-maps` makes Node.js stack traces point to your TypeScript sources.
-- `--no-env-file` stops Bun from loading `.env`, `.env.production` and `.env.local` into
-  `process.env` by itself (with its own precedence and `${VAR}` expansion): with
-  [`@znight/config`](/guide/configuration#bun-env-loading), `dotenv()` loads them, the same way
-  as on Node.js. `env = false` in `bunfig.toml` does the same for every `bun` command of the project.
-- Bun can also run the sources directly (`bun src/main.ts`) if you generate the container first
-  (`znight generate` or the [Bun preload](./compiler#bun-preload)); the build output is still the most
-  predictable artifact.
+- `NODE_ENV=production` turns off the checks made for development.
+- `--enable-source-maps` makes the stack traces of Node.js point to your TypeScript files.
+- `--no-env-file` stops Bun from loading `.env` files by itself. `@znight/config` loads them the same way on Bun and
+  Node.js: see [Bun and `.env` files](/guide/configuration#bun-env-loading).
 
 ## Docker
 
-A multi-stage image that builds with the full toolchain and ships only the bundle and production
-dependencies. `znight new` generates it (with a `.dockerignore` leaving out `node_modules`, `dist`,
-`.znight`, `.env` files and `.git`) for the package manager of the project; `--no-docker` skips it.
+`znight new` creates this `Dockerfile`, for your package manager, with a `.dockerignore`. The final image contains
+only the bundle and the production dependencies:
 
 ::: code-group
 
@@ -130,34 +114,36 @@ CMD ["bun", "--no-env-file", "dist/main.js"]
 
 :::
 
-- The build stage runs the compiler: it needs the dev dependencies (`@znight/compiler`, Vite,
-  TypeScript), so the production install happens in its own stage, never before the build.
-- The `@znight/*` packages declare the compiler as an optional peer dependency. Installed as a dev
-  dependency, it would satisfy that peer and survive `npm prune --omit=dev` (npm marks it
-  `devOptional`) or `bun install --production`: hence `npm pkg delete devDependencies` before
-  `npm ci --omit=dev`, and `--omit=peer` for Bun (keep the required peers of your dependencies in
-  `dependencies`).
-- Installs are frozen (`npm ci`, `--frozen-lockfile`): commit the lockfile. With pnpm or Yarn, enable
-  Corepack in the base stage (`RUN corepack enable && corepack install --global pnpm@10`) and use
-  `pnpm install --frozen-lockfile --prod` or `yarn workspaces focus --all --production` (Yarn 4,
-  with `.yarnrc.yml` copied next to `yarn.lock`). pnpm keeps the compiler in its store as the
-  optional peer its lockfile resolved for the `@znight/*` packages: the image works, it is only
-  larger.
-- The official images ship neither `curl` nor `wget`: the runtime itself probes `GET /health`.
-- `bun --no-env-file`: the image has no `.env` file, and the environment of the container is the
-  configuration.
+If you write your own, keep these points in mind:
 
-Use the **exec form** of `CMD` (a JSON array) so the runtime is PID 1 and receives `SIGTERM`
-directly. With the shell form, the signal goes to `/bin/sh` and your application is killed without a
-graceful shutdown.
+- **Write `CMD` as a JSON array.** The runtime then receives `SIGTERM` directly. With `CMD node dist/main.js`, a shell
+  receives it, and your application is killed without a graceful shutdown.
+- **Install the production dependencies in their own stage.** The build needs the dev dependencies: the compiler, Vite
+  and TypeScript.
+- **Commit the lockfile**, since `npm ci` and `--frozen-lockfile` need it.
+- **Probe `/health` with the runtime.** The official images have neither `curl` nor `wget`.
+
+::: details Why `npm pkg delete devDependencies` and `--omit=peer`?
+The `@znight/*` packages declare the compiler as an optional peer dependency. When it is also in your dev
+dependencies, npm and Bun keep it in a production install. These two commands leave it out.
+
+With Bun, `--omit=peer` skips all the peer dependencies: list the ones that you need in `dependencies`.
+:::
+
+::: details With pnpm or Yarn
+Enable Corepack in the base stage: `RUN corepack enable && corepack install --global pnpm@10`. Then install the
+production dependencies with:
+
+- pnpm: `pnpm install --frozen-lockfile --prod`. The compiler stays in the image, which works but makes it larger;
+- Yarn 4: `yarn workspaces focus --all --production`, with `.yarnrc.yml` copied next to `yarn.lock`.
+  :::
 
 ## Graceful shutdown in orchestrators
 
-On `SIGTERM`, Znight stops ingress first (the HTTP server stops accepting connections and drains
-in-flight requests, consumers stop pulling and finish their messages), then stops your providers,
-then closes infrastructure. See [Lifecycle](./lifecycle#graceful-shutdown-app-stop).
+On `SIGTERM`, Znight stops accepting work, finishes what is running, then closes your providers and connections. See
+[Lifecycle](./lifecycle#graceful-shutdown-app-stop).
 
-Align the timeouts with your platform:
+Your platform gives it a limited time before it kills the process. Set `timeoutMs` below this limit:
 
 ```ts
 const app = await createApplication({
@@ -166,68 +152,72 @@ const app = await createApplication({
 })
 ```
 
-| Platform               | Grace period before `SIGKILL`                     | Suggested `timeoutMs` |
+| Platform               | Time before the process is killed                 | Suggested `timeoutMs` |
 | ---------------------- | ------------------------------------------------- | --------------------- |
 | Kubernetes             | `terminationGracePeriodSeconds` (30 s by default) | 25 s                  |
-| Docker (`docker stop`) | 10 s by default (`--time`)                        | 8 s                   |
+| Docker (`docker stop`) | `--time` (10 s by default)                        | 8 s                   |
 | AWS ECS                | `stopTimeout` (30 s by default)                   | 25 s                  |
 
-On Kubernetes, endpoints are removed asynchronously: a short `preStop` sleep (a few seconds) before
-`SIGTERM` avoids sending new requests to a pod that is already draining.
+**On Kubernetes**, a pod can still receive requests for a short time after `SIGTERM`. Add a `preStop` sleep of a few
+seconds to avoid it.
 
-When a signal-triggered shutdown fails, the process exits with code `1`; a second signal forces exit
-code `130`.
+**Exit codes.** A failed shutdown exits with the code `1`. A second signal stops the process at once, with the code
+`130`.
 
-Event streams and scheduled jobs never finish by themselves, so they are stopped actively:
-`HttpPlugin` closes the open [Server-Sent Events](/guide/files-and-streaming#server-sent-events) streams first
-(their sources get `sse.shutdownGraceMs`, 1 s, to send final events, then the clients receive a
-jittered `retry` and reconnect to another instance), and `SchedulePlugin` aborts the `ctx.signal` of
-the running [jobs](/packages/schedule) and waits for them up to its `drainTimeoutMs`. Keep
-`sse.shutdownGraceMs` < `drainTimeoutMs` (4 s) < `shutdown.hookTimeoutMs` (5 s), and list
-`SchedulePlugin` before `HttpPlugin`: plugins stop in reverse order, so HTTP stops taking requests
-before the jobs drain.
+### Order of the plugins {#plugin-order}
 
-`WebSocketPlugin` closes every connection with `1001` and waits for the running handlers up to its
-`shutdown.timeoutMs` (3 s by default), and `EventsPlugin` waits for detached listeners up to its
-`drainTimeoutMs` (10 s by default). Each plugin's stop step is cut at `shutdown.hookTimeoutMs` and at
-what is left of the application's `shutdown.timeoutMs`, shared by all the stop steps. List `EventsPlugin` first so
-that it stops last; its drain must then fit in both: raise `hookTimeoutMs` and `timeoutMs`
-above `drainTimeoutMs`, or lower `drainTimeoutMs`, for example
-`EventsPlugin.configure({ drainTimeoutMs: 8_000 })` with the sample's
-`{ timeoutMs: 25_000, hookTimeoutMs: 10_000 }`.
+Plugins stop in the reverse order of the list. Put the ones that receive work last, so that they stop first:
+
+```ts
+plugins: [
+  ObservabilityPlugin.configure(),
+  EventsPlugin.configure({ drainTimeoutMs: 8_000 }), // stops after the plugins that publish events
+  SchedulePlugin.configure(),
+  HttpPlugin.configure(), // stops first
+]
+```
+
+### How long each plugin waits {#plugin-timeouts}
+
+Some work never ends by itself. Each plugin stops its own, and waits for a limited time:
+
+| Plugin            | On shutdown                                                           | Waits up to                 |
+| ----------------- | --------------------------------------------------------------------- | --------------------------- |
+| `HttpPlugin`      | Closes the event streams, whose clients reconnect to another instance | `sse.shutdownGraceMs` (1 s) |
+| `WebSocketPlugin` | Closes the connections with `1001`                                    | `shutdown.timeoutMs` (3 s)  |
+| `SchedulePlugin`  | Aborts the `signal` of the running jobs                               | `drainTimeoutMs` (4 s)      |
+| `EventsPlugin`    | Waits for the detached listeners                                      | `drainTimeoutMs` (10 s)     |
+
+Two limits of the application apply on top: `hookTimeoutMs` (5 s by default) cuts each plugin, and `timeoutMs` (10 s)
+cuts them all together. The 10 s of `EventsPlugin` do not fit in the defaults. The samples above do: 8 s of drain,
+within a `hookTimeoutMs` of 10 s.
 
 ### Event streams behind a proxy
 
-Server-Sent Events go through proxies without special configuration: the plugin flushes the headers
-at once, sends `x-accel-buffering: no` (nginx) and `cache-control: no-cache, no-transform`
-(caches and compression), and a heartbeat comment every 8 s, below the idle timeouts of
-`Bun.serve()` (10 s), nginx and AWS load balancers (60 s) and Cloudflare (100 s). Browsers open at
-most 6 HTTP/1.1 connections per origin: serve HTTP/2 at the edge when pages open several streams.
+Server-Sent Events work behind nginx, AWS load balancers and Cloudflare without configuration. Znight sends the
+headers that disable buffering, and a heartbeat every 8 s so that the connection is never idle.
+
+Over HTTP/1.1, a browser opens at most 6 connections per origin. If your pages open several streams, serve HTTP/2.
 
 ## Configuration and secrets
 
-Configuration classes from [`@znight/config`](/packages/config) are validated when the application
-boots: every missing or invalid value is reported at once
-([`ZNIGHT006`](/reference/error-codes#znight006)) and the process fails before accepting traffic,
-which is exactly what a rolling deployment needs to stop a bad release.
+Configuration classes of [`@znight/config`](/packages/config) are validated at boot. If a value is missing or invalid,
+the process stops before it accepts traffic, and lists all the problems
+([`ZNIGHT006`](/reference/error-codes#znight006)). A rolling deployment then keeps the previous version.
 
 ## Serverless and cold starts
 
-Cold starts are where compile-time DI pays off most. At startup, a Znight application:
+A Znight application starts fast, because the work was done by the build. At startup, it only calls the generated
+factories, in an order that is already computed. Independent async singletons start at the same time.
 
-- imports the bundle (no `reflect-metadata` polyfill, no decorator side effects);
-- reads a precomputed resolution order (no graph discovery, no sorting of user code);
-- calls generated factories, starting independent async singletons **concurrently**.
+To start even faster:
 
-Make the most of it:
+- **Create the application once**, outside the handler, to reuse it between calls.
+- **Create only what the function needs**, with `init.only`.
+- **Remove the unused providers** from the bundle, with the `prune` option of the compiler.
+- **Bundle the dependencies**, with `ssr.noExternal: true`.
 
-- **Create the application once**, outside the handler, and reuse it across invocations.
-- **Instantiate only what the function needs** with `init.only`.
-- **Prune** providers unreachable from your entry points with the compiler's `prune` option.
-- **Bundle dependencies** (`ssr.noExternal: true`) to avoid resolving `node_modules` at startup.
-- Disable signal handlers (`shutdown.signals: false`) where the platform manages the process.
-
-A queue-triggered function (AWS Lambda with SQS) using a single service:
+This function handles the messages of a queue, on AWS Lambda with SQS:
 
 ::: code-group
 
@@ -261,9 +251,9 @@ export default defineConfig({
 
 :::
 
-For HTTP functions and edge runtimes, use the Hono adapter: `adapter.fetch` is a Fetch handler
-(`(request: Request) => Promise<Response>`) running the whole Znight pipeline. Routes are registered
-when the application is created (`onBootstrap`), so the handler works without `app.start()`, which
+### HTTP functions {#http-functions}
+
+Use the Hono adapter: its `fetch` method takes a `Request` and returns a `Response`. Do not call `app.start()`, which
 would listen on a port:
 
 ::: code-group
@@ -284,18 +274,14 @@ export default { fetch: adapter.fetch }
 
 :::
 
-Without `app.start()`, the `onStart` / `onReady` hooks of providers and plugins do not run: keep the
-work they would do in factories (or lazy) for such deployments.
+Without `app.start()`, the `onStart` and `onReady` hooks do not run. Do this work in a factory instead.
 
 ## Checklist
 
-1. `vite build` passes (no `ZNIGHT` errors); run `znight generate --check` in CI if `tsc` runs before
-   the build.
+1. The build passes without Znight error.
 2. `NODE_ENV=production` is set.
-3. The runtime is PID 1 or otherwise receives signals (exec form `CMD`).
-4. `shutdown.timeoutMs` is below the platform's grace period.
-5. Configuration is validated at boot (`@znight/config`); secrets come from the environment or a
-   secret store.
-6. Logs, metrics and traces are wired with [`@znight/observability`](/guide/observability).
-7. With several instances, database migrations run once per release, not at every boot
-   ([Data access](./data-access#migrations)).
+3. The process receives signals: `CMD` is a JSON array.
+4. `shutdown.timeoutMs` is below the limit of your platform.
+5. Secrets come from the environment or from a secret store, not from the image.
+6. [Logs, metrics and traces](/guide/observability) are set up.
+7. With several instances, [database migrations](./data-access#migrations) run once per release, not at every boot.
