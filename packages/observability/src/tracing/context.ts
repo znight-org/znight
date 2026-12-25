@@ -54,11 +54,26 @@ function hasContextManager(): boolean {
 
 /**
  * Registers a {@link FallbackContextManager} as the global OpenTelemetry context manager when none
- * is registered. Called lazily, right before a context is activated (first request, delivery,
- * publish or span), so an SDK registered while the application boots keeps its own manager.
+ * is registered.
  */
-export function ensureContextManager(): void {
+function ensureContextManager(): void {
   if (hasContextManager()) return
   const manager = new FallbackContextManager()
   if (!otelContext.setGlobalContextManager(manager)) manager.disable()
+}
+
+/**
+ * Runs `fn` with `context` active, and returns its result. When no context manager is registered, a
+ * {@link FallbackContextManager} is, lazily: at the first activation (first request, delivery,
+ * publish or span), so an SDK registered while the application boots keeps its own manager.
+ *
+ * Whether there is one is seen from inside the activated context (the API's no-op manager leaves the
+ * root one active) rather than probed with another activation: this runs on every request.
+ */
+export function withContext<T>(context: Context, fn: () => T): T {
+  return otelContext.with(context, () => {
+    if (context === ROOT_CONTEXT || otelContext.active() !== ROOT_CONTEXT) return fn()
+    ensureContextManager()
+    return otelContext.with(context, fn)
+  })
 }

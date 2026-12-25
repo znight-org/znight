@@ -216,6 +216,9 @@ To start even faster:
 - **Create only what the function needs**, with `init.only`.
 - **Remove the unused providers** from the bundle, with the `prune` option of the compiler.
 - **Bundle the dependencies**, with `ssr.noExternal: true`.
+- **Keep the code that V8 compiled** from one start to the next, on Node.js. Set
+  [`NODE_COMPILE_CACHE`](https://nodejs.org/api/module.html#module-compile-cache) to a directory that outlives the
+  process. You can also fill it while building the image, by starting the application once.
 
 This function handles the messages of a queue, on AWS Lambda with SQS:
 

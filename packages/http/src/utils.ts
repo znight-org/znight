@@ -15,6 +15,19 @@ export function isThenable<T>(
   )
 }
 
+/**
+ * Whether `value` is a Web `Response`. Its tag is read first: naming the `Response` global loads
+ * undici on Node.js (about 15 ms), which an application that only returns plain values never needs.
+ */
+export function isWebResponse(value: unknown): value is Response {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { readonly [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === 'Response' &&
+    value instanceof Response
+  )
+}
+
 /** Message of any thrown value. */
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message

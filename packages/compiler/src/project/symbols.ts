@@ -176,6 +176,8 @@ export class SymbolResolver {
     string,
     { readonly names: readonly string[]; readonly files: readonly string[] }
   >()
+  /** The files the `export *` of a file resolve to, in source order (see {@link #starTargets}). */
+  readonly #starMemo = new Map<string, readonly SourceFile[]>()
   /** Guarded lookups in progress (re-exports, `export =` assignments, export names), with their depth. */
   readonly #inProgress = new Map<string, number>()
   /** Shallowest in-progress lookup a cycle was cut back to, since the innermost guarded lookup started. */
@@ -393,15 +395,13 @@ export class SymbolResolver {
         names.add(member)
       }
     }
-    for (const star of facts.starExports) {
-      const target = this.#moduleTarget(file, star.specifier, star.specifierSpan, track)
-      if (target.kind === 'file') {
-        const starNames = new Set<string>()
-        this.#collectExportNames(target.file.path, starNames, visiting, track)
-        starNames.delete('default')
-        for (const name of starNames) {
-          names.add(name)
-        }
+    for (const target of this.#starTargets(file)) {
+      track?.add(target.path)
+      const starNames = new Set<string>()
+      this.#collectExportNames(target.path, starNames, visiting, track)
+      starNames.delete('default')
+      for (const name of starNames) {
+        names.add(name)
       }
     }
   }
@@ -481,15 +481,15 @@ export class SymbolResolver {
     const queue = [file]
     for (let index = 0; index < queue.length; index++) {
       const current = queue[index] as SourceFile
-      for (const star of current.facts.starExports) {
-        const target = this.#moduleTarget(current, star.specifier, star.specifierSpan, track)
-        if (target.kind !== 'file' || visited.has(target.file.path)) {
+      for (const target of this.#starTargets(current)) {
+        track.add(target.path)
+        if (visited.has(target.path)) {
           continue
         }
-        visited.add(target.file.path)
-        const result = this.#ownExport(target.file, name, meaning, track)
+        visited.add(target.path)
+        const result = this.#ownExport(target, name, meaning, track)
         if (!result) {
-          queue.push(target.file)
+          queue.push(target)
         } else if (
           !(result.kind === 'unresolved' && (result.reason === 'export-not-found' || result.reason === 'circular')) &&
           !matches.some(match => symbolKey(match) === symbolKey(result))
@@ -499,6 +499,22 @@ export class SymbolResolver {
       }
     }
     return matches
+  }
+
+  /**
+   * The analysable files the `export *` of `file` resolve to. Memoized: indexing a package walks its
+   * star exports once per exported name.
+   */
+  #starTargets(file: SourceFile): readonly SourceFile[] {
+    let targets = this.#starMemo.get(file.path)
+    if (targets === undefined) {
+      targets = file.facts.starExports.flatMap(star => {
+        const target = this.#moduleTarget(file, star.specifier, star.specifierSpan, undefined)
+        return target.kind === 'file' ? [target.file] : []
+      })
+      this.#starMemo.set(file.path, targets)
+    }
+    return targets
   }
 
   #resolveEntry(

@@ -141,6 +141,32 @@ describe('package identities', () => {
       '@fixture/lib/sub#OnlyInSub',
     ])
   })
+
+  it('reads the entries of a package up to the one exporting the declaration, with the same identities', () => {
+    const lib = `${APP}/node_modules/@fixture/lib/src`
+    const reads: string[] = []
+    const lazy = appProject({ conditions: ['@znight/source'] })
+    const getFile = lazy.getFile.bind(lazy)
+    lazy.getFile = file => {
+      reads.push(file)
+      return getFile(file)
+    }
+    const identityIn = (file: string, name: string): string | undefined =>
+      lazy.identityOf(lazy.resolveExport(file, name))?.identity
+
+    expect(identityIn(`${lib}/index.ts`, 'Logger')).toBe('@fixture/lib#Logger')
+    expect(reads).not.toContain(`${lib}/sub.ts`)
+    // an export of a later entry
+    expect(identityIn(`${lib}/sub.ts`, 'OnlyInSub')).toBe('@fixture/lib/sub#OnlyInSub')
+
+    // the complete index does not depend on the lookups made before it
+    const info = lazy.packageOf(`${lib}/index.ts`)
+    const keys = (target: typeof project): string[] =>
+      [...target.identities.publicIndex(info as never)].map(([key, { entry, path }]) =>
+        [key, entry.specifier, ...path].join(' '),
+      )
+    expect(keys(lazy)).toEqual(keys(appProject({ conditions: ['@znight/source'] })))
+  })
 })
 
 describe('external and global identities', () => {
