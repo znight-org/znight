@@ -4,16 +4,20 @@ description: Validate inputs with any Standard Schema library (Zod, Valibot, Ark
 
 # Validation
 
-Znight validates inputs with **schemas**, not with DTO classes and decorators: pass any library
-implementing [Standard Schema](https://standardschema.dev) (Zod 3.24+ / 4, Valibot 1, ArkType 2+,
-Effect Schema...) where the input enters, and the handler receives the validated, typed **output**.
-There is no adapter to install and no global pipe to configure: the compiler sees which schema goes
-with which parameter and generates the call.
+Znight validates inputs with **schemas**. Pass a schema where the input enters, and your handler receives
+the validated, typed value:
+
+```ts
+@Post()
+create(@Body(CreateUser) input: CreateUser) {}
+```
+
+Any library that implements [Standard Schema](https://standardschema.dev) works: Zod (3.24+ or 4),
+Valibot 1, ArkType 2+, Effect Schema... There is no adapter to install and no global pipe to configure.
 
 ## Validate an HTTP request {#http}
 
-Pass the schema to `@Body()`, `@Query()` or `@Param()`, or put `@Validate(schema)` on the method as
-sugar for `@Body(schema)`:
+Pass the schema to `@Body()`, `@Query()` or `@Param()`:
 
 ```ts
 import { Body, Controller, Post, Query, Get } from '@znight/http'
@@ -42,19 +46,19 @@ export class UserController {
 }
 ```
 
-- Handlers receive the schema **output**: defaults, transforms, coercions, stripped keys. Async
-  schemas (async refinements) work.
-- Schemas must be **exported**: the generated module imports them.
-- Simple parameters need no schema: `@Param('id') id: number` and `@Query('page') page = 1` are
-  coerced from their declared type ([coercion](./http#parameters)). Add a schema for ranges,
-  formats or structured inputs (`@Param('id', z.uuid())`).
-- Body parsing runs after the guards: an unauthenticated request is refused before its body is read
-  or validated.
+- **You receive the output of the schema**, with its defaults, transforms and stripped keys. Async
+  schemas work.
+- **Export your schemas.** The generated module imports them.
+- **Simple parameters need no schema.** `@Param('id') id: number` and `@Query('page') page = 1` are
+  converted from their declared type ([coercion](./http#parameters)). Add a schema to check a range or a
+  format: `@Param('id', z.uuid())`.
+- **Guards run first.** The body of an unauthenticated request is neither read nor validated.
+
+`@Validate(schema)` on a method is a shortcut for `@Body(schema)`.
 
 ## The error response {#errors}
 
-A failure answers `400` with one entry per issue, the first 100 only (a large invalid array never
-produces a response larger than the request):
+An invalid input is answered with `400`, and one entry per problem:
 
 ```json
 {
@@ -65,9 +69,11 @@ produces a response larger than the request):
 }
 ```
 
-The error is a `ValidationException` (a `BadRequestException`) carrying `location` (`body`, `query`,
-`param "id"`...) and the raw Standard Schema `issues`, all of them. To answer in your own format
-(`422`, RFC 9457 problem details), map it with an [exception mapper](./http#exception-mappers):
+The response lists the first 100 problems.
+
+To answer in your own format, map the error with an [exception mapper](./http#exception-mappers). It is a
+`ValidationException`, with the `location` of the input (`body`, `query`, `param "id"`...) and all the
+`issues` of the schema:
 
 ```ts
 import { Injectable } from '@znight/core'
@@ -84,16 +90,16 @@ export class ValidationErrorMapper implements ExceptionMapper {
 
 ## Messages, WebSocket events and GraphQL {#other-transports}
 
-The same schemas validate every other way data comes in:
+The same schemas validate every other input. The handler never runs with an invalid one:
 
-| Transport                              | Where the schema goes                                      | On failure                                                                          |
-| -------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| [Messaging](./messaging#validation)    | `@Message(schema)` on the handler parameter                | `MessageValidationError`: dead-lettered at once, never retried                      |
-| [WebSockets](./websockets)             | `@Payload(schema)` on a gateway event handler              | A `BAD_REQUEST` reply with `details: [{ path, message }]`; the handler does not run |
-| [GraphQL](./graphql#arguments)         | A schema named after the input type, next to the interface | A `BAD_USER_INPUT` error listing the issues; the resolver does not run              |
-| [Configuration](./configuration#types) | No schema: the declared property types are checked at boot | [`ZNIGHT006`](/reference/error-codes#znight006), every problem listed at once       |
+| Transport                              | Where the schema goes                                      | On failure                                      |
+| -------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------- |
+| [Messaging](./messaging#validation)    | `@Message(schema)` on the parameter                        | The message is dead-lettered, without a retry   |
+| [WebSockets](./websockets)             | `@Payload(schema)` on the parameter                        | A `BAD_REQUEST` reply with the problems         |
+| [GraphQL](./graphql#arguments)         | A schema named after the input type, next to the interface | A `BAD_USER_INPUT` error with the problems      |
+| [Configuration](./configuration#types) | None: the declared types are checked at boot               | [`ZNIGHT006`](/reference/error-codes#znight006) |
 
-A message handler validates its payload exactly like a route validates its body:
+For example, a message handler:
 
 ```ts
 import { Consumer, Message, OnMessage } from '@znight/messaging'
@@ -111,11 +117,10 @@ export class OrderConsumer {
 
 ## Unvalidated inputs are reported {#unvalidated-inputs}
 
-The compiler reports an input whose shape is not checked: a non-primitive `@Body()`, `@Query()`
-(the whole query), `@Message()` or WebSocket `@Payload()` parameter without a schema is
-[`ZNIGHT017`](/reference/error-codes#znight017). It is a warning by default; turn it into an error
-for the whole application with the compiler option `strictValidation`, so that no route or consumer
-ships without validation:
+Forget a schema, and the compiler tells you. An object received by `@Body()`, `@Query()`, `@Message()` or
+`@Payload()` without a schema is reported as [`ZNIGHT017`](/reference/error-codes#znight017).
+
+It is a warning by default. Make it an error, so that no route or consumer ships without validation:
 
 ```ts [znight.config.ts]
 import type { ZnightOptions } from '@znight/compiler'
@@ -125,14 +130,14 @@ export default { strictValidation: true } satisfies ZnightOptions
 
 ## Schemas in the API documentation {#openapi}
 
-With [`@znight/openapi`](./openapi), the schemas of your routes are the documentation: the
-**input** schema of `@Body(S)` becomes the request body, `z.output<typeof S>` in a return type the
-response schema, converted by the schema library itself through Standard JSON Schema. Validation
-and documentation never drift apart, and `validateResponse()` checks in tests that the responses
-match what is documented ([OpenAPI testing](./openapi#testing)).
+With [`@znight/openapi`](./openapi), your schemas are also the documentation, so the two never drift
+apart. `@Body(S)` describes the request body, and `z.output<typeof S>` as a return type describes the
+response.
+
+In tests, `validateResponse()` checks that a response matches what is documented
+([OpenAPI testing](./openapi#testing)).
 
 ## Coming from `class-validator` {#class-validator}
 
-DTO classes with `@IsEmail()` and a global `ValidationPipe` become one exported schema per input,
-passed where the input is read. The [migration guide](./migrating-from-nestjs#validationpipe-schemas)
-shows the conversion side by side.
+Replace each DTO class with an exported schema, and drop the global `ValidationPipe`. The
+[migration guide](./migrating-from-nestjs#validationpipe-schemas) shows both side by side.

@@ -4,12 +4,11 @@ description: The example applications of the Znight repository - a REST API with
 
 # Examples
 
-The repository ships nine example applications in
-[`examples/`](https://github.com/znight-org/znight/tree/main/examples) (the monorepo one holds two
-services and a shared library). They are production-shaped rather than minimal: configuration
-validated at boot, structured logs, graceful shutdown, and tests at every level, including
-end-to-end tests of the production build on Node.js **and** Bun. Several guides are written from
-them: their code samples are files of the examples.
+Nine applications live in [`examples/`](https://github.com/znight-org/znight/tree/main/examples). They are
+production-shaped rather than minimal: configuration validated at boot, structured logs, graceful shutdown, and
+tests at every level, end to end on Node.js **and** Bun.
+
+**New to Znight?** Start with [`rest-api`](#rest-api). Otherwise, pick the feature you need:
 
 | Example                             | What it shows                                                                      | HTTP adapter |
 | ----------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
@@ -25,8 +24,7 @@ them: their code samples are files of the examples.
 
 ## Running an example {#running}
 
-The examples use the framework from the workspace. Clone the repository, install, and build the
-packages once (the `znight` CLI and the production builds load their `dist`):
+The examples use the framework from the workspace. Clone the repository, install, and build the packages once:
 
 ```sh
 git clone https://github.com/znight-org/znight.git
@@ -38,7 +36,10 @@ cd examples/rest-api
 bun run dev
 ```
 
-Every example application has the scripts of a project created by `znight new`, plus `test:e2e`:
+`dev` rebuilds and restarts the application on every change. The README of each example lists its endpoints with
+`curl` commands, and its configuration variables.
+
+Every example has the scripts of a project created by `znight new`, plus `test:e2e`:
 
 | Script      | Does                                                                    |
 | ----------- | ----------------------------------------------------------------------- |
@@ -50,25 +51,22 @@ Every example application has the scripts of a project created by `znight new`, 
 | `typecheck` | `znight generate && tsc --noEmit`                                       |
 | `generate`  | Write `src/.znight/container.generated.ts` (`--check` in CI)            |
 
-The application itself runs on Node.js 24+ or Bun 1.3+ (`npm run dev` works too); the tests use
-`bun:test`. From the repository root, `bun run test:examples` runs the tests of every example. Each
-README lists the endpoints with `curl` commands and the configuration variables.
+The applications run on Node.js 24+ or Bun 1.3+ (`npm run dev` works too). Their tests use `bun:test`. From the
+repository root, `bun run test:examples` runs the tests of every example.
 
-All examples except `realtime-chat` use `@znight/core`, `@znight/config` and
-`@znight/observability`; `realtime-chat` uses `@znight/core` and `@znight/config` without
-observability. Every example has `@znight/compiler`, `@znight/cli` and `@znight/testing` as development dependencies. The lists below
-name the other packages.
+Every example uses `@znight/core`, `@znight/config` and, except `realtime-chat`, `@znight/observability`. The
+sections below name the other packages.
 
 ## rest-api
 
-**Bookshelf REST API**: books with a cover image each, stored in PostgreSQL through Drizzle ORM. It is
-the reference example of a Znight HTTP service and of the [recommended data layer](/guide/data-access).
+**Bookshelf REST API**: books with a cover image each, stored in PostgreSQL through Drizzle ORM. It is the
+reference example of an HTTP service, and of the [recommended data layer](/guide/data-access).
 
 - Drizzle on [PGlite](https://pglite.dev) (PostgreSQL in WebAssembly, no server needed) provided by a
   `@Factory`: async init, migrations at startup, disposal on shutdown.
 - A repository behind an interface, injected by interface; domain errors mapped to `404` / `409`.
-- Access decisions (`@Public` / `@Authenticated` / `@Roles`) checked at build time and at boot, API
-  keys compared in constant time, the caller in a request-scoped provider read through `Lazy<T>`.
+- Access decisions (`@Public` / `@Authenticated` / `@Roles`) checked at build time and at boot.
+- API keys compared in constant time; the caller in a request-scoped provider read through `Lazy<T>`.
 - Zod schemas, coerced query parameters, multipart upload with limits, downloads with `ETag` and
   ranges; CORS, security headers and trusted proxies.
 - Application events: a `BookAdded` event published by the service, an inline and a detached
@@ -77,8 +75,7 @@ the reference example of a Znight HTTP service and of the [recommended data laye
 - Tests: `TestBed`, repository tests on a fresh migrated database per test, `TestApp`, end to end.
 
 Packages: [`@znight/http`](/packages/http) (`@znight/http/fastify`), [`@znight/events`](/packages/events).
-Libraries: Drizzle ORM, PGlite,
-Zod, Fastify, prom-client.
+Libraries: Drizzle ORM, PGlite, Zod, Fastify, prom-client.
 [Source on GitHub](https://github.com/znight-org/znight/tree/main/examples/rest-api).
 
 ## secure-api
@@ -88,9 +85,9 @@ the [Security guide](/guide/security): the recipes of the guide are its files, k
 
 - One required access decision per route, deny by default, a guard declaring what it enforces
   ([`ZNIGHT023`](/reference/error-codes#znight023) at build time and at boot).
-- JWT access tokens of an OIDC provider (pinned algorithm, issuer, audience, remote key set), API
-  keys for a machine client, password sign-in with signed `__Host-` session cookies for a web
-  front-end; several strategies on the same routes.
+- JWT access tokens of an OIDC provider: pinned algorithm, issuer, audience, remote key set.
+- API keys for a machine client, and password sign-in with signed `__Host-` session cookies for a web front-end,
+  on the same routes.
 - An ownership policy as a guard, scrypt password hashing, CSRF protection, rate limiting as a route
   decision, signed webhooks over the raw body.
 - CORS with credentials, security headers, trusted proxies, `@Secret` configuration and redacted
@@ -123,10 +120,9 @@ Libraries: Hono, Zod, Valibot, `openapi-typescript`, `openapi-fetch`. The API re
 
 ## uptime-monitor
 
-**An uptime monitor**: endpoints probed on their own schedules, results in PostgreSQL, a weekday
-digest at 08:00 Paris time, a nightly purge, and a public status page with live results. It is the
-reference example of [`@znight/schedule`](/packages/schedule) and the tested source of the
-[Scheduling guide](/guide/scheduling).
+**An uptime monitor**: endpoints probed on their own schedules, a weekday digest at 08:00 Paris time, a nightly
+purge, and a public status page with live results. It is the reference example of
+[`@znight/schedule`](/packages/schedule) and the tested source of the [Scheduling guide](/guide/scheduling).
 
 - `@Cron` with time zones and `maxDuration`, `@Interval`, `@Timeout`, all checked at build time.
 - Dynamic jobs, one per monitor, added and removed through `SchedulerRegistry`, with user schedules
@@ -148,8 +144,8 @@ Libraries: Hono, PGlite, Zod; Testcontainers for `bun run test:integration` (Doc
 `HttpPlugin` server on one port, plus a binary price ticker.
 
 - Gateways with Zod payloads, replies, rooms and broadcasts encoded once.
-- The handshake is an HTTP request: the global `AuthGuard` checks an API key (from a required
-  `CHAT_KEYS` secret), or a single-use ticket for browsers; the request scope is the connection.
+- The handshake is an HTTP request: the global `AuthGuard` checks an API key, or a single-use ticket for browsers.
+- The request scope is the connection.
 - A handshake guard (five tabs per user), a message guard reading `@Roles` on one event, access
   decisions checked at build time.
 - A raw gateway sending binary frames at the client's pace, with a `4404` close for unknown symbols.
@@ -160,26 +156,21 @@ Packages: [`@znight/http`](/packages/http), [`@znight/websocket`](/packages/webs
 
 ## graphql-api
 
-**A book catalog over GraphQL**: books, authors and reviews, a REST health check next to the
-endpoint. It is the reference example of [`@znight/graphql`](/packages/graphql), the application
-of [RFC 0005](https://github.com/znight-org/znight/blob/main/rfcs/0005-graphql.md) §14 and the source
-of the [GraphQL guide](/guide/graphql)'s snippets.
+**A book catalog over GraphQL**: books, authors and reviews, with a REST health check next to the endpoint. It is
+the reference example of [`@znight/graphql`](/packages/graphql) and the source of the
+[GraphQL guide](/guide/graphql).
 
-- The schema is derived from the TypeScript types at build time: a TypeScript enum and a
-  literal-union enum, `@default` arguments, a generic `Page<Book>`, a union told apart by `kind`, a
-  custom `EmailAddress` scalar, descriptions and deprecations from JSDoc, `@gqlHidden` properties.
+- The schema is derived from the TypeScript types at build time: enums, `@default` arguments, a generic
+  `Page<Book>`, a union, a custom `EmailAddress` scalar, descriptions and deprecations from JSDoc.
 - `schema.graphql` is written by the compiler, committed and checked (`znight generate --check`); a
   test proves the served schema is the file, byte for byte.
 - Arguments and inputs validated by Zod schemas of the same name (`BAD_USER_INPUT` with the issues),
   domain errors mapped to `CONFLICT` and `NOT_FOUND`.
-- Loaders against N+1 queries (one repository call per execution, proven by a test), a
-  request-scoped resolver, subscriptions over Server-Sent Events fed by the injectable `PubSub`.
-- One access vocabulary for routes and fields: a required `access` group, an HTTP guard that
-  identifies the caller by API key, one guard deciding for routes and fields; the access matrix of
-  every root field is a committed snapshot.
-- Tests: `TestBed` and `fakeLoader`, operations through the whole HTTP pipeline, GraphQL-over-HTTP
-  behaviour (statuses, `GET`, CSRF, limits, introspection in production), build checks of
-  `ZNIGHT060` and `ZNIGHT064`, and the production build on Node.js and Bun.
+- Loaders against N+1 queries: one repository call per execution, proven by a test.
+- Subscriptions over Server-Sent Events, fed by the injectable `PubSub`.
+- One access vocabulary for routes and fields. The access matrix of every root field is a committed snapshot.
+- Tests: `TestBed` and `fakeLoader`, operations through the whole HTTP pipeline, build checks, and the production
+  build on Node.js and Bun.
 
 Packages: [`@znight/http`](/packages/http) (`@znight/http/hono`), [`@znight/graphql`](/packages/graphql).
 Libraries: graphql-js 17, Hono, Zod. With `bun run dev`, GraphiQL is on `http://localhost:3000/graphql`.
@@ -194,8 +185,9 @@ consumer that charges them asynchronously.
   `NonRetryableError`, `@OnError`, a dead-letter queue, idempotent handling.
 - The broker chosen by configuration: in memory by default, RabbitMQ with `RABBITMQ_URL`.
 - An abstract class as an injectable port, runtime-provided values (`MessageBroker`, `Logger`).
-- Logs with request and trace ids, Prometheus metrics, OpenTelemetry context propagated from HTTP to
-  the published message and its consumer; a custom plugin; a readiness probe.
+- Logs with request and trace ids, and Prometheus metrics.
+- OpenTelemetry context propagated from the HTTP request to the published message and its consumer.
+- A custom plugin and a readiness probe.
 
 Packages: [`@znight/http`](/packages/http) (`@znight/http/hono`), [`@znight/messaging`](/packages/messaging).
 Libraries: Hono, Zod, amqplib, OpenTelemetry, prom-client.
@@ -214,9 +206,13 @@ generating reports.
 - Publishing from a consumer, a publish-only Znight process, custom plugins.
 - A graceful shutdown that drains in-flight messages, proven by an end-to-end test.
 
-Packages: [`@znight/messaging`](/packages/messaging). Libraries: Zod, amqplib. Jobs arrive through
-the broker: with the in-memory one, `bun scripts/publish.ts demo | WORKER_STDIN_INBOX=true bun run start`
-after a build (see the README).
+Packages: [`@znight/messaging`](/packages/messaging). Libraries: Zod, amqplib. Jobs arrive through the broker. To
+try it with the in-memory one, run this after a build:
+
+```sh
+bun scripts/publish.ts demo | WORKER_STDIN_INBOX=true bun run start
+```
+
 [Source on GitHub](https://github.com/znight-org/znight/tree/main/examples/worker).
 
 ## monorepo
@@ -237,16 +233,14 @@ What it shows:
 - Library providers injected by class, interface and abstract class; a service overrides one with
   `@Primary()`, and the override applies inside the library too.
 - Request bodies and message payloads validated by the same shared schemas.
-- The compiled-library flow: the same library built to JavaScript with its provider manifest, then
-  consumed by a copy of users-api.
+- The same library built to JavaScript with its provider manifest, then consumed by a copy of `users-api`.
 
 Packages: [`@znight/http`](/packages/http) (`@znight/http/express`), [`@znight/messaging`](/packages/messaging).
-Run each service from its folder (`cd services/users-api && bun run dev`). See
+Run each service from its folder: `cd services/users-api && bun run dev`. The compiler guide explains
 [provider libraries](/guide/compiler#provider-libraries).
 [Source on GitHub](https://github.com/znight-org/znight/tree/main/examples/monorepo).
 
 ## Start your own
 
-`znight new` creates a smaller application with the same layout and scripts, and the features you
-pick (configuration, observability, messaging, scheduling, OpenAPI): see
+`znight new` creates a smaller application with the same layout and scripts, and the features you pick. See
 [Getting started](/guide/getting-started).

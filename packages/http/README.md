@@ -246,7 +246,7 @@ receives the `HttpContext` and the data argument of the use:
 ```ts
 import { createParamDecorator } from '@znight/core'
 import { UnauthorizedException } from '@znight/http'
-import type { User } from './user.ts'
+import type { User } from './user.js'
 
 export const CurrentUser = createParamDecorator<User>({
   http: ctx => {

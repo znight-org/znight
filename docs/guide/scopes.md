@@ -4,7 +4,8 @@ description: Singleton, request and transient scopes, the rules the compiler enf
 
 # Scopes
 
-A provider's **scope** decides how long its instances live.
+The **scope** of a provider decides how many instances exist and how long they live. Most providers are
+singletons, the default. Read on when one of them needs data from the current request.
 
 | Scope                 | Instances                                                                                   | Typical use                                    |
 | --------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -30,8 +31,8 @@ export class QueryBuilder {}
 
 ## Rules between scopes
 
-A provider must not outlive what it depends on. The compiler checks every edge of the graph,
-including edges through transients, arrays, guards, interceptors and plugin-provided values:
+A provider must not outlive what it depends on. The compiler checks this for every dependency, guards
+and interceptors included:
 
 | Dependent ↓ / dependency → | singleton | request                                           | transient             |
 | -------------------------- | --------- | ------------------------------------------------- | --------------------- |
@@ -39,8 +40,8 @@ including edges through transients, arrays, guards, interceptors and plugin-prov
 | **request**                | ✓         | ✓ (same scope)                                    | ✓                     |
 | **transient**              | ✓         | ✓ only when used from a request-scoped consumer   | ✓                     |
 
-A singleton is created once, at startup, outside of any request: it cannot hold the instance of one
-particular request. The compiler rejects it:
+A singleton is created once, at startup, before any request exists. It cannot hold the instance of one
+particular request:
 
 ```txt
 ✗ ZNIGHT003: Scope mismatch: singleton AuditService depends on request-scoped CurrentUser (AuditService -> CurrentUser)
@@ -51,8 +52,8 @@ particular request. The compiler rejects it:
 
 ## Using request data from a singleton: `Lazy<T>`
 
-Most services should stay singletons. When one needs the current request's data, inject a
-`Lazy<T>` handle and resolve it **while the request is being handled**:
+Keep your services singletons. When one needs data from the current request, inject a `Lazy<T>` handle
+and resolve it **while the request is being handled**:
 
 ```ts
 @Injectable()
@@ -68,24 +69,31 @@ export class AuditService {
 }
 ```
 
-Alternatively, pass the value as a method argument, or make the consumer request-scoped (its own
-dependents then need to be request-scoped or use `Lazy` too).
+You can also pass the value as a method argument. Making the service request-scoped works too, but it
+spreads: everything that depends on it must then be request-scoped or use `Lazy`.
 
 ## Request scopes
 
-Request scopes are opened by plugins: `@znight/http` opens one per HTTP request (for a WebSocket
-upgrade, it lasts as long as the connection), `@znight/messaging` one per message delivery,
-`@znight/schedule` one per run, `@znight/graphql` one per operation run outside an HTTP request
-(otherwise the operation uses the request's), and `@znight/events` one per detached listener, and
-one for the inline listeners of a publication made outside any scope (always for `emit()`).
-Inside, request-scoped providers are created on first use and shared by everything resolved in the
-same scope; concurrent requests never share instances (scopes are isolated with
-`AsyncLocalStorage`).
+Inside a request scope, a request-scoped provider is created on first use, then shared by everything
+resolved in that scope. Concurrent requests never share instances: `AsyncLocalStorage` isolates them.
 
-Plugins seed the scope with **request-scoped externals**, such as `HttpContext`, `InboundMessage`,
-`GraphQLContext`, `JobContext` or `WsConnection`, that your request-scoped providers can inject.
+Plugins open the scopes, and seed them with values that your providers can inject:
 
-You can open a scope yourself, for example in a script or a custom plugin:
+| One scope for each...                                  | Package             | Values you can inject         |
+| ------------------------------------------------------ | ------------------- | ----------------------------- |
+| HTTP request                                           | `@znight/http`      | `HttpContext`, `RequestId`    |
+| WebSocket connection, as long as it is open            | `@znight/websocket` | `HttpContext`, `WsConnection` |
+| Message delivery                                       | `@znight/messaging` | `InboundMessage`              |
+| Run of a job                                           | `@znight/schedule`  | `JobContext`                  |
+| GraphQL operation outside an HTTP request              | `@znight/graphql`   | `GraphQLContext`              |
+| [Detached event listener](./events#inline-or-detached) | `@znight/events`    | None                          |
+
+A GraphQL operation inside an HTTP request uses the scope of the request. Events published outside any
+scope get one for their inline listeners.
+
+### Opening a scope yourself {#opening-a-scope}
+
+In a script or a custom plugin, use `runInScope()`:
 
 ```ts
 const report = await app.container.runInScope(
@@ -94,20 +102,22 @@ const report = await app.container.runInScope(
 )
 ```
 
-- When `fn` settles, instances created in the scope are disposed in reverse creation order
-  (`[Symbol.asyncDispose]()` / `[Symbol.dispose]()`).
-- `container.currentScope()` returns the active scope (`get`, `set`, `has`), or `undefined`.
-- Resolving a request-scoped provider outside of any scope throws
-  [`ZNIGHT013`](/reference/error-codes#znight013). So does resolving it after the scope closed: await
-  everything a request starts inside the `runInScope()` callback.
-- `container.openScope(values?)` is the callback-free form, for code that decides when the work
-  ends: `scope.run(fn, ...args)` runs code in it (as many times as needed), `await scope.close()`
-  (it must be called) disposes its instances, and `scope.context` is its `ScopeContext`.
+When the callback settles, the instances created in the scope are disposed, last created first. Await
+everything the callback starts: resolving a request-scoped provider outside a scope, or after it closed,
+throws [`ZNIGHT013`](/reference/error-codes#znight013).
+
+`container.currentScope()` returns the active scope, or `undefined`.
+
+::: details Without a callback: `openScope()`
+Use `container.openScope(values?)` when your code decides later when the work ends. `scope.run(fn, ...args)`
+runs code in the scope, as many times as you need. You must call `await scope.close()` yourself: it
+disposes the instances. `scope.context` is the `ScopeContext`.
+:::
 
 ## Transient providers
 
-A transient provider gives every consumer its own instance. Use it for objects with per-consumer
-state:
+A transient provider gives every consumer its own instance. Use it for an object whose state belongs to
+one consumer:
 
 ```ts
 @Injectable({ scope: 'transient' })
@@ -124,18 +134,19 @@ export class EmailService {
 }
 ```
 
-Transient instances belong to their consumer: the container never calls their lifecycle hooks nor
-disposes them.
+A transient instance belongs to its consumer: the container neither calls its lifecycle hooks nor
+disposes it.
 
 ## Async providers and scopes
 
-Async factories (`@Provides()` returning `Promise<T>`) are awaited once, during startup, so they are
-only allowed for singletons. An async request-scoped or transient factory is
-[`ZNIGHT014`](/reference/error-codes#znight014): make it a singleton, or provide a synchronous object
-with async methods (a connection pool rather than a connection).
+Only a singleton can have an async factory, a `@Provides()` method that returns a `Promise<T>`: the
+container awaits it once, during startup. On a request-scoped or transient provider, it is
+[`ZNIGHT014`](/reference/error-codes#znight014).
+
+Provide an object with async methods instead: a connection pool rather than a connection.
 
 ## Controllers and consumers
 
-Controllers and consumers are singletons by default, which is the fastest option. They accept a
-`scope` too, for example `@Controller({ path: '/me', scope: 'request' })`; prefer `Lazy<T>` or
-request-scoped collaborators when only part of the logic needs request data.
+Controllers and consumers are singletons by default, the fastest option. They accept a `scope` too:
+`@Controller({ path: '/me', scope: 'request' })`. When only part of the logic needs request data, prefer
+`Lazy<T>`.

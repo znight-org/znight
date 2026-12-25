@@ -4,39 +4,39 @@ description: Secure a Znight API - access decisions checked at build time and at
 
 # Security
 
-Znight has no authentication package, on purpose. Guards, route decorators and request-scoped
-providers already express authentication and authorization, and the hard parts are better left to
-audited code: [`jose`](https://github.com/panva/jose) for JWTs, `node:crypto` for hashes and
-signatures. What only the framework can guarantee is built into `@znight/http`:
+This page has two kinds of content.
 
-| Guarantee                                                        | Feature                                    | Checked                                                 |
-| ---------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------- |
-| One access decision per route, and the nearest one wins          | [Route decision groups](#route-decisions)  | build ([`ZNIGHT005`](/reference/error-codes#znight005)) |
-| Every route has an access decision                               | `required` groups                          | build ([`ZNIGHT023`](/reference/error-codes#znight023)) |
-| Every decision is enforced by a guard                            | `static enforces` on guards                | boot ([`ZNIGHT023`](/reference/error-codes#znight023))  |
-| Preflights answered before guards, the same way on every adapter | [`cors`](#cors-headers-and-proxies) option | boot (options)                                          |
-| Safe response headers                                            | `securityHeaders` option, on by default    | boot (options)                                          |
-| Correct `ctx.ip` and `ctx.protocol` behind load balancers        | `trustProxy` option                        | boot (options)                                          |
+**What Znight does for you:**
 
-Everything else is a **recipe**: code you copy into your application, adapt and own.
+- [Access control](#route-decisions): the build fails if you forget to protect a route;
+- [CORS, security headers and proxies](#cors-headers-and-proxies): options of `HttpPlugin`.
 
-::: info The secure-api example
-The recipes of this page are the source files of
-[`examples/secure-api`](https://github.com/znight-org/znight/tree/main/examples/secure-api), a Notes
-API on the built-in node adapter, running on Node.js 24 and Bun: bearer tokens of an identity
-provider, an API key for a machine client, password sign-in with cookie sessions for a web
-front-end, and a signed billing webhook. Its tests are the tests of the recipes: every access rule,
-token error, CORS case and signature check of this page is exercised there, and a test keeps the
-code blocks of this page identical to the files they name.
+**Recipes**, which are code to copy into your application and adapt:
+
+| To...                                             | Read                                                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Accept the tokens of Auth0, Keycloak, Entra ID... | [JWT and OIDC](#jwt)                                                                            |
+| Let another server call your API                  | [API keys](#api-keys), [webhook signatures](#webhooks)                                          |
+| Read the user in your code                        | [The current user](#current-user)                                                               |
+| Check who owns a resource                         | [Policies](#policies)                                                                           |
+| Sign users in with a password and a cookie        | [Password hashing](#password-hashing), [sign-in throttling](#sign-in-throttling), [CSRF](#csrf) |
+| Limit the number of requests                      | [Rate limiting](#rate-limiting)                                                                 |
+| Check all of this                                 | [Access audit](#access-audit), [tests](#testing)                                                |
+
+Znight has no authentication package, on purpose: guards and request-scoped providers are enough to write one, and the
+hard parts are better left to audited libraries such as [`jose`](https://github.com/panva/jose).
+
+::: info The recipes are tested
+They are the files of [`examples/secure-api`](/examples#secure-api), an API that you can run. Its tests cover each
+rule of this page, and check that the code shown here is the code of the example.
 :::
 
 ## Access control with route decisions {#route-decisions}
 
 ### Declare the access decision
 
-An **access decision** is made of route decorators that are alternatives: a route is public, or
-needs an authenticated caller, or needs a role. Give them the same `group`, and make the group
-`required`:
+Each route is either public, or open to any signed-in user, or limited to some roles. Declare one decorator for each
+case. Give them the same `group`, and make it `required`:
 
 ```ts [src/auth/access.ts]
 import { createRouteDecorator } from '@znight/http'
@@ -53,13 +53,9 @@ export const Authenticated = createRouteDecorator('authenticated', { group: 'acc
 export const Roles = createRouteDecorator<readonly Role[]>('roles', { group: 'access', required: true })
 ```
 
-The options are read by the compiler: they must be static (literals or constants), and every
-definition of a key must use the same options ([`ZNIGHT005`](/reference/error-codes#znight005)).
-
 ### Apply decisions
 
-A decision on the controller is the default of its routes. A decision on a route **replaces** the
-controller's decision of the same group:
+A decorator on the controller applies to all its routes. A decorator on a route **replaces** it:
 
 ```ts
 @Controller('/notes')
@@ -85,26 +81,19 @@ export class StatusController {
 }
 ```
 
-- **The nearest decision wins.** The effective metadata of a route (`ctx.route.meta`, what
-  `Roles.get(ctx)` reads) is made of the controller's entries whose group the route does not decide,
-  then the route's entries. `@Public()` on `StatusController` and `@Roles(['admin'])` on its
-  `details` route give `{ roles: ['admin'] }`: that route is **not** public.
-- **One decision per group and target.** `@Public() @Roles(['admin'])` on the same method (or class)
-  is a build error:
+So `/status/details` is **not** public: it needs the `admin` role, and nothing else.
 
-  ```txt
-  ✗ ZNIGHT005: @Roles sets the "access" decision of ReportController.list, already set by @Public on the same target
-    --> test/fixtures/conflicting.controller.ts:13:3
-    = hint: Keep one of @Public, @Roles: the decorators of the "access" group are alternatives
-  ```
+Two decorators of the same group on the same method contradict each other, and fail the build:
 
-- A route decorator created without `group` is its own group, as before: the route value wins over
-  the controller value, key by key.
+```txt
+✗ ZNIGHT005: @Roles sets the "access" decision of ReportController.list, already set by @Public on the same target
+  --> test/fixtures/conflicting.controller.ts:13:3
+  = hint: Keep one of @Public, @Roles: the decorators of the "access" group are alternatives
+```
 
 ### Every route has a decision, checked at build time
 
-A route with no decision of a required group, neither on itself nor on its controller, fails
-`znight build`, `znight generate` and the Bun preload:
+If a route has no decision, neither on itself nor on its controller, the build fails:
 
 ```txt
 ✗ ZNIGHT023: Route DELETE /drafts (DraftController.remove) has no "access" decision
@@ -113,15 +102,13 @@ A route with no decision of a required group, neither on itself nor on its contr
   = hint: Add @Public(), @Authenticated() or @Roles(...) to the route or to DraftController
 ```
 
-The check covers every route as soon as the group is defined in your sources, even before any of
-its decorators is applied: adding `access.ts` to an existing application lists every route that
-needs a decision. Deny by default is a build error, not a pentest finding. The example compiles such
-a controller in `test/build-check.test.ts` with `compile()` from `@znight/compiler`.
+You get this check as soon as `access.ts` exists. In an existing application, add this file first: the build then
+lists all the routes that need a decision.
 
 ### Every decision is enforced, checked at boot
 
-A decision does nothing by itself: a guard must read it. The guard declares the decorators whose
-decisions it enforces with a static `enforces` array:
+A decorator does nothing by itself: a guard must read it. The guard lists the decorators that it enforces in
+`static enforces`:
 
 ```ts [src/auth/auth.guard.ts]
 import type { Lazy } from '@znight/core'
@@ -154,35 +141,22 @@ export class AuthGuard implements CanActivate {
 }
 ```
 
-`Public.get(ctx)` takes any `RouteMetaCarrier` (an object with an optional `route: { meta }`), not
-only an `HttpContext`: a helper typed `(ctx: RouteMetaCarrier) => boolean` reads the same decisions
-on the contexts of other transports that reuse route decorators.
+The `Authenticator` reads the credentials of the request: see [several strategies](#several-strategies).
 
-The `Authenticator` tries the credentials of the request: a bearer token, an API key or a session
-cookie (see [several strategies](#several-strategies)). Register the guard **globally**, so that it
-runs before the controller and route guards: `HttpPlugin.configure({ guards: [AuthGuard] })`. When
-`HttpPlugin` registers the routes, every route whose decision belongs to a required group (or to a
-group some guard enforces) must have a guard enforcing that group in its chain. Otherwise the boot
-fails with one error listing every route, which catches a forgotten `guards: [AuthGuard]` in a second
-entrypoint, a worker or a test:
+Register the guard for the whole application with `HttpPlugin.configure({ guards: [AuthGuard] })`. If you forget it,
+the application does not start, and the error lists the unprotected routes:
 
 ```txt
-ZNIGHT023: HttpPlugin: No guard enforces the required "access" group on 15 routes: GET /admin/notes (AdminController.all), GET /admin/export (AdminController.export), ...; no guard enforces the "rateLimit" group on 3 routes: POST /notes (NoteController.create), ...
+ZNIGHT023: HttpPlugin: No guard enforces the required "access" group on 15 routes: GET /admin/notes (AdminController.all), GET /admin/export (AdminController.export), ...
   hint: Register a guard declaring `static enforces` with the decorators of the "access" group (authenticated, public, roles), e.g. HttpPlugin.configure({ guards: [AuthGuard] })
   hint: Guards of the application enforcing the "access" group: AuthGuard
-  hint: Register a guard declaring `static enforces` with the decorators of the "rateLimit" group (rateLimit), e.g. HttpPlugin.configure({ guards: [RateLimitGuard] })
-  hint: Guards of the application enforcing the "rateLimit" group: RateLimitGuard
 ```
 
-- The `enforces` that counts is the one of the compiled guard class (or of the class of a global
-  guard instance): a guard replaced through `overrides` in a test keeps its declaration.
-- A test that deliberately runs without guards sets `enforcement: 'warn'` on the plugin (one warning
-  per group instead of the error). Do not use it in an application.
-- Routes served by other plugins (the OpenAPI document, for example) take their decisions from
-  their options, `meta: [Public.meta()]`, and are checked the same way.
+- **Routes of other plugins** need a decision too, such as the OpenAPI document. Give it in their options:
+  `meta: [Public.meta()]`.
+- **A test that runs without guards on purpose** sets `enforcement: 'warn'` on the plugin. Never do it in production.
 
-Keep the plugin configuration in one module, imported by `main.ts` and by the tests, so that every
-entrypoint enforces the same rules:
+Keep the options of the plugin in one file, which `main.ts` and the tests import. They then apply the same rules:
 
 ```ts [src/http.ts]
 import { HttpPlugin } from '@znight/http'
@@ -222,17 +196,22 @@ export function httpPlugin(): HttpPlugin {
 
 ### Other decisions
 
-Groups are not about access only. Any route decorator can be a decision of its own (`@RateLimit`,
-`@ApiVersion`, `@Tenant`...), with a guard that declares it in `enforces`: a route that uses the
-decorator without the guard in its chain then fails the boot. A group does not have to be
-`required`; see [rate limiting](#rate-limiting).
+You can use the same mechanism for other rules, such as a rate limit or a tenant. If a guard declares a decorator in
+`enforces`, a route that uses the decorator without the guard fails the boot. The group does not have to be
+`required`: see [rate limiting](#rate-limiting).
 
 ## Authentication
 
 ### JWT and OIDC resource server {#jwt}
 
-An API that receives access tokens from an identity provider (Auth0, Keycloak, Entra ID, Cognito,
-Zitadel...) verifies them with [`jose`](https://github.com/panva/jose): `npm install jose`.
+Your users sign in with an identity provider, such as Auth0, Keycloak, Entra ID or Cognito, and your API receives its
+tokens. Verify them with [`jose`](https://github.com/panva/jose):
+
+```sh
+npm install jose
+```
+
+::: code-group
 
 ```ts [src/config/auth.config.ts]
 import { Config, Env, Secret } from '@znight/config'
@@ -389,25 +368,30 @@ function toHttpError(error: unknown): HttpException {
 }
 ```
 
-- **Pin everything**: `algorithms`, `issuer` and `audience`. A token of another API of the same
-  identity provider must not open this one, and a token must never choose its algorithm (`alg:
-  none`, or HS256 signed with the public key).
-- **Challenges** follow RFC 6750: no token gives `401` with `WWW-Authenticate: Bearer realm="api"`,
-  an invalid one adds `error="invalid_token"`. A role the caller lacks is a `403` (the guard returns
-  `false`).
-- **An unreachable identity provider is a `503`**, never a `401`: clients would otherwise discard
-  valid tokens and send their users to log in again. In `jose` 6, `JWTExpired` is not a
-  `JWTClaimValidationFailed`: list it, or every expired token becomes a `503`.
-- Roles come from a claim (`roles` here; `realm_access.roles` on Keycloak, `cognito:groups` on
-  Cognito, `permissions` on Auth0): keep only the values your application knows.
-- In development, `AUTH_JWKS_FILE` points at a key set on disk: the example's
-  `scripts/dev-token.ts` creates a key pair once and prints tokens signed with it
-  (`--sub u-ada --roles editor`).
+:::
+
+What matters when you adapt it:
+
+- **Always set `algorithms`, `issuer` and `audience`.** Otherwise, a token made for another API opens yours, or a
+  token chooses its own algorithm.
+- **Answer `503` when the identity provider is down**, never `401`. A `401` makes your clients drop valid tokens and
+  sign their users out.
+- **Adapt the claim that holds the roles.** It is `roles` here, `realm_access.roles` on Keycloak, `cognito:groups` on
+  Cognito, and `permissions` on Auth0. Keep only the values that you know.
+- **In development**, the example signs its own tokens: `bun scripts/dev-token.ts --sub u-ada --roles editor`.
+
+The client receives:
+
+| Request                | Answer                                        |
+| ---------------------- | --------------------------------------------- |
+| Without token          | `401`, `WWW-Authenticate: Bearer realm="api"` |
+| With an invalid token  | `401`, with `error="invalid_token"` added     |
+| Without the right role | `403`                                         |
 
 ### API keys {#api-keys}
 
-Machine clients often use a static key. Keep only its SHA-256 digest and compare digests in constant
-time:
+A server that calls your API can use a static key. Keep only the SHA-256 digest of the key, and compare the digests in
+constant time:
 
 ```ts [src/auth/api-keys.ts]
 import type { AuthConfig } from '../config/auth.config.js'
@@ -442,17 +426,15 @@ export class ApiKeys {
 }
 ```
 
-Load the keys with [`@Secret`](/packages/config) (masked in logs and errors; Vault and AWS Secrets
-Manager loaders available), give each client a principal of its own so that it can be revoked alone,
-accept the current and the next key during a rotation (`EXPORT_API_KEYS=current,next`), and send
-`WWW-Authenticate: ApiKey header="x-api-key"` with the `401`. The export client holds the `exporter`
-role only: `@Roles(['admin', 'exporter'])` on `GET /admin/export` opens that route to it, and no
-other.
+- **Give each client its own identity and role.** You can then revoke one without the others. Here, the `exporter` role
+  only opens `GET /admin/export`.
+- **Rotate the keys without downtime.** Accept two of them for a while: `EXPORT_API_KEYS=current,next`.
+- **Load them with [`@Secret`](/packages/config)**, which hides them in logs and errors.
 
 ### Several strategies {#several-strategies}
 
-When an API accepts several kinds of credentials, try them in a fixed order. The first credentials
-the request carries decide, and a `401` lists every challenge:
+When your API accepts several kinds of credentials, try them in a fixed order. The first one that the request carries
+decides:
 
 ```ts [src/auth/authenticator.ts]
 import type { HttpContext } from '@znight/http'
@@ -507,16 +489,13 @@ function unauthorized(message: string): UnauthorizedException {
 }
 ```
 
-- An invalid bearer token is not retried as an API key or a session: the client meant the token.
-- A wrong API key is logged with the client address (`ctx.ip`, correct behind proxies with
-  `trustProxy`), never with the key.
-- A session cookie that no longer verifies (expired, signed with a retired secret, account removed)
-  is cleared, so that the browser stops sending it.
+- An invalid token gives a `401` at once, even if the request also has a valid API key.
+- A wrong API key is logged with the address of the client, never with the key itself.
+- A session cookie that is no longer valid is removed from the browser.
 
 ### The current user {#current-user}
 
-Store the caller in a **request-scoped** provider filled by the guard, and read it anywhere during
-the request:
+The guard stores the user in a **request-scoped** provider, which you can read anywhere during the request:
 
 ```ts [src/auth/request-user.ts]
 import type { Principal } from './principal.js'
@@ -546,10 +525,10 @@ export class RequestUser {
 }
 ```
 
-In a handler, the caller is a parameter: `@CurrentUser()` is a **custom parameter decorator**
-(`createParamDecorator` of `@znight/core`) whose resolver is a request-scoped provider reading
-`RequestUser`. The compiler checks every use: it must decorate a parameter of a route, and the
-parameter must accept a `Principal`.
+**In a handler**, receive the user as a parameter, with a
+[custom parameter decorator](/guide/custom-parameters):
+
+::: code-group
 
 ```ts [src/auth/current-user.ts]
 import type { ParamResolver } from '@znight/core'
@@ -609,19 +588,16 @@ export class MeController {
 }
 ```
 
-Controllers, guards and services are singletons. Handlers receive the caller with `@CurrentUser()`;
-guards and services inject `Lazy<RequestUser>` and call `get()` while handling a request. Injecting
-`RequestUser` directly into a singleton is a build error
-([`ZNIGHT003`](/reference/error-codes#znight003)): the singleton would keep the first caller
-forever. Unlike `ctx.state.get('user')`, the type is checked and every consumer is visible in the
-dependency graph. See [Custom parameter decorators](/guide/custom-parameters) for function
-resolvers, data arguments and GraphQL or messaging resolvers.
+:::
+
+**In a guard or a service**, inject `Lazy<RequestUser>`, and call `get()` during the request.
+
+`Lazy` is required, because a singleton lives longer than a request. If you inject `RequestUser` directly, the build
+fails ([`ZNIGHT003`](/reference/error-codes#znight003)). Otherwise, the service would keep the first user forever.
 
 ## Policies are guards {#policies}
 
-Authorization rules that need data (ownership, tenancy, sharing) are guards applied with
-`@UseGuard`. The policy, its repository and their scopes are bound and checked at build time like
-any provider:
+"Only the owner can edit this note" needs data. Write such a rule as a guard, and apply it with `@UseGuard`:
 
 ```ts [src/notes/note-owner.policy.ts]
 import type { Lazy } from '@znight/core'
@@ -670,18 +646,16 @@ export class NoteController {
 }
 ```
 
-- Answer `404` rather than `403` for resources the caller should not know about. An administrator
-  may read every note, so a change refused to them is a `403`.
-- A request-scoped policy is possible, but then the controller using it must be request-scoped too
-  ([`ZNIGHT003`](/reference/error-codes#znight003)): prefer a singleton policy with
-  `Lazy<RequestUser>`, as above.
-- Rules inside services (a background job has no HTTP context) are explicit domain checks, or a
-  method interceptor ([`@Intercept`](/guide/aop)) when the same rule wraps many methods.
+- **Answer `404` rather than `403`** when the user should not know that the resource exists.
+- **Keep the policy a singleton**, with `Lazy<RequestUser>` as above. If it is request-scoped, its controller must be
+  too.
+- **For a rule that also applies outside HTTP**, such as in a job, write the check in the service, or use a
+  [method interceptor](/guide/aop).
 
 ## Password hashing {#password-hashing}
 
-When the application signs its users in itself (most APIs leave that to an identity provider), hash
-passwords with scrypt from `node:crypto`, with the parameters recommended by OWASP:
+Prefer an identity provider if you can. If your application stores passwords itself, hash them with scrypt, from
+`node:crypto`, with the parameters recommended by OWASP:
 
 ```ts [src/security/password-hasher.ts]
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
@@ -803,20 +777,20 @@ function parse(stored: string): { params: Params; salt: Buffer; hash: Buffer } |
 }
 ```
 
-- Store the whole PHC string: it carries the parameters, so they can be raised later
-  (`needsRehash`) without breaking existing hashes. Stored parameters asking for absurd amounts of
-  memory or passes are refused instead of being run.
-- Limit the password length in the sign-in schema (`z.string().min(1).max(1024)`) and rate limit
-  the sign-in route: each attempt costs 128 MiB of memory and a few hundred milliseconds of CPU.
-- Bound the queue as well as the hashes running at once: past `MAX_WAITING` waiting hashes, a
-  sign-in gets `503` with `retry-after` at once, instead of queuing for minutes behind a flood of
-  attempts from many addresses. The controller passes `ctx.signal`, so a hash still waiting when
-  its client leaves is dropped and never run.
-- Lower-memory alternatives with the same strength (OWASP): N = 2^16 with r = 8 and p = 2, or
-  N = 2^15 with p = 3. Argon2id works too: `Bun.password` on Bun, the `argon2` package on Node.js.
+- **Store the whole string that it returns.** It contains the parameters, so you can raise them later: `needsRehash()`
+  tells which hashes to renew.
+- **Protect the sign-in route.** Each attempt costs 128 MiB of memory, and a few hundred milliseconds of CPU. Limit the
+  length of the password in your schema, and [the number of attempts](#sign-in-throttling).
+- **A flood of attempts is refused quickly.** When too many hashes wait (`MAX_WAITING`), the next sign-in gets a `503`
+  at once.
 
-The example signs the accounts of its web front-end in with it (`LOCAL_ACCOUNTS` holds the hashes
-printed by `scripts/hash-password.ts`):
+::: details With less memory, or with Argon2id
+OWASP gives the same strength to N = 2^16 with r = 8 and p = 2, and to N = 2^15 with p = 3.
+
+Argon2id also works: `Bun.password` on Bun, or the `argon2` package on Node.js.
+:::
+
+This is how the example checks a password:
 
 ```ts [src/session/accounts.ts (excerpt)]
   /** The account matching the credentials, or `undefined`. `signal`: the client left (`ctx.signal`). */
@@ -845,13 +819,14 @@ printed by `scripts/hash-password.ts`):
   }
 ```
 
-The answer and its timing are the same for an unknown name and a wrong password, and the only
-moment the password is known is the right one to upgrade its hash.
+- An unknown name and a wrong password give the same answer, in the same time. An attacker cannot guess which accounts
+  exist.
+- The hash is upgraded during the sign-in, the only moment when you know the password.
 
 ## Rate limiting {#rate-limiting}
 
-Limits belong at the edge first (load balancer, API gateway, WAF). In the application, a route
-decorator and a guard give per-route limits keyed by caller, with
+Limit requests in front of your application first, with your load balancer or your API gateway. For a limit per route
+and per user, use a route decorator and a guard, with
 [`rate-limiter-flexible`](https://github.com/animir/node-rate-limiter-flexible):
 
 ```ts [src/security/rate-limit.ts]
@@ -929,31 +904,32 @@ export function addressKey(ip: string | undefined): string {
 }
 ```
 
-- `RateLimit` is a decision group of its own (not required): routes without it are not limited.
-  Because `RateLimitGuard` enforces it, a route that uses `@RateLimit` without the guard in its chain
-  fails the boot instead of being silently unlimited.
-- The guard runs after `AuthGuard`: refused requests never consume a budget, and authenticated
-  callers are counted by principal. The example limits note creation (30 per minute and user), the
-  password sign-in (5 attempts per minute and address) and the webhook.
-- Anonymous callers are keyed by address, IPv6 ones by `/64` prefix (`addressKey`): a client
-  usually holds a whole `/64`, and keyed by full address it would get a fresh budget per address.
-  A per-address limit still lets a botnet spread its guesses against one account: the sign-in
-  route adds a [per-account throttle](#sign-in-throttling).
-- The memory store is per process. With several instances, use `RateLimiterRedis` (or another
-  shared store of the library) so that the limit holds across the fleet.
-- Behind a load balancer, `ctx.ip` is the load balancer unless `trustProxy` is set: every anonymous
-  client would share one budget.
+- **Who is counted?** A signed-in user by identity, and an anonymous client by address. An IPv6 client is counted by its
+  `/64` prefix, since it usually owns all the addresses of this prefix.
+- **Order.** The guard runs after `AuthGuard`, so a refused request does not count.
+- **Several instances.** The counters live in memory. Use `RateLimiterRedis` to share them.
+- **Behind a load balancer**, set [`trustProxy`](#cors-headers-and-proxies). Otherwise, all the clients have the same
+  address, and share one limit.
+- **You cannot forget the guard.** A route with `@RateLimit` and no `RateLimitGuard` fails the boot.
 
 ### Sign-in throttling {#sign-in-throttling}
 
-The per-address limit does not protect one account: a botnet sends a few guesses from each of
-thousands of addresses, and none of them reaches its limit. Counting failures per account instead
-brings the opposite problem: refusing an account after N failures lets anyone who knows a username
-lock its owner out. Following the OWASP
-[Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#protect-against-automated-attacks)
+To protect passwords, a limit per address is not enough: an attacker with thousands of addresses tries a few passwords
+from each. A limit per account is not good either: anyone could lock your users out, just by knowing their name.
+
+The example combines three mechanisms, following the OWASP cheat sheets on
+[authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#protect-against-automated-attacks)
 and
-[Credential Stuffing](https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html)
-cheat sheets, the example combines a budget per client, a queue per account and a device cookie:
+[credential stuffing](https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html):
+
+1. **A limit per account and client.** After 5 failures, this client gets a `429` for this account, for 15 minutes.
+2. **A queue per account.** After 3 failures from any client, attempts on this account run one at a time: every 250 ms
+   at first, and up to every 4 seconds. An attacker is slowed down, whatever the number of addresses, and the account
+   is never locked.
+3. **A device cookie.** A browser that already signed in to the account skips the queue. Failures of other clients never
+   block it.
+
+::: code-group
 
 ```ts [src/security/sign-in-throttle.ts]
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -1181,43 +1157,36 @@ function tooMany(message: string, ms: number): TooManyRequestsException {
   }
 ```
 
-- **Per account and client**, a hard budget: 5 failures, then `429` with `retry-after` for that
-  client on that account, until 15 minutes after the last failure. The client is the address (an
-  IPv6 `/64`), or the **device** when the request carries a valid `__Host-device` cookie for the
-  submitted name. A successful sign-in sets that cookie (signed, `HttpOnly`, 180 days, kept across
-  sign-outs), so failures from a shared address (a NAT, an office or café network, a shared `/64`)
-  never refuse a browser the user signed in from. A successful sign-in resets the budget of its
-  client. An attempt is counted when it starts, so a burst of parallel requests cannot overspend
-  the budget, and given back when it fails for another reason (hasher busy, client gone).
-- **Per account**, a queue: past 3 failures from any client, the attempts of clients without a
-  device cookie take turns, one every 250 ms, doubling up to one every 4 seconds. Each attempt
-  reserves its slot when it starts, so parallel requests from many addresses are spread out, not run
-  at once: whatever its number of addresses, a botnet gets at most one guess per interval on the
-  account (900 an hour at the cap). An attempt that would wait more than 4 seconds gets `429` with a
-  `retry-after` of a few seconds: the account itself is never locked, and known devices skip the
-  queue. A success does not reset the queue: otherwise the attacker would start afresh each time the
-  user signs in. The wait happens before the hash, so it holds no hasher slot, and it stops when the
-  client leaves.
-- The keys are the **submitted name**, whether an account has it or not, and the throttle never
-  looks the account up: an unknown name gets the same `401`, the same `429` and the same delays as a
-  known one (the decoy hash of `Accounts` covers the hash itself).
-- Memory is bounded: each counter expires 15 minutes after its last failure, and each store keeps at
-  most 10,000 keys, dropping the least recently failed one first. Under a flood of names, an evicted
-  pair gets a fresh budget; an attacker able to cause that already holds enough addresses to ignore
-  the pair budget.
-- What remains: while an account is under attack, a user signing in from a **new** device (or after
-  clearing cookies) may get `429` and have to retry, and a client sharing the address of an attacker
-  shares its per-address `@RateLimit` too (5 attempts a minute, any account). A few hundred guesses an
-  hour on one account are still guesses: monitor failed sign-ins (logs, metrics), and add a second
-  factor, or a challenge on accounts under attack, when that matters.
-- The counters live in the memory of one process. With several instances, keep them in a shared
-  store such as Redis (`INCR` and `PEXPIRE` per key, or `RateLimiterRedis` of
-  `rate-limiter-flexible`), or each instance gives the attacker a budget of its own.
+:::
+
+**What it does not solve:**
+
+- **An attack is slowed down, not stopped.** An attacker can still try up to 900 passwords an hour on one account.
+  Monitor the failed sign-ins, and add a second factor when it matters.
+- **A user on a new device may have to retry** while their account is under attack.
+- **The counters live in memory.** With several instances, keep them in Redis. Otherwise, the attacker gets a separate
+  limit on each one.
+
+::: details The details, if you adapt it
+
+- **The client** is its address, or its device when the request has a valid device cookie for this name. The cookie is
+  signed, `HttpOnly`, and lasts 180 days, even after a sign-out.
+- **An attempt counts when it starts**, so parallel requests cannot exceed the limit. It is given back when it fails
+  for another reason, such as a client that leaves.
+- **A successful sign-in** resets the limit of its client, but not the queue. Otherwise, the attacker would start again
+  each time the user signs in.
+- **An attempt that would wait more than 4 seconds** gets a `429` with a short `retry-after`. The wait happens before
+  the hash, so it uses no memory.
+- **Unknown names are treated like the others**: same answers, same delays.
+- **Memory is limited.** Counters expire after 15 minutes, and each store keeps at most 10,000 of them.
+  :::
 
 ## Webhook signatures {#webhooks}
 
-A webhook sender signs the exact bytes of the body. The route is public (there is no user) and a
-guard checks the signature before anything parses the body:
+A webhook has no user: the sender signs the body instead. The route is public, and a guard checks the signature before
+the body is parsed:
+
+::: code-group
 
 ```ts [src/security/webhook-signature.guard.ts]
 import type { CanActivate, HttpContext } from '@znight/http'
@@ -1281,20 +1250,22 @@ export class WebhookController {
 }
 ```
 
-- Sign the **raw bytes**: re-serialising a parsed body changes key order and whitespace.
-  `ctx.rawBody()` keeps the bytes for the `@Body()` parameter, which is parsed after the guards.
-- The timestamp is part of the signed text and must be recent, so a captured request cannot be
-  replayed later. Within the window, process each event once: the example's `BillingLedger` keeps
-  the ids it processed.
-- Compare with `timingSafeEqual` after a length check (it throws on different lengths).
+:::
+
+- **Check the raw bytes**, with `ctx.rawBody()`. If you serialise a parsed body again, the order of its keys and its
+  spaces change, and so does the signature. `@Body()` still works afterwards.
+- **Refuse old requests.** The signature covers a timestamp, which must be recent. Nobody can then send a captured
+  request again later.
+- **Process each event once.** The same event can arrive twice within this time. The example keeps the ids that it has
+  processed.
+- **Compare with `timingSafeEqual`**, after a check of the lengths, because it throws when they differ.
 
 ## CSRF {#csrf}
 
-APIs authenticated with bearer tokens or API keys need nothing: browsers never attach these headers
-by themselves. CSRF only concerns **cookie authentication**. The web front-end of the example signs
-in with a password (`POST /session`) and receives two cookies (and a
-[device cookie](#sign-in-throttling)), set with the [cookie helpers](/guide/http#cookies) of
-`@znight/http`:
+**You need this only if you authenticate with cookies.** Browsers send cookies by themselves, even when another site
+makes the request. They never do it with a token or an API key in a header.
+
+When a user signs in, the example sets two cookies, with the [cookie helpers](/guide/http#cookies) of `@znight/http`:
 
 ```ts [src/session/session-cookies.ts (excerpt)]
 /**
@@ -1320,15 +1291,14 @@ export const CSRF_COOKIE = '__Host-csrf'
   }
 ```
 
-- `__Host-session` is signed with `cookies.secrets` (`SESSION_SECRETS`), `HttpOnly` and
-  `SameSite=Strict`. Its value carries the account, an expiry (a signature does not cover any) and a
-  random CSRF token.
-- `__Host-csrf` carries the same token, readable by the pages of the origin. `POST /session` and
-  `GET /session` also return it, for a front-end on another host, which cannot read the cookie.
-- The `__Host-` prefix makes browsers require `Secure`, `Path=/` and no `Domain`: a sibling
-  subdomain cannot set or shadow these cookies.
+- **`__Host-session`** identifies the user. It is signed, and your pages cannot read it (`HttpOnly`). It contains the
+  account, an expiry date and a random CSRF token.
+- **`__Host-csrf`** contains the same CSRF token, and your pages can read it. `POST /session` and `GET /session` return
+  it too, for a front-end on another host.
 
-A global guard, registered after `AuthGuard`, then refuses forged requests:
+With the `__Host-` prefix, the browser refuses a cookie set by another subdomain.
+
+A global guard, registered after `AuthGuard`, then refuses the requests made by other sites:
 
 ```ts [src/security/csrf.guard.ts]
 import type { Lazy } from '@znight/core'
@@ -1385,19 +1355,20 @@ function safeEqual(a: string, b: string): boolean {
 }
 ```
 
-- **Fetch metadata first.** An unsafe request marked `Sec-Fetch-Site: cross-site` (or, from an older
-  browser, carrying a foreign `Origin`) is a `403`, unless it comes from one of the CORS origins. It
-  covers the anonymous sign-in too: a page of another site cannot sign its visitor into the
-  attacker's account (login CSRF).
-- **Then the double submit.** A cookie-authenticated request echoes the token in `x-csrf-token`. A
-  page of another site cannot read it, and the token is bound to the signed session: a token copied
-  from another session, or a cookie tossed from a sibling subdomain, does not match. `same-site`
-  requests (your other subdomains) need the token too.
-- CORS does not replace this guard: a request from a denied origin is still served, only its page
-  cannot read the answer.
-- Signed cookies give integrity, not revocation. Signing out clears the cookies, but a copied session
-  cookie stays valid until its signed expiry (`SESSION_MAX_AGE`): keep sessions short, rotate
-  `SESSION_SECRETS` to end them all, or keep sessions in a server-side store.
+It makes two checks:
+
+1. **Where does the request come from?** The browser says it, in `Sec-Fetch-Site` or `Origin`. A request that changes
+   data from another site is refused with a `403`, unless this site is in your CORS origins. This also protects the
+   sign-in.
+2. **Does it know the token?** The front-end must send the CSRF token in the `x-csrf-token` header. Another site cannot
+   read it, and the token of another session does not work.
+
+Two common mistakes:
+
+- **CORS does not protect you here.** A request from a refused origin is still executed. Only its answer is hidden from
+  the page.
+- **Signing out does not revoke a session.** It removes the cookies, but a stolen copy still works until it expires
+  (`SESSION_MAX_AGE`). Keep sessions short, or store them on the server. To end them all, change `SESSION_SECRETS`.
 
 ## CORS, headers and proxies {#cors-headers-and-proxies}
 
@@ -1412,50 +1383,51 @@ HttpPlugin.configure({
 })
 ```
 
-- **CORS** preflights are answered by the pipeline, before routing and guards, identically on the
-  four adapters; replies to allowed origins (errors included) get the CORS headers. Details:
-  [CORS](/packages/http#cors).
-- **Security headers** are on by default (`content-security-policy: default-src 'none';
-  frame-ancestors 'none'`, `x-frame-options: DENY`, `x-content-type-options: nosniff`,
-  `referrer-policy: no-referrer`), and lose to any header your code sets. Details:
+- **`cors`** lists the sites whose pages may read your answers. See [CORS](/packages/http#cors).
+- **`securityHeaders`** is on by default, with strict values made for an API. A header that your code sets wins. See
   [security headers](/packages/http#security-headers).
-- **`trustProxy`** gives the real `ctx.ip` and `ctx.protocol` behind proxies, as a number of hops or
-  the addresses of the proxies. Details: [behind a proxy](/packages/http#behind-a-proxy).
+- **`trustProxy`** gives the real address of the client in `ctx.ip`. Set it when your application runs behind a load
+  balancer. See [behind a proxy](/packages/http#behind-a-proxy).
 
-The example reads its origins and proxies from the configuration (`CORS_ORIGINS`,
-`TRUSTED_PROXIES`, see `src/http.ts` above), with `credentials: true` for the session cookie and
-`cache-control: no-store` because every answer depends on the caller.
+### Common mistakes {#common-mistakes}
 
-Common mistakes:
+Znight refuses these at boot:
 
-| Mistake                                                          | Consequence                                                                    | Fix                                                                              |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `origin: 'https://app.example.com/'` (path or trailing slash)    | Never matches what browsers send: refused at boot (ZNIGHT005)                  | Write the origin exactly: scheme, host, port when not the default                |
-| `origin: '*'` with `credentials: true`                           | Browsers refuse it: refused at boot                                            | List the origins                                                                 |
-| `/example\.com$/` or `/^https:\/\/a\|b$/`                        | `evil-example.com` matches: refused at boot (anchors around every alternative) | `/^https:\/\/(?:a\|b)\.example\.com$/`                                           |
-| Treating CORS as access control                                  | `curl` and servers ignore CORS                                                 | Guards decide access; CORS only decides what a page may read                     |
-| The `cors` option and a CORS middleware (Fastify, Express, Hono) | Duplicated or contradictory headers                                            | Use one of them                                                                  |
-| `trustProxy: true`                                               | Any client chooses its `ctx.ip`: refused at boot                               | A hop count, or the proxies' addresses (`['loopback', 'private']`)               |
-| No `trustProxy` behind a load balancer                           | `ctx.ip` is the load balancer: IP limits and audit logs are wrong              | Set it to match the infrastructure                                               |
-| An HTML route with the default CSP                               | The page renders without scripts and styles                                    | Set its own `@Header('content-security-policy', ...)`                            |
-| HSTS from the application                                        | Usually set twice, or on plain `http://`                                       | Prefer the TLS terminator; `hsts: true` only when the application terminates TLS |
+| Mistake                                | Why                                  | Write instead                                       |
+| -------------------------------------- | ------------------------------------ | --------------------------------------------------- |
+| `origin: 'https://app.example.com/'`   | Browsers send no trailing slash      | `'https://app.example.com'`                         |
+| `origin: '*'` with `credentials: true` | Browsers refuse it                   | The list of the origins                             |
+| `origin: /example\.com$/`              | It also matches `evil-example.com`   | `/^https:\/\/(?:a\|b)\.example\.com$/`              |
+| `trustProxy: true`                     | Any client could choose its `ctx.ip` | The number of proxies, or `['loopback', 'private']` |
+
+It cannot see these:
+
+| Mistake                                | Consequence                                   | Fix                                                           |
+| -------------------------------------- | --------------------------------------------- | ------------------------------------------------------------- |
+| No `trustProxy` behind a load balancer | Limits and logs see one address for everybody | Set it                                                        |
+| CORS used as access control            | `curl` and servers ignore CORS                | Use guards                                                    |
+| `cors`, plus a CORS middleware         | Headers sent twice                            | Keep one of them                                              |
+| An HTML page with the default headers  | No script nor style is loaded                 | `@Header('content-security-policy', ...)` on this route       |
+| HSTS set by the application            | Often sent twice, or over plain HTTP          | Set it where TLS ends. `hsts: true` if it is your application |
 
 ## Secrets and logs {#secrets}
 
-- Read secrets with [`@Secret`](/packages/config) (masked whenever the config object is logged,
-  serialised or printed in an error) and load them from Vault, AWS Secrets Manager, Google Cloud
-  Secret Manager, Azure Key Vault or OCI Vault with the
-  [`@znight/config` loaders](/packages/config#secret-stores).
-- Never log credentials. Znight's request logs do not include headers; when you log headers or
-  request objects yourself, redact them, as the example's `main.ts` does:
-  `ObservabilityPlugin.configure({ logging: { redact: ['*.headers.authorization', '*.headers.cookie', '*.headers["x-api-key"]', '*.headers["x-signature"]'] } })`.
-- Rotate keys without downtime: accept the next and the current key during the rotation window, as
-  the API key list and the signed cookie secrets do.
+- **Declare secrets with [`@Secret`](/packages/config)**, which hides them in logs and errors. You can load them from
+  [Vault, AWS, Google Cloud, Azure or OCI](/packages/config#secret-stores).
+- **Never log credentials.** Znight does not log the headers. If you do, redact them:
+
+  ```ts
+  ObservabilityPlugin.configure({
+    logging: { redact: ['*.headers.authorization', '*.headers.cookie', '*.headers["x-api-key"]'] },
+  })
+  ```
+
+- **Rotate keys without downtime**: accept the current and the next one for a while.
 
 ## Auditing access {#access-audit}
 
-`HttpPlugin.routes` lists every route with its **effective** metadata and its guard chain. Snapshot
-it, and every pull request that changes who can call what shows up in the diff:
+`HttpPlugin.routes` lists all the routes, with their decisions and their guards. Take a snapshot of it in a test. Each
+pull request that changes who can call what then shows it in its diff:
 
 ```ts [test/access-matrix.test.ts]
 import { HttpPlugin } from '@znight/http'
@@ -1512,9 +1484,8 @@ POST /webhooks/billing → public, 120 per 60 s [AuthGuard, RateLimitGuard, Csrf
 
 ## Testing authenticated routes {#testing}
 
-Keep the real guard and mint real tokens with a test key pair: the tests then cover the token
-checks too. The example keeps the real key fetching as well: a local HTTP server
-(`test/support/jwks-server.ts`) stands in for the identity provider and serves the public key set.
+Keep the real guard, and create real tokens with a key made for the tests. Your tests then cover the check of the
+tokens too:
 
 ```ts [test/support/tokens.ts (excerpt)]
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from 'jose'
@@ -1552,10 +1523,8 @@ export function mintToken(claims: TestClaims): Promise<string> {
 }
 ```
 
-The same file forges what an attacker would send: an `alg: none` token, an HS256 token signed with
-the public key, a token signed by another key pair under the same `kid`. The test application is
-the one of `main.ts` (`httpPlugin()`: the real guards), configured with `inline()` values, its key
-set URL pointing at the local identity provider that `testJwksServer()` starts once per test process:
+The test application uses the `httpPlugin()` of `main.ts`, so it has the real guards. A small local server plays the
+identity provider, and gives the public key:
 
 ```ts [test/support/app.ts (excerpt)]
 export async function createTestApp({ env = {}, http = httpPlugin(), logs, ...options }: TestAppSetup = {}) {
@@ -1620,18 +1589,20 @@ it('only editors create notes', async () => {
 })
 ```
 
-Worth a test each, all in the example: a token for another audience or issuer, `alg: none`, an
-HS256 token signed with the public key, a key set that cannot be fetched (`503`), an API key, another
-user's note (`404`), a missing or foreign CSRF token, a tampered webhook body, and the access matrix.
-Use `enforcement: 'warn'` only in tests that deliberately boot without guards.
+Write a test for each of these cases. They are all in the example:
+
+- **tokens**: another audience or issuer, `alg: none`, an HS256 token signed with the public key, an identity provider
+  that does not answer (`503`);
+- **access**: the note of another user (`404`), an API key, the snapshot of the routes;
+- **requests**: a missing CSRF token, the token of another session, a webhook whose body was changed.
 
 ## Not included
 
-These are left to your application, a library, or the infrastructure: login flows beyond a password
-form (authorization code, PKCE, refresh tokens, MFA, password reset), server-side session stores,
-OAuth2 and OIDC clients, SAML, WebAuthn, built-in rate limiting, per-route CORS, the `Forwarded`
-header, request signing and mTLS (terminate TLS at the proxy). A `@znight/security` package will be
-considered once the same authenticator code is copied across several real applications, or when
-features need types owned by the framework (a principal propagated to message consumers, for
-example). It would be built on the primitives of this page; the [roadmap](/roadmap#considered) lists
-the criteria.
+Use a library or your infrastructure for these:
+
+- **Sign-in flows**: OAuth2 and OIDC clients, refresh tokens, multi-factor authentication, password reset, SAML,
+  WebAuthn.
+- **Sessions** stored on the server.
+- **HTTP**: CORS per route, the `Forwarded` header, mTLS.
+
+The [roadmap](/roadmap#considered) says when a `@znight/security` package would make sense.

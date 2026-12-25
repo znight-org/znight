@@ -4,15 +4,26 @@ description: Build an HTTP API with @znight/http - controllers and routes, param
 
 # Controllers and routes
 
-`@znight/http` serves your controllers on the built-in `node:http` server, Fastify, Express or Hono,
-with the same behaviour on every adapter, on Node.js 24+ and Bun 1.3+. The compiler reads every
-route at build time (paths, parameters and their types, schemas, guards) and generates the code that
-extracts, coerces and validates the inputs: a malformed path or an untyped parameter is a build
-error, not a surprise on the first request.
+A controller is a class whose methods answer HTTP requests:
 
-This page shows how to write an API. The [package reference](/packages/http) lists every decorator,
-option and adapter; [Validation](./validation), [Files and streaming](./files-and-streaming) and
-[Security](./security) cover the rest of the HTTP features.
+```ts
+@Controller('/users')
+export class UserController {
+  constructor(private readonly users: UserService) {}
+
+  @Get('/:id')
+  get(@Param('id') id: number) {
+    return this.users.findById(id)
+  }
+}
+```
+
+The compiler checks the routes at build time: a malformed path or a parameter of an unsupported type is a
+build error. It then generates the code that reads, converts and validates the inputs.
+
+This page shows how to write an API. The [package reference](/packages/http) lists every decorator, option
+and adapter. [Validation](./validation), [Files and streaming](./files-and-streaming) and
+[Security](./security) have their own guides.
 
 ## Set up the plugin {#setup}
 
@@ -32,16 +43,19 @@ const app = await createApplication({
 await app.start() // SIGINT / SIGTERM: stop accepting connections, drain in-flight requests, close
 ```
 
-**Choose an adapter.** Without `adapter`, the built-in `node:http` server serves the routes: no
-dependency, and enough for most APIs. Pick Fastify, Express or Hono when you already have middleware
-or an instance to reuse, or on Bun for Hono's `Bun.serve()`. Routes, validation, errors, cookies,
-CORS and event streams behave the same everywhere: the [adapters table](/packages/http#adapters)
-lists what each one adds.
+### Choose an adapter {#adapters}
+
+Your routes behave the same on every adapter, so you can change your mind later.
+
+- **Built-in `node:http`**, the default: no dependency, and enough for most APIs.
+- **Fastify, Express**: when you have middleware, plugins or an instance to reuse.
+- **Hono**: the same, and it runs on `Bun.serve()` on Bun.
+
+The [adapters table](/packages/http#adapters) lists what each one adds.
 
 ## Controllers and routes {#controllers}
 
-A controller is a provider whose decorated methods are routes. Like every provider, it is found by
-the compiler: export it, there is no list to add it to.
+Export the class, and the compiler finds it. There is no list of controllers.
 
 ```ts
 import { Body, Controller, Delete, Get, HttpResponse, NotFoundException, Param, Post, Query } from '@znight/http'
@@ -75,26 +89,35 @@ export class UserController {
 }
 ```
 
-- **Paths** are static segments, `:name` parameters and a trailing `*` wildcard. Anything else
-  (regular expressions, optional segments), a duplicate method and path, or a `:param` without its
-  `@Param()` is [`ZNIGHT007`](/reference/error-codes#znight007) at build time. The most specific
-  route wins: static, then `:param`, then `*`.
-- **Paths can use constants**: ``@Controller(`${API_V1}/users`)`` is evaluated at build time.
-- **Methods you do not write**: `HEAD` is served for every `GET` route; an unknown path answers
-  `404`, a known path with another method `405` with `allow`, and an unmatched `OPTIONS` `204`.
-- **Trailing slashes** follow the `trailingSlash` option: `'strict'` (the default: `/users/` is not
-  `/users`), `'ignore'` or `'redirect'` (a same-origin `308`).
-- **Raw paths.** Routes match the request path as sent: dot segments are not resolved
-  (`/files/a/../b` gives `ctx.params['*'] = 'a/../b'`). Never build a file path from a parameter
-  without the `root` option of [`HttpResponse.file()`](./files-and-streaming#downloads).
-- A controller is a singleton by default; `@Controller({ path, scope: 'request' })` creates one per
-  request.
+### Paths {#paths}
+
+A path is made of static segments, `:name` parameters and an optional `*` at the end. The most specific
+route wins: static, then `:name`, then `*`.
+
+The compiler rejects ([`ZNIGHT007`](/reference/error-codes#znight007)) a regular expression, an optional
+segment, two routes with the same method and path, and a `:name` without its `@Param()`.
+
+Constants work: ``@Controller(`${API_V1}/users`)`` is evaluated at build time.
+
+::: details Trailing slashes, HEAD, OPTIONS, 404 and 405
+
+- **Trailing slashes.** `/users/` is not `/users`. Change it with the `trailingSlash` option: `'ignore'`,
+  or `'redirect'` (a `308`).
+- **`HEAD`** is served for every `GET` route.
+- **Unknown path**: `404`. **Known path, other method**: `405`, with the `allow` header.
+- **`OPTIONS`** without a route: `204`.
+  :::
+
+::: warning Never build a file path from a parameter
+Routes match the path as the client sent it: `/files/a/../b` gives `ctx.params['*'] = 'a/../b'`. Use the
+`root` option of [`HttpResponse.file()`](./files-and-streaming#downloads), which refuses to leave its
+directory.
+:::
 
 ## Parameters and coercion {#parameters}
 
-Path, query and header values are strings on the wire. Znight coerces them from the **declared
-parameter type**, in generated code: `string`, `number`, `boolean`, `bigint`, `Date`, literal unions,
-enums, branded primitives and arrays of those (`T[]` also accepts a single value).
+Path, query and header values arrive as strings. Znight converts them to the **declared type** of the
+parameter:
 
 ```ts
 @Get('/reports')
@@ -106,27 +129,29 @@ reports(
 ) {}
 ```
 
-- An invalid value answers `400 Bad Request` naming the parameter. A `Date` must carry its offset
-  (`2024-01-02T10:00:00` alone would depend on the server time zone) and exist (`2024-02-30` is
-  refused).
-- A parameter with a default value, `?` or `| undefined` may be absent: `undefined` is injected, so
-  default values apply.
-- A type that cannot come from a string (an object on `@Param()` or `@Headers()`) is a build error
-  ([`ZNIGHT007`](/reference/error-codes#znight007)). For structured inputs, use a schema:
-  [Validation](./validation).
+- **Supported types**: `string`, `number`, `boolean`, `bigint`, `Date`, literal unions, enums, and arrays
+  of those. An array also accepts a single value.
+- **Invalid value**: `400 Bad Request`, naming the parameter.
+- **Missing value**: accepted when the parameter has a default value, a `?` or `| undefined`. Otherwise,
+  `400`.
+- **Dates** must include their offset, because `2024-01-02T10:00:00` alone depends on the time zone of the
+  server. `2024-02-30` is refused.
+- **Objects** need a schema ([Validation](./validation)). An object on `@Param()` or `@Headers()` without
+  one is a build error ([`ZNIGHT007`](/reference/error-codes#znight007)).
 
-The [parameter decorators table](/packages/http#parameters) lists the rest: `@Headers()`,
-`@Cookie()`, `@UploadedFile()`, `@Ctx()`, and the `@Req()` / `@Res()` escape hatches. Your own
-parameter decorators (`@CurrentUser()`) are [custom parameter decorators](./custom-parameters).
+The [reference](/packages/http#parameters) lists every parameter decorator, including `@Cookie()`,
+`@UploadedFile()` and `@Ctx()`. To write your own, such as `@CurrentUser()`, see
+[Custom parameter decorators](./custom-parameters).
 
 ## Request bodies {#request-bodies}
 
-A route declaring `@Body()` (or an upload parameter) gets its body parsed by Znight, identically on
-every adapter, after the guards and before the interceptors: an unauthenticated client never makes
-the server parse a large body. JSON, text, URL-encoded forms and multipart forms are recognised by
-their `content-type` ([table](/packages/http#request-bodies)); anything else arrives as bytes.
+With `@Body()` or an upload parameter, Znight parses the body for you, from its `content-type`: JSON,
+text, URL-encoded or multipart. Anything else arrives as bytes
+([table](/packages/http#request-bodies)).
 
-Other routes read the body only when they need it:
+Guards run before the body is read, so an unauthenticated client never makes the server parse a large one.
+
+To read the body yourself, use the request context:
 
 ```ts
 @Post('/webhooks/payments')
@@ -138,19 +163,30 @@ async payment(@Ctx() ctx: HttpContext) {
 }
 ```
 
-`ctx.parseBody()` parses lazily, `ctx.rawBody()` gives the bytes (webhook signatures: see the
-[recipe](./security#webhooks)), `ctx.bodyStream()` a Web stream, nothing buffered
-([large files](./files-and-streaming#large-files)).
+| Method             | Gives you                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `ctx.rawBody()`    | The exact bytes, for a [webhook signature](./security#webhooks)                       |
+| `ctx.parseBody()`  | The parsed body, on demand                                                            |
+| `ctx.bodyStream()` | A Web stream, without buffering, for [large files](./files-and-streaming#large-files) |
 
-**Limits.** A body above the limit answers `413`: 1 MiB by default (plugin `bodyLimit`), raised or
-lowered per route or controller with `@BodyLimit('10mb')`. A compressed body (`content-encoding`
-other than `identity`) answers `415`.
+**Size limit.** A body above 1 MiB is answered with `413`. Change the limit for the application with the
+`bodyLimit` option, or for a route or a controller with `@BodyLimit('10mb')`.
+
+**Compressed bodies** are refused with `415`.
 
 ## Responses and status codes {#responses}
 
-Return a value and Znight serialises it: objects and arrays as JSON, strings as `text/plain`, bytes
-as `application/octet-stream`, `undefined` as an empty `204`. The complete mapping, streams and Web
-`Response` included, is in the [responses table](/packages/http#responses).
+Return a value, and Znight serialises it:
+
+| You return            | The client receives        |
+| --------------------- | -------------------------- |
+| An object or an array | JSON                       |
+| A string              | `text/plain`               |
+| Bytes                 | `application/octet-stream` |
+| `undefined`           | `204`, without a body      |
+
+Streams and Web `Response` objects work too ([full table](/packages/http#responses)). The status is `201`
+for a `POST`, `204` without a body, and `200` otherwise.
 
 Use `HttpResponse` when the status or the headers depend on the outcome:
 
@@ -171,14 +207,15 @@ archive(@Param('id') id: number) {
 }
 ```
 
-The default status is `201` for `POST`, `204` without a body and `200` otherwise. `@HttpCode()` wins
-over `HttpResponse.status`, which wins over the default. Headers set by `HttpResponse` win over
-`ctx.setHeader()`, which wins over `@Header()`.
+When several of them set the same thing, the first of these wins:
+
+- **status**: `@HttpCode()`, `HttpResponse`, the default;
+- **a header**: `HttpResponse`, `ctx.setHeader()`, `@Header()`.
 
 ## Errors {#errors}
 
-Throw an `HttpException` (or a subclass: `NotFoundException`, `ConflictException`...) for an
-expected failure:
+For an expected failure, throw an `HttpException` or one of its subclasses, such as `NotFoundException`
+or `ConflictException`:
 
 ```ts
 import { HttpException, NotFoundException } from '@znight/http'
@@ -191,16 +228,17 @@ throw new HttpException(409, 'Email already used', { field: 'email' })
 { "statusCode": 409, "error": "Conflict", "message": "Email already used", "details": { "field": "email" } }
 ```
 
-Any other error becomes `{ "statusCode": 500, "error": "Internal Server Error" }`: its message is
-only sent with `exposeErrors: true` (development), and the error is logged and reported to the
-`error:report` hook ([report errors](./plugins#report-errors-error-report)).
+Any other error is answered with `{ "statusCode": 500, "error": "Internal Server Error" }`. The client
+never sees its message, unless you set `exposeErrors: true` in development. The error is logged, and sent to
+your [error reporter](./plugins#report-errors-error-report) if you have one.
 
 ### Map domain errors {#exception-mappers}
 
-Services should not know about HTTP. Let them throw domain errors, and turn those into responses in
-one place with an **exception mapper**: a provider whose `map(error, ctx)` returns an
-`HttpException`, an `HttpResponse`, a Web `Response`, or `undefined` to let the next mapper (then
-the default rendering) handle it. From the `rest-api` example:
+Services should not know about HTTP. Let them throw domain errors, and turn those into responses in one
+place: an **exception mapper**.
+
+A mapper is a provider with a `map(error, ctx)` method. It returns an `HttpException` or a response, or
+`undefined` to leave the error to the next mapper. From the `rest-api` example:
 
 <!-- sample: examples/rest-api/src/shared/domain-error.mapper.ts -->
 
@@ -246,15 +284,14 @@ export class DomainErrorMapper implements ExceptionMapper {
 ```
 
 Register it with `HttpPlugin.configure({ exceptionMappers: [DomainErrorMapper] })`. Mappers see every
-error of the pipeline, guards and the `404` / `405` answers included. In the
-[data access guide](./data-access#drizzle), the repositories behind these errors run on Drizzle.
+error, including those thrown by guards and the `404` of an unknown path.
 
 ## Guards and interceptors {#guards-and-interceptors}
 
-A **guard** decides whether a request may proceed: `canActivate(ctx)` returns `true`, or anything
-else for a `403` (throw an `HttpException` for another status). Apply it with `@UseGuard()` on a
-controller or a route, or globally with the `guards` option; global guards run first, then the
-controller's, then the route's.
+### Guards {#guards}
+
+A **guard** decides whether a request may proceed. `canActivate(ctx)` returns `true` to let it through.
+Anything else is answered with `403`; throw an `HttpException` for another status.
 
 ```ts
 import { type CanActivate, type HttpContext, UseGuard } from '@znight/http'
@@ -273,14 +310,21 @@ export class ApiKeyGuard implements CanActivate {
 export class AdminController {}
 ```
 
-Guards are providers, so they inject services and config classes, and the
-[scope rules](./scopes#rules-between-scopes) apply to them. For access control, do not scatter guards:
-declare an access decision on every route (`@Public()`, `@Roles(...)`), checked at build time and at
-boot. The [Security guide](./security#route-decisions) builds authentication and authorization on
-those [route decisions](/packages/http#route-metadata-and-decisions).
+Apply a guard to a route or a controller with `@UseGuard()`, or to every route with the `guards` option of
+the plugin. Global guards run first, then those of the controller, then those of the route.
 
-An **interceptor** wraps the handler, after the guards: global, then controller, then route, the
-first being the outermost. `next()` resolves with the handler result, before serialisation:
+A guard is a provider: it can inject services and config classes.
+
+::: tip For access control, use route decisions
+Scattered guards are easy to forget. Declare an access decision on every route instead, such as
+`@Public()` or `@Roles('admin')`: a route without one fails the build. See
+[Security](./security#route-decisions).
+:::
+
+### Interceptors {#interceptors}
+
+An **interceptor** wraps the handler, after the guards. `next()` gives the result of the handler, before
+it is serialised:
 
 ```ts
 import type { CallHandler, HttpContext, HttpInterceptor } from '@znight/http'
@@ -298,16 +342,15 @@ export class TimingInterceptor implements HttpInterceptor {
 }
 ```
 
-Apply it with `@UseInterceptor(TimingInterceptor)` or the `interceptors` option. HTTP interceptors
-see the request (the data access guide runs
-[a whole request in one transaction](./data-access#transactions) with one); for cross-cutting
-behaviour on any provider method (caching, retries, logging), use [method interceptors](./aop)
-instead: they work the same for HTTP, messages and jobs.
+Apply it with `@UseInterceptor(TimingInterceptor)`, or to every route with the `interceptors` option.
+
+HTTP interceptors see the request: one can run
+[a whole request in a transaction](./data-access#transactions). For caching, retries or logging on any
+method of a provider, use a [method interceptor](./aop) instead.
 
 ## Cookies {#cookies}
 
-Cookies are handled by the plugin itself, identically on every adapter: no `cookie-parser`,
-`@fastify/cookie` or `hono/cookie`, secure defaults, strict validation and optional signing.
+Cookies are built in, on every adapter. You do not need `cookie-parser` or `@fastify/cookie`.
 
 ```ts
 import { Body, Controller, Cookie, Ctx, Get, type HttpContext, HttpResponse, Post } from '@znight/http'
@@ -333,23 +376,25 @@ export class PrefsController {
 }
 ```
 
-- **Reading.** `@Cookie('name')` coerces the value to the parameter type like a header;
-  `@Cookie('name', schema)` validates it. Cookies outlive deployments: give the ones that may go
-  stale a schema with a fallback (`.catch()`), as above, rather than answering `400` until they
-  expire. An invalid value never appears in the error message.
-- **Setting.** `ctx.setCookie()` and `ctx.clearCookie()` apply to every response of the request,
-  errors and redirects included (a guard can clear a cookie, then throw a `401`);
-  `HttpResponse.ok(body).withCookie(...)` and `.withoutCookie(...)` attach them to one response.
-  The defaults are `Path=/; Secure; HttpOnly; SameSite=Lax`, host-only: change them per cookie or
-  for the whole application with the plugin option `cookies.defaults`
-  ([options](/packages/http#setting-cookies)).
-- **Mistakes throw where you make them**: a cookie browsers would drop silently (a name that is not
-  a token, more than 4096 bytes, `SameSite=None` without `Secure`, an invalid `__Host-` cookie) is an
-  error at the `setCookie()` call, not a cookie that never arrives.
+**Read** a cookie with `@Cookie('name')`, converted to the type of the parameter like a header. A cookie
+outlives your deployments: give it a schema with a fallback, as above, so that an old value does not
+answer `400` until it expires.
+
+**Set** a cookie with one of these:
+
+- `ctx.setCookie()` and `ctx.clearCookie()` apply to whatever the response is, errors included. A guard can
+  clear a cookie, then throw a `401`.
+- `HttpResponse.ok(body).withCookie(...)` and `.withoutCookie(...)` apply to this response only.
+
+**The defaults are safe**: `Path=/; Secure; HttpOnly; SameSite=Lax`. Change them per cookie, or for the
+application with the `cookies.defaults` option ([options](/packages/http#setting-cookies)).
+
+**Mistakes throw at once.** A browser silently drops a cookie of more than 4096 bytes, or a
+`SameSite=None` cookie without `Secure`. `setCookie()` throws instead.
 
 ### Signed cookies {#signed-cookies}
 
-Sign a cookie when the client must not change it (a user id, a preference the server trusts):
+Sign a cookie when the client must not be able to change it, such as a user id:
 
 ```ts
 HttpPlugin.configure(c => ({ cookies: { secrets: c.get(AppConfig).cookieSecrets } })) // the first signs, all verify
@@ -357,18 +402,21 @@ HttpPlugin.configure(c => ({ cookies: { secrets: c.get(AppConfig).cookieSecrets 
 return HttpResponse.ok({ id: user.id }).withCookie('__Host-uid', user.id, { signed: true, maxAge: 8 * 3600 })
 ```
 
-Read it with `@SignedCookie('__Host-uid')` or `ctx.signedCookie('__Host-uid')`: a tampered value, or
-one signed with a retired key, reads as absent. Load the secrets with `@Secret` (at least 32 bytes
-each), and rotate by deploying `[next, current]`, then `[next]` once the longest cookie lifetime has
-passed. Signing gives integrity, not confidentiality. For cookie authentication, read the
-[cookie session](./security#csrf) and CSRF recipes of the Security guide; the
+Read it with `@SignedCookie('__Host-uid')` or `ctx.signedCookie('__Host-uid')`. A tampered value reads as
+absent.
+
+- **Signing does not hide the value.** The client can still read it.
+- **Secrets** need at least 32 bytes each. Load them with `@Secret`.
+- **To rotate**, deploy `[next, current]`, then `[next]` once the last cookie signed with `current` has
+  expired.
+
+To authenticate users with cookies, follow the [cookie session and CSRF](./security#csrf) recipes. The
 [signing rules](/packages/http#signed-cookies) are in the reference.
 
 ### Testing cookies {#testing-cookies}
 
-`inject()` (and [`TestApp.inject()`](./testing#cookies)) sends request cookies with `cookies`, signs
-`signedCookies` with the current secret, and returns the parsed `set-cookie` lines by name in
-`response.cookies`:
+`inject()` sends the `cookies` you give it, signs those in `signedCookies`, and returns the cookies of the
+response by name:
 
 ```ts
 const login = await app.inject({ method: 'POST', url: '/auth/login', body: { email, password } })
@@ -384,13 +432,11 @@ const signed = await app.inject({ method: 'GET', url: '/auth/me', signedCookies:
 
 ## The request context {#request-context}
 
-Each request runs in its own [request scope](./scopes#request-scopes), seeded with two
-request-scoped values you can inject:
+Each request runs in its own [request scope](./scopes#request-scopes). Two values can be injected there:
 
-- `HttpContext`: the adapter-neutral request and response (`params`, `query`, `headers`, `body`,
-  `files`, `cookies`, `route`, `state`, `ip`, `protocol`, `signal`, `setHeader()`, `setCookie()`,
-  `parseBody()`, `rawBody()`, `bodyStream()`...);
-- `RequestId`: the request identifier, the incoming `x-request-id` when valid, a UUID otherwise.
+- **`HttpContext`**: the request and the response, the same on every adapter. It has `params`, `query`,
+  `headers`, `body`, `cookies`, `ip`, `state`, `signal`, `setHeader()`, `setCookie()`...
+- **`RequestId`**: the incoming `x-request-id` when it is valid, a new UUID otherwise.
 
 ```ts
 import { Injectable, type Lazy } from '@znight/core'
@@ -411,23 +457,23 @@ export class AuditService {
 }
 ```
 
-A singleton cannot inject `HttpContext` directly ([`ZNIGHT003`](/reference/error-codes#znight003)):
-use `Lazy<HttpContext>`, or make the provider request-scoped. Request-scoped instances are disposed
-once the response has been sent, streams and files included.
+A singleton cannot inject `HttpContext` directly ([`ZNIGHT003`](/reference/error-codes#znight003)). Use
+`Lazy<HttpContext>`, or make the provider request-scoped. Request-scoped instances are disposed once the
+whole response has been sent.
 
 ## The request pipeline {#pipeline}
 
 ![HTTP request pipeline: in a request scope (HttpContext, RequestId) and inside the http:request hook, a CORS preflight is answered directly (204, 403, 404); otherwise guards, body parsing, interceptors around the invocation (extract, coerce, validate, handler) and serialisation run, anything thrown becoming an error response; then cookies, request id, CORS and security headers are added and the scope closes once the body has been sent](/diagrams/http-pipeline.svg)
 
-Plugins observe the pipeline through the `http:request` hook: `@znight/observability` wraps it to
-log, measure and trace every request ([Observability](./observability)). CORS, security headers and
-trusted proxies are options of the plugin, covered in
+Plugins can observe the pipeline through the `http:request` hook. That is how `@znight/observability` logs,
+measures and traces every request ([Observability](./observability)).
+
+CORS, security headers and trusted proxies are options of the plugin: see
 [Security](./security#cors-headers-and-proxies).
 
 ## Testing routes {#testing}
 
-`TestApp` starts the application in memory and `inject()` sends requests without a socket, on every
-adapter:
+`TestApp` starts the application in memory, and `inject()` sends requests without a network:
 
 ```ts
 import { HttpPlugin } from '@znight/http'
@@ -445,7 +491,6 @@ test('GET /users/:id', async () => {
 })
 ```
 
-Replace a provider with `overrides`, run the production plugin list with
-[`plugins()` from `src/app.ts`](./testing#production-wiring), and test uploads, downloads and event
-streams as described in [Files and streaming](./files-and-streaming). The [Testing guide](./testing)
-covers the rest.
+The [Testing guide](./testing) shows how to replace a provider with `overrides` and how to run your
+production plugins. [Files and streaming](./files-and-streaming) covers uploads, downloads and event
+streams.

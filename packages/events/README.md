@@ -33,7 +33,7 @@ export class UserCreated {
 // src/users/create-user.ts
 import { Injectable } from '@znight/core'
 import { EventPublisher } from '@znight/events'
-import { UserCreated } from './user-created.ts'
+import { UserCreated } from './user-created.js'
 
 @Injectable()
 export class CreateUser {
@@ -64,7 +64,7 @@ export class WelcomeMail {
 ```ts
 // src/main.ts
 import { EventsPlugin } from '@znight/events'
-import { createApplication } from './.znight/container.generated.ts'
+import { createApplication } from './.znight/container.generated.js'
 
 const app = await createApplication({
   // before HttpPlugin, MessagingPlugin and SchedulePlugin: it stops after them

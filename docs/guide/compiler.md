@@ -4,41 +4,36 @@ description: How the Znight compiler analyses your code, its options, the genera
 
 # The compiler
 
-`@znight/compiler` is the heart of Znight. It reads your TypeScript sources, understands decorators
-and types, binds every dependency, validates the graph and writes a plain TypeScript module that the
-runtime executes. It runs as a **Vite plugin**, from the **CLI** (`znight generate`), as a **Bun
-preload**, or programmatically.
+`@znight/compiler` reads your TypeScript sources, binds every dependency, checks the graph and writes the
+module that the runtime executes. You rarely call it yourself: it runs inside the tools you already use.
+
+| You run                            | The compiler runs as                       |
+| ---------------------------------- | ------------------------------------------ |
+| `vite build`, `znight dev`, Vitest | [A Vite plugin](#the-vite-plugin)          |
+| `bun test`, `bun --watch`          | [A Bun preload](#bun-preload)              |
+| `znight generate`                  | [A command](#git-and-ci), for CI and `tsc` |
+
+All of them take the same [options](#options) and produce the same container.
 
 ## How it works
 
 ![Compiler pipeline: 1 scan, 2 parse (cached per file), 3 resolve identities, 4 analyse classes, 5 bind, 6 validate (ZNIGHT diagnostics), 7 emit container.generated.ts, written only if its content changed](/diagrams/compiler-pipeline.svg)
 
-1. **Scan** the files matched by `include` / `exclude`, plus provider libraries.
-2. **Parse** them with [oxc](https://oxc.rs) (a native parser) and extract per-file facts: imports,
-   exports, declarations. Both are cached by content hash, so a rebuild only re-parses what changed.
-3. **Resolve identities**: every class, interface and decorator gets a canonical identity
-   (`src/users/user.service.ts#UserService`, `@znight/http#Get`) independent of how it is imported.
-4. **Analyse classes**: decorators are recognised by identity (renamed imports and barrels work),
-   constructor parameter types are resolved, decorator arguments are evaluated statically. Feature
-   packages contribute **compiler extensions** (routes, consumers, config classes).
-5. **Bind** every injection point to a provider ([algorithm](./dependency-injection#how-a-dependency-is-bound)).
-6. **Validate** the graph: missing providers, cycles, scope mismatches, ambiguities...
-   ([error codes](/reference/error-codes)).
-7. **Emit** the module (deterministic output), re-parse it as a safety check, and write it only if its
-   content changed.
-
-Only parsing and per-file facts are cached; everything from resolution onwards is recomputed on each
-compile, which is cheap and keeps incremental builds correct.
+1. **Scan** the files matched by `include` and `exclude`, plus the [provider libraries](#provider-libraries).
+2. **Parse** them with [oxc](https://oxc.rs), a native parser. The result is cached by content, so a
+   rebuild only parses what changed.
+3. **Resolve identities.** Every class, interface and decorator gets one identity, such as
+   `src/users/user.service.ts#UserService`, however it is imported. Renamed imports and barrel files work.
+4. **Analyse classes**: decorators, constructor parameters, routes, consumers, config classes.
+5. **Bind** every dependency to a provider
+   ([algorithm](./dependency-injection#how-a-dependency-is-bound)).
+6. **Validate** the graph ([error codes](/reference/error-codes)).
+7. **Emit** the module, and write it only if its content changed.
 
 ### What the compiler reads
 
-- **Decorators** as markers: they are never executed. Static arguments (paths, names, scopes, queue
-  and env names) must be evaluable at build time: literals, `const` references across files and
-  packages, template literals, arithmetic, `as const`... Value arguments (schemas, guards, options)
-  are evaluated when possible, otherwise they must reference an **exported** binding, which the
-  generated module imports.
-- **Types** of constructor and `@Provides` parameters, `extends` / `implements` clauses (with generic
-  arguments), and method signatures for routes and handlers.
+The compiler **reads** decorators and types, it never runs your code. This has one consequence for you:
+the arguments of a decorator must be known at build time.
 
 ```ts
 export const API_PREFIX = '/api/v1'
@@ -46,16 +41,19 @@ export const API_PREFIX = '/api/v1'
 @Controller(`${API_PREFIX}/users`) // ✓ evaluated: '/api/v1/users'
 export class UserController {}
 
-@Controller(process.env.PREFIX) // ✗ ZNIGHT005: not statically evaluable
+@Controller(process.env.PREFIX) // ✗ ZNIGHT005: not known at build time
 export class AdminController {}
 ```
 
+- **Paths, names and scopes** can be literals, constants (even from another file or package), template
+  literals or simple arithmetic.
+- **Schemas, guards and option objects** can be any expression that the compiler can evaluate, or a
+  reference to an **exported** constant, which the generated module imports.
+
 ## Options
 
-The Vite plugin (`znight(options)`), the Bun preload, `znight generate` and `compile()` /
-`generate()` take the same options. Keep them in a `znight.config.ts` (what `znight new` generates):
-the Bun preload and `znight generate` read it, and `vite.config.ts` passes it to the plugin, so
-every tool generates the same container.
+Keep the options in a `znight.config.ts`, as `znight new` does. The Bun preload and `znight generate`
+read this file, and `vite.config.ts` passes it to the plugin:
 
 ::: code-group
 
@@ -79,81 +77,67 @@ export default defineConfig({ plugins: [znight(options)] })
 
 :::
 
-`znight.config.ts` (or `.mts`, `.js`, `.mjs`) default-exports the options, or a function returning
-them; the `ZNIGHT_CONFIG` environment variable names another file. A relative `root` is resolved
-against the file's directory.
+**Checks and output**
 
-| Option              | Type                          | Default                                                | Description                                                                                                        |
-| ------------------- | ----------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `root`              | `string`                      | Vite root / `process.cwd()`                            | Project root. Globs and `outFile` are relative to it.                                                              |
-| `include`           | `string[]`                    | `['src/**/*.{ts,tsx,mts}']`                            | Sources to analyse.                                                                                                |
-| `exclude`           | `string[]`                    | `['**/*.{test,spec}.*', '**/*.d.ts', '**/.znight/**']` | Excluded from `include` and provider libraries. `node_modules`, dot-directories and `outFile` are always excluded. |
-| `outFile`           | `string`                      | `'src/.znight/container.generated.ts'`                 | The generated module.                                                                                              |
-| `tsconfig`          | `string \| false`             | nearest tsconfig of each file                          | tsconfig used for `paths` resolution, or `false` to ignore tsconfig files.                                         |
-| `conditions`        | `string[]`                    | `[]`                                                   | Extra export conditions used to find sources (e.g. a workspace "source" condition).                                |
-| `importExtension`   | `'js' \| 'ts' \| 'none'`      | `'js'`                                                 | Extension of relative imports in the generated module.                                                             |
-| `sourceLocations`   | `'dev' \| 'always' \| false`  | `'dev'`                                                | Emit provider source locations (used in runtime errors) in serve/test only, always, or never.                      |
-| `stripDecorators`   | `boolean`                     | `true`                                                 | Remove Znight decorators from the bundle.                                                                          |
-| `extensions`        | `CompilerExtension[]`         | `[]`                                                   | Additional compiler extensions.                                                                                    |
-| `trustedExtensions` | `string[]`                    | `[]`                                                   | Third-party packages allowed to load a compiler extension from their manifest.                                     |
-| `externals`         | `string[]`                    | `[]`                                                   | Identities provided at runtime by your own plugins (`'src/clock.ts#Clock'`, `'@acme/x#Y'`).                        |
-| `libraries`         | `string[]`                    | `[]`                                                   | Packages analysed from source ([provider libraries](#provider-libraries)).                                         |
-| `library`           | `boolean`                     | `false`                                                | Library mode: emit `dist/znight.providers.json`.                                                                   |
-| `strictValidation`  | `boolean`                     | `false`                                                | Unvalidated inputs ([`ZNIGHT017`](/reference/error-codes#znight017)) are errors instead of warnings.               |
-| `reportUnused`      | `boolean`                     | `false`                                                | Warn about providers unreachable from any root ([`ZNIGHT019`](/reference/error-codes#znight019)).                  |
-| `prune`             | `boolean`                     | `false`                                                | Drop unreachable providers from the generated module.                                                              |
-| `app`               | `false \| { entry?: string }` | `{}` (entry `'src/main.ts'`)                           | Vite build defaults for a server application, or `false` to leave the Vite config alone.                           |
+| Option             | Default | Description                                                                                |
+| ------------------ | ------- | ------------------------------------------------------------------------------------------ |
+| `strictValidation` | `false` | Report [unvalidated inputs](./validation#unvalidated-inputs) as errors instead of warnings |
+| `reportUnused`     | `false` | Warn about providers that nothing uses ([`ZNIGHT019`](/reference/error-codes#znight019))   |
+| `prune`            | `false` | Leave unused providers out of the generated module                                         |
+| `stripDecorators`  | `true`  | Remove Znight decorators from the bundle                                                   |
+| `sourceLocations`  | `'dev'` | Add the location of each provider, for runtime errors: `'dev'`, `'always'` or `false`      |
+
+**Files**
+
+| Option            | Default                                                | Description                                                            |
+| ----------------- | ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `root`            | Vite root, or the current directory                    | Project root. Globs and `outFile` are relative to it                   |
+| `include`         | `['src/**/*.{ts,tsx,mts}']`                            | Files to analyse                                                       |
+| `exclude`         | `['**/*.{test,spec}.*', '**/*.d.ts', '**/.znight/**']` | Files to leave out, also in provider libraries                         |
+| `outFile`         | `'src/.znight/container.generated.ts'`                 | The generated module                                                   |
+| `importExtension` | `'js'`                                                 | Extension of its relative imports: `'js'`, `'ts'` or `'none'`          |
+| `tsconfig`        | The nearest one of each file                           | The tsconfig that resolves `paths`, or `false` for none                |
+| `conditions`      | `[]`                                                   | Extra export conditions to find sources, such as a workspace condition |
+| `app`             | `{ entry: 'src/main.ts' }`                             | The [server build defaults](#the-vite-plugin), or `false`              |
+
+**Libraries and extensions**
+
+| Option              | Default | Description                                                                          |
+| ------------------- | ------- | ------------------------------------------------------------------------------------ |
+| `libraries`         | `[]`    | Packages analysed from their sources ([provider libraries](#provider-libraries))     |
+| `library`           | `false` | Build a compiled library: also write `dist/znight.providers.json`                    |
+| `externals`         | `[]`    | Types that your own plugins supply at runtime: `'src/clock.ts#Clock'`, `'@acme/x#Y'` |
+| `trustedExtensions` | `[]`    | Third-party packages allowed to load a [compiler extension](#compiler-extensions)    |
+| `extensions`        | `[]`    | Extension objects to add                                                             |
+
+::: details The config file in detail
+The file can be `znight.config.ts`, `.mts`, `.js` or `.mjs`. It exports the options, or a function that
+returns them. The `ZNIGHT_CONFIG` environment variable names another file. A relative `root` is resolved
+from the directory of the file.
+:::
 
 ## The generated module
 
-The output is a regular TypeScript module. It exports:
+The compiler writes a regular TypeScript module with two exports:
 
-- `metadata`: the compiled graph, for `TestApp.create({ metadata })`,
-  `TestBed.create(X, { metadata })` and the explicit `Application.create({ metadata, ... })`;
-- `createApplication(options)`: `Application.create({ ...options, metadata })`, what `main.ts`
-  calls. It takes the options of `Application.create` without `metadata`
-  (`CreateApplicationOptions` of `@znight/core`).
+- `createApplication(options)`, which `main.ts` calls;
+- `metadata`, the compiled graph, which tests pass to `TestApp.create({ metadata })` and
+  `TestBed.create(X, { metadata })`.
 
-These are its only exports: there is no default export. Before 0.9, `metadata` had another name;
-rename the import (see the 0.9 release notes).
+Here is the module of the [getting started](./getting-started) application, without its first lines:
 
 ::: code-group
 
 ```ts [src/.znight/container.generated.ts]
-// AUTO-GENERATED by @znight/compiler 0.6.1. Do not edit.
-// biome-ignore-all lint: generated file
-/* eslint-disable */
-import type { CreateApplicationOptions, ZnightMetadata } from '@znight/core'
-import { Application } from '@znight/core'
-import type { HttpContext } from '@znight/http'
-import { coerce } from '@znight/http'
-import { DbFactory } from '../db/db.factory.js'
-import { PgUserRepository } from '../users/pg-user.repository.js'
-import { UserController } from '../users/user.controller.js'
-import { UserService } from '../users/user.service.js'
-
-/** Compiled dependency graph of this application (Application.create, TestApp.create, TestBed.create). */
 export const metadata: ZnightMetadata = {
   version: 1,
-  compiler: '0.6.1',
+  compiler: '0.9.2',
   providers: {
-    ['src/db/db.factory.ts#DbFactory']: {
+    ['src/users/in-memory-user.repository.ts#InMemoryUserRepository']: {
       scope: 'singleton',
-      class: DbFactory,
+      class: InMemoryUserRepository,
       deps: [],
-      factory: () => new DbFactory(),
-    },
-    ['src/db/db.factory.ts#DbFactory.createPool']: {
-      scope: 'singleton',
-      deps: ['src/db/db.factory.ts#DbFactory'],
-      factory: d => d[0].createPool(),
-      async: true,
-    },
-    ['src/users/pg-user.repository.ts#PgUserRepository']: {
-      scope: 'singleton',
-      class: PgUserRepository,
-      deps: ['src/db/db.factory.ts#DbFactory.createPool'],
-      factory: d => new PgUserRepository(d[0]),
+      factory: () => new InMemoryUserRepository(),
     },
     ['src/users/user.controller.ts#UserController']: {
       scope: 'singleton',
@@ -164,30 +148,18 @@ export const metadata: ZnightMetadata = {
     ['src/users/user.service.ts#UserService']: {
       scope: 'singleton',
       class: UserService,
-      deps: [
-        'src/users/pg-user.repository.ts#PgUserRepository',
-        '@znight/observability#Logger',
-        '@znight/observability#LoggedInterceptor',
-      ],
-      factory: d => new UserService(d[0], d[1]),
-      interceptors: { ['findById']: { async: true, chain: [{ dep: 2, options: { ['level']: 'debug' } }] } },
+      deps: ['src/users/in-memory-user.repository.ts#InMemoryUserRepository'],
+      factory: d => new UserService(d[0]),
     },
   },
   resolutionOrder: [
-    'src/db/db.factory.ts#DbFactory',
-    'src/db/db.factory.ts#DbFactory.createPool',
-    'src/users/pg-user.repository.ts#PgUserRepository',
+    'src/users/in-memory-user.repository.ts#InMemoryUserRepository',
     'src/users/user.service.ts#UserService',
     'src/users/user.controller.ts#UserController',
   ],
   aliases: {
-    ['pg#Pool']: 'src/db/db.factory.ts#DbFactory.createPool',
-    ['src/users/user.repository.ts#UserRepository']: 'src/users/pg-user.repository.ts#PgUserRepository',
+    ['src/users/user.repository.ts#UserRepository']: 'src/users/in-memory-user.repository.ts#InMemoryUserRepository',
   },
-  externals: [
-    { token: '@znight/observability#LoggedInterceptor', providedBy: 'ObservabilityPlugin' },
-    { token: '@znight/observability#Logger', providedBy: 'ObservabilityPlugin' },
-  ],
   extensions: {
     ['http']: {
       ['controllers']: [
@@ -225,68 +197,54 @@ export function createApplication(options: CreateApplicationOptions = {}): Promi
 
 :::
 
-Properties of the output:
+How to read it:
 
-- **Readable**: factories are ordinary `new X(...)` calls (`d => d[0].createPool()` for a
-  `@Provides` method); route handlers are ordinary method calls. Put a breakpoint in it.
-- **Safe keys**: every key that comes from your code or from an extension (tokens, method names,
-  extension data) is a computed string key (`['findById']`), so names such as `__proto__` stay
-  plain properties.
-- **Type-checked**: it compiles under strict settings (`exactOptionalPropertyTypes`,
-  `noPropertyAccessFromIndexSignature`, `verbatimModuleSyntax`...), and `invoke` keeps typed
-  parameters, so a handler signature that does not match its decorators fails `tsc`.
-- **Deterministic**: no timestamps, stable ordering, identical on every OS and for incremental and
-  full builds. Diffs are meaningful.
-- **Lean**: source locations are omitted from production bundles (`sourceLocations: 'dev'`). The
-  file on disk is the same whatever the mode (the `serve` rendering, with locations), so
-  `znight generate`, `vite build`, the Bun preload and `znight generate --check` agree on it.
+- `providers` has one entry per class, with the `factory` that creates it from its `deps`;
+- `resolutionOrder` is the order in which singletons are created;
+- `aliases` maps each interface to its implementation;
+- `extensions` holds what feature packages need, here the routes. `invoke` extracts and converts the
+  parameters, then calls your method.
+
+What you can rely on:
+
+- **You can debug it.** Factories are ordinary `new X(...)` calls: put a breakpoint in one.
+- **`tsc` checks it**, under the strictest settings. A handler whose signature does not match its
+  decorators fails the type check.
+- **It is deterministic.** The same sources give the same file, byte for byte, on every OS.
 
 ## The Vite plugin
 
-::: code-group
+`znight()` compiles the container before Vite bundles your code. Any error fails the build, and nothing
+is written.
 
-```ts [vite.config.ts]
-import { znight } from '@znight/compiler'
-import { defineConfig } from 'vite'
+**It configures a server build.** The entry is `src/main.ts`, the output `dist`, the target `node24`, with
+source maps. The values you set yourself are kept. With `app: false`, or your own `build.ssr` or
+`build.lib`, the plugin leaves the Vite config alone.
 
-import options from './znight.config.ts'
+**It removes Znight decorators** from the bundle, with accurate source maps. Your other decorators are
+untouched.
 
-export default defineConfig({ plugins: [znight(options)] })
-```
+**In watch mode**, it recompiles only the files that changed. While there are errors, it prints them and
+`znight dev` keeps the last working process running.
 
+**Under Vitest**, it compiles the container before the tests import it.
+
+::: details How the module is served
+The plugin serves the generated module from memory, so a fresh checkout works before the file exists. The
+copy on disk is for `tsc` and your editor. It is written only when its content changes and never while
+there are errors, and a read-only file system gives a warning. Import the module by a relative path, not
+through an alias.
+
+While there are errors, the plugin serves a module that throws a `ZnightError` with the diagnostics. A
+broken graph never runs silently.
+
+Tools can read `plugin.api`: `options`, `compiler`, `result` (the latest compile result) and `ready()`,
+which compiles the pending changes.
 :::
-
-The plugin keeps one incremental compiler for the server environments of Vite (SSR builds, Vitest's
-Node.js environment); client environments are left alone.
-
-- **Server builds by default.** Unless you configured `build.ssr` or `build.lib` yourself (or set
-  `app: false`), the plugin sets `build.ssr` to `src/main.ts` (`app.entry`), `build.outDir` to
-  `dist`, `build.target` to `node24`, enables source maps and targets Node. Values you set are kept.
-- **`vite build`** compiles before bundling. Any error fails the build with the formatted
-  diagnostics and nothing is written. Provider source locations are omitted (`build` mode).
-- **`vite build --watch`** (what `znight dev` runs) and the **dev server** recompile only the files
-  that changed (events are debounced) and print the diagnostics. While there are errors, the
-  generated module is replaced by one that throws a `ZnightError` with the diagnostics when
-  imported: the bundle is still written, so a broken graph never runs silently, and `znight dev`
-  keeps the last good process running instead of restarting into the error.
-- **Vitest** uses your Vite config: the container is compiled (`test` mode) before the tests import
-  it and recompiled in watch mode.
-- **Decorator stripping**: the Znight decorators found by the analysis are removed from the
-  transformed code, with high-resolution source maps. Only the exact ranges recorded for that file
-  content are removed; files that were not analysed, and your other decorators, are untouched.
-- The generated module is **served from memory** (also before it exists on disk, on a fresh
-  checkout); the copy on disk exists for `tsc` and your editor, is only rewritten when its content
-  changes and never while there are errors. A read-only file system (a container image) only gives a
-  warning. Import it by path (relative), not through an alias.
-- **Watching**: besides the `include` globs, every file the analysis read is watched (a constant
-  imported from `shared/`, a type of `src/types.d.ts`), and creating a file where a relative import
-  did not resolve recompiles.
-- Tools read the plugin state through `plugin.api`: `options`, `compiler`, `result` (the latest
-  compile result) and `ready()` (compiles the pending changes).
 
 ## Diagnostics
 
-Diagnostics are printed with a code frame and hints:
+A problem is printed with its location, the code and hints:
 
 ```txt
 ✗ ZNIGHT001: Missing provider for 'EmailService' required by NotificationService
@@ -297,34 +255,25 @@ Diagnostics are printed with a code frame and hints:
    = hint: EmailService (src/email/email.service.ts:3) is not a provider: add @Injectable()
 ```
 
-Errors fail the build; warnings (such as [`ZNIGHT017`](/reference/error-codes#znight017) without
-`strictValidation`) are printed and the build continues. Every code is documented in the
-[error reference](/reference/error-codes).
+Errors fail the build. Warnings, such as [`ZNIGHT017`](/reference/error-codes#znight017), do not. The
+[error reference](/reference/error-codes) explains every code.
 
 ## Git and CI
 
-The generated module is derived from your sources: **do not commit it**.
+The generated module is derived from your sources: **do not commit it**. Ignore the `.znight` folder.
 
-::: code-group
-
-```txt [.gitignore]
-.znight
-```
-
-:::
-
-Generate it before anything that needs it without going through Vite:
+`tsc` needs the file to exist. When you do not go through Vite or the Bun preload, generate it first:
 
 ```sh
 znight generate          # write src/.znight/container.generated.ts
-znight generate --check  # CI: exit 1 when the file is missing or stale
 znight generate --watch  # keep it up to date for your editor
+znight generate --check  # exit 1 when the file is missing or stale
 ```
 
 A typical CI pipeline:
 
 ```sh
-znight generate   # or let `vite build` do it
+znight generate
 tsc --noEmit
 bun test          # or vitest
 vite build
@@ -332,28 +281,17 @@ vite build
 
 ## Development workflow
 
-`znight dev` runs the Vite build in watch mode and **restarts the process** after every successful
-rebuild. There is no partial hot replacement of providers: a restart is fast (no reflection, a
-precomputed graph) and always consistent.
+Run `znight dev`. It rebuilds on every change and **restarts the process** after every successful build.
 
-::: code-group
-
-```json [package.json]
-{
-  "scripts": {
-    "dev": "znight dev",
-    "build": "znight build",
-    "start": "znight start"
-  }
-}
-```
-
-:::
+Providers are never replaced inside a running process. A restart is fast, because there is no graph to
+discover, and it always leaves you in a consistent state.
 
 ## Bun preload
 
-Bun runs TypeScript (decorators included) directly. The compiler's Bun preload regenerates the
-container before your tests or your application start, and serves it from memory:
+Bun runs TypeScript directly, decorators included. The preload generates the container before your code
+starts, and serves it from memory.
+
+For `bun test`, declare it in `bunfig.toml`:
 
 ::: code-group
 
@@ -364,27 +302,31 @@ preload = ["@znight/compiler/bun"]
 
 :::
 
+To run the application from its sources, pass it on the command line:
+
 ```sh
-bun test                                                           # regenerated before the tests run
-bun --preload @znight/compiler/bun --no-env-file --watch src/main.ts  # before the app starts, on every restart
+bun --preload @znight/compiler/bun --no-env-file --watch src/main.ts
 ```
 
-The preload reads [`znight.config.ts`](#options), generates the container (`test` mode under
-`bun test`, `build` with `NODE_ENV=production`, `serve` otherwise; the disk copy, the same in every
-mode, is written when it changed — a read-only file system only gives a warning, but the import
-resolves only when the file exists: generate it when you build an image), prints the diagnostics
-on stderr and, on errors, throws a `ZnightError`: `bun test` exits with code 1 and `bun --watch`
-waits for a fix. `--no-env-file` keeps Bun from loading `.env` files into `process.env` itself
-([why](/guide/configuration#bun-env-loading)). The Znight decorators of the analysed files are
-blanked out (replaced by spaces: line and column numbers are unchanged, no source map needed).
+`--no-env-file` stops Bun from loading `.env` files by itself
+([why](/guide/configuration#bun-env-loading)).
 
-Bun restarts `--watch` processes only for files it loaded: the preload makes Bun watch every file
-the container depends on (also after a failed compile), but a newly created provider file is picked
-up at the next restart. The preload-only option `logLevel` (`'info'` adds a summary line, `'warn'`
-by default, `'silent'`) goes in `znight.config.ts` too.
+When the compilation fails, the preload prints the diagnostics. `bun test` then exits with code 1, and
+`bun --watch` waits for a fix.
 
-Importing `@znight/compiler/bun` **runs** the preload. Custom preload files use the side-effect-free
-functions of the package root:
+::: details Good to know
+
+- **New files.** `bun --watch` only watches files it has loaded. A provider file that you have just
+  created is picked up at the next restart.
+- **Container images.** The import of the generated module resolves only when the file exists. Run
+  `znight generate` when you build the image. A read-only file system gives a warning.
+- **Logs.** The `logLevel` option, in `znight.config.ts`, is `'warn'` by default. `'info'` adds a summary
+  line, `'silent'` prints nothing.
+  :::
+
+::: details Writing your own preload file
+Importing `@znight/compiler/bun` **runs** the preload. In your own preload file, use the functions of the
+package root instead:
 
 ```ts
 // preload.ts (bunfig.toml: preload = ["./preload.ts"])
@@ -393,41 +335,20 @@ import { createPreload, loadZnightConfig } from '@znight/compiler'
 const { options } = await loadZnightConfig()
 await createPreload({ ...options, logLevel: 'info' })
 ```
-
-Under Vitest, the Vite plugin plays the same role.
+:::
 
 ## Programmatic API
 
-```ts
-import { compile, formatDiagnostics, generate } from '@znight/compiler'
-
-// Analyse and generate in memory: reads sources, writes nothing
-const result = await compile({ root: process.cwd() })
-console.log(formatDiagnostics(result.diagnostics, { color: true }))
-console.log(result.stats) // { files, providers, durationMs, parsed }
-
-// Same, and write outFile (or only check it is up to date)
-await generate({ check: process.env.CI === 'true' })
-```
-
-| Export                     | Description                                                                                                                                                                                  |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `znight(options)`          | The Vite plugin (also the default export)                                                                                                                                                    |
-| `compile(options)`         | Pure compile: `{ ok, code, diskCode, outFile, diagnostics, graph, stats, library, extraFiles, watchFiles, decorators }` (`library`: the `znight.providers.json` output with `library: true`) |
-| `generate(options)`        | Compile and write `outFile` (`diskCode`, the same in every mode) and the extra files of the extensions when they changed (`written`); `check: true` only compares (`stale`, `staleFiles`)    |
-| `createCompiler(options)`  | Incremental compiler for watchers: `compile(changes)` / `generate(changes)` re-read only changed files                                                                                       |
-| `formatDiagnostics`        | Pretty-prints diagnostics with code frames (`{ color?, cwd?, summary? }`)                                                                                                                    |
-| `renderErrorModule`        | The module served instead of the container when the compilation fails                                                                                                                        |
-| `createPreload(options)`   | The Bun preload with these options (Bun only)                                                                                                                                                |
-| `znightBunPlugin(options)` | The Bun plugin alone: serves the container from memory, blanks the decorators                                                                                                                |
-| `loadZnightConfig(cwd?)`   | `{ file, options }` of `znight.config.*` / `ZNIGHT_CONFIG`                                                                                                                                   |
+`compile()` analyses a project in memory, and `generate()` also writes the file. Both are documented in the
+[package reference](/packages/compiler#programmatic-api).
 
 ## Provider libraries
 
-Providers can live in other packages of a monorepo, or in published libraries.
+Providers can live in another package of your monorepo, or in a published library. Applications inject
+them like their own.
 
-**Source libraries** are analysed from their TypeScript sources, like your own code. Opt in with the
-`libraries` option or from the library's manifest:
+**A source library** is analysed from its TypeScript sources. List the package in the `libraries` option,
+or let it opt in from its manifest:
 
 ::: code-group
 
@@ -441,9 +362,8 @@ Providers can live in other packages of a monorepo, or in published libraries.
 
 :::
 
-**Compiled libraries** are built with `library: true`: the compiler emits
-`dist/znight.providers.json` (providers, scopes, injection points, heritage, interceptors, extension
-data). The library references it from its manifest and applications merge it before binding:
+**A compiled library** is built with the option `library: true`. The build describes its providers in
+`dist/znight.providers.json`, and the manifest points to this file:
 
 ```json
 {
@@ -451,19 +371,19 @@ data). The library references it from its manifest and applications merge it bef
 }
 ```
 
-Library providers get package identities (`@acme/auth#JwtService`) and are imported from the
-package's public entry: never through a path into the package.
+A library provider must be exported from the public entry of its package: the generated module imports it
+from there. Its token is `@acme/auth#JwtService`.
 
 ## Compiler extensions
 
-Feature packages teach the compiler new decorators through **extensions**: `@znight/http` analyses
-controllers and routes, `@znight/messaging` consumers, `@znight/config` config classes. They are found
-through each package's manifest (`"znight": { "compiler": "@znight/http/compiler" }`), so installing
-the package is enough. Third-party extensions must be listed in `trustedExtensions`.
+Feature packages teach the compiler their decorators through **extensions**: `@znight/http` brings routes,
+`@znight/messaging` consumers, `@znight/config` config classes. Installing the package is enough, because
+its manifest declares the extension.
 
-An extension may also write **extra files** next to the generated module (a schema, a document):
-they follow the same rules (written only when the compile succeeds and their content changed,
-checked by `znight generate --check`, ignored by the watchers) and appear in `extraFiles`.
+An extension from a third-party package must be listed in `trustedExtensions`, since it runs in your
+build.
 
-Writing an extension is an advanced topic covered by the
-[specification](/contributing/architecture).
+An extension may also write **extra files** next to the generated module, such as a GraphQL schema.
+`znight generate --check` checks them too.
+
+Writing an extension is an advanced topic: see the [specification](/contributing/architecture).

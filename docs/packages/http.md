@@ -4,9 +4,9 @@ description: "@znight/http - controllers, routing, parameter coercion, schema va
 
 # @znight/http <Badge type="tip" text="available" />
 
-HTTP controllers for Znight. Routes are analysed by the compiler (paths, parameters, types, schemas,
-uploads, guards) and served by the adapter of your choice: the built-in `node:http` server, Fastify,
-Express or Hono. Every adapter behaves the same, on Node.js 24+ and Bun 1.3+.
+HTTP controllers for Znight. The compiler analyses your routes, and the adapter of your choice serves
+them: the built-in `node:http` server, Fastify, Express or Hono. Every adapter behaves the same, on
+Node.js 24+ and Bun 1.3+.
 
 ```sh
 npm install @znight/core @znight/http zod
@@ -34,12 +34,13 @@ HttpPlugin.configure({ adapter: fastifyAdapter(), port: 3000, trustProxy: 1 }) /
 
 :::
 
-The complete reference (every option, the compiler contract, how to write an adapter) is the
-[package README](../../packages/http/README.md).
 ::: tip Guide
 This page is the reference. To learn how to build an API, read the guides:
 [Controllers and routes](/guide/http), [Validation](/guide/validation),
 [Files and streaming](/guide/files-and-streaming) and [Security](/guide/security).
+
+The [package README](../../packages/http/README.md) goes further: the compiler contract, every member
+of `HttpContext`, how to write an adapter.
 :::
 
 ## Entry points
@@ -53,26 +54,42 @@ This page is the reference. To learn how to build an API, read the guides:
 
 ## Controllers and routes
 
-- `@Controller(path?)` or `@Controller({ path?, scope? })`: a provider (singleton by default) whose
-  decorated methods are routes.
-- Route decorators: `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`, `@All`.
-  Method decorators: `@HttpCode(status)`, `@Header(name, value)`, `@BodyLimit(size)` (also on the
-  class), `@UseGuard(...)`, `@UseInterceptor(...)`, `@Validate(schema)`.
-- **Path grammar**: static segments, `:name` parameters and a trailing `*` wildcard. Anything else
-  (regular expressions, optional segments) is [`ZNIGHT007`](/reference/error-codes#znight007), as are
-  duplicate method + path pairs and `:params` without a matching `@Param()`. The most specific route
-  wins (static > `:param` > `*`).
-- `HEAD` is served for every `GET` route; unknown paths answer `404`, other methods `405` with
-  `allow`, unmatched `OPTIONS` `204` (both `allow` headers list the same methods, `OPTIONS`
-  included). A trailing-slash policy (`strict` by default, `ignore`, `redirect`, whose `location`
-  always stays on the same origin) is applied the same way on every adapter.
-- Routes match the **raw** request path: dot segments are not resolved (`/files/a/../b` gives
-  `ctx.params['*'] = 'a/../b'`), so never build file paths from parameters without the `root`
-  option of `HttpResponse.file()`. Exception: the Hono adapter routes the normalised URL on Bun, and
-  on Node.js when your `app` has middleware or routes of its own. A target holding a `#` is a `400`.
-- Paths can be built from constants: ``@Controller(`${API_V1}/users`)`` is evaluated at build time.
-
 How to write controllers: [Controllers and routes](/guide/http#controllers).
+
+| Decorator                                                                 | Target        | Purpose                                             |
+| ------------------------------------------------------------------------- | ------------- | --------------------------------------------------- |
+| `@Controller(path?)`, `@Controller({ path?, scope? })`                    | class         | A provider whose decorated methods are routes       |
+| `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`, `@All` | method        | A route                                             |
+| `@HttpCode(status)`, `@Header(name, value)`                               | method        | Status and headers of the response                  |
+| `@Validate(schema)`                                                       | method        | Validates several inputs with one schema            |
+| `@UseGuard(...)`, `@UseInterceptor(...)`                                  | class, method | [Guards](#guards) and [interceptors](#interceptors) |
+| `@BodyLimit(size)`                                                        | class, method | Maximum size of the [body](#request-bodies)         |
+
+### Paths {#paths}
+
+- **Grammar.** Static segments, `:name` parameters and a trailing `*` wildcard. There are no regular
+  expressions and no optional segments. The most specific route wins: static, then `:param`, then `*`.
+- **Constants.** ``@Controller(`${API_V1}/users`)`` is evaluated at build time.
+- **Checks.** An invalid path, two routes with the same method and path, and a `:param` without a
+  matching `@Param()` are build errors ([`ZNIGHT007`](/reference/error-codes#znight007)).
+
+::: warning Routes match the raw path
+Dot segments are not resolved: `/files/a/../b` gives `ctx.params['*'] = 'a/../b'`. Never build a file
+path from a parameter without the `root` option of `HttpResponse.file()`. One exception: the Hono adapter
+routes the normalised URL on Bun, and on Node.js when your `app` has middleware or routes of its own.
+
+A request target holding a `#` is answered with a `400`.
+:::
+
+### What is answered without a route
+
+| Request                   | Answer                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `HEAD` on a `GET` route   | The headers of the `GET`                                                                   |
+| Unknown path              | `404`                                                                                      |
+| Known path, other method  | `405`, with the methods in `allow`                                                         |
+| `OPTIONS` without a route | `204`, with the same `allow`                                                               |
+| Trailing slash            | `404` by default; `trailingSlash: 'ignore'` serves it, `'redirect'` redirects to the route |
 
 ## Parameters
 
@@ -89,28 +106,35 @@ How to write controllers: [Controllers and routes](/guide/http#controllers).
 | `@Ctx()`                     | The adapter-neutral `HttpContext`                                    |
 | `@Req()` / `@Res()`          | The native adapter request / response (escape hatch; `@Res()` warns) |
 
-**Coercion.** Path, query and header values are coerced from the **declared parameter type** in
-generated code: `string`, `number`, `boolean`, `bigint`, `Date`, literal unions, enums, branded
-primitives and arrays of those (`T[]` also accepts a single value). A `Date` is an ISO 8601 date
-(`2024-01-02`), a date-time **with** an offset (`2024-01-02T10:00:00Z`, `+02:00`) or a millisecond
-timestamp: impossible dates and date-times without offset are rejected. An invalid value is a
-`400 Bad Request` naming the parameter. A type that cannot be coerced from a string is a build error
-([`ZNIGHT007`](/reference/error-codes#znight007)) for `@Param` / `@Headers`. Parameters with a
-default value, `?` or `| undefined` may be absent (`undefined` is injected, so default values
-apply).
+### Coercion {#coercion}
+
+Path, query, header and cookie values are strings. The generated code converts them to the **declared
+type of the parameter**:
+
+| Declared type                           | Accepted                                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `string`, `number`, `boolean`, `bigint` | the matching text                                                                              |
+| a literal union, an enum                | one of the listed values                                                                       |
+| a branded primitive                     | like the primitive                                                                             |
+| `Date`                                  | `2024-01-02`, a date-time **with** an offset (`2024-01-02T10:00:00Z`), a millisecond timestamp |
+| `T[]` of any of these                   | repeated values, or a single one                                                               |
+
+- An invalid value answers `400` and names the parameter. Impossible dates, and date-times without an
+  offset, are invalid.
+- A parameter with a default value, `?` or `| undefined` may be absent. The others are required.
+- A type that cannot come from a string is a build error for `@Param` and `@Headers`
+  ([`ZNIGHT007`](/reference/error-codes#znight007)).
 
 ## Validation
 
-Moved to the [Validation guide](/guide/validation): Standard Schema libraries, the schema output,
-the error format and `ValidationException`, and [`ZNIGHT017`](/reference/error-codes#znight017)
-for unvalidated inputs.
+See the [Validation guide](/guide/validation): the schema libraries, the error format, and
+[`ZNIGHT017`](/reference/error-codes#znight017) for unvalidated inputs.
 
 ## Request bodies
 
-Bodies are parsed by Znight (identically on every adapter), after the guards and before the
-interceptors, for routes declaring `@Body()` or upload parameters; other routes read them lazily
-with `ctx.parseBody()`, `ctx.rawBody()` or `ctx.bodyStream()`
-([how](/guide/http#request-bodies)).
+Znight parses the body of a route that declares `@Body()` or an upload parameter, after the guards and
+before the interceptors. Other routes read it on demand, with `ctx.parseBody()`, `ctx.rawBody()` or
+`ctx.bodyStream()` ([how](/guide/http#request-bodies)).
 
 | `content-type`                      | Body                                                                  |
 | ----------------------------------- | --------------------------------------------------------------------- |
@@ -121,9 +145,9 @@ with `ctx.parseBody()`, `ctx.rawBody()` or `ctx.bodyStream()`
 | `multipart/form-data`               | record of the text fields; files in `ctx.files` ([uploads](#uploads)) |
 | anything else / none                | `Uint8Array`                                                          |
 
-Bodies above the body limit answer `413` (plugin `bodyLimit`, 1 MiB by default, or
-`@BodyLimit('10mb')` on a route or a controller); a `content-encoding` other than `identity` answers
-`415`.
+- A body above the limit answers `413`. The limit is the plugin's `bodyLimit` (1 MiB by default), or
+  `@BodyLimit('10mb')` on a route or a controller.
+- A compressed body (`content-encoding` other than `identity`) answers `415`.
 
 ## Responses
 
@@ -139,14 +163,16 @@ Bodies above the body limit answer `413` (plugin `bodyLimit`, 1 MiB by default, 
 | Web `Response`                                  | sent as is                                                     |
 | `undefined`                                     | empty body, `204` (`201` for `POST`)                           |
 
-Status precedence: `@HttpCode(status)` > `HttpResponse.status` > default (`201` for `POST`, `204`
-without body, `200` otherwise). Headers: content type < `@Header` < `ctx.setHeader()` <
-`HttpResponse` headers.
+**Status.** `@HttpCode(status)` wins over `HttpResponse.status`, which wins over the default: `201` for
+`POST`, `204` without a body, `200` otherwise.
+
+**Headers.** From the weakest to the strongest: the inferred content type, `@Header`,
+`ctx.setHeader()`, the headers of the `HttpResponse`.
 
 ## Files
 
-Moved to [Files and streaming](/guide/files-and-streaming#files): uploads, downloads, lazy files,
-streaming responses, large files and their security. The options and limits stay here.
+[Files and streaming](/guide/files-and-streaming#files) explains uploads, downloads and streams. The
+options and limits are here.
 
 ### Upload options {#uploads}
 
@@ -160,59 +186,69 @@ the files of any field.
 | `maxFiles`  | `uploads.maxFiles` (10)                  | `@UploadedFiles`: maximum number of files                    |
 | `mimeTypes` | any                                      | Accepted types: `'image/png'`, `'image/*'`, `'*/*'`          |
 
-Upload routes parse `multipart/form-data` bodies **as they arrive**, with Znight's own RFC 7578
-parser (not `Request.formData()`, which buffers everything and differs between runtimes), and reject
-an invalid upload as soon as the offending part shows up:
+Znight parses `multipart/form-data` **as it arrives**, and rejects an invalid upload as soon as the
+offending part shows up:
 
-| Status | When                                                                                                                              |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | missing required file, text value instead of a file, second file for `@UploadedFile`, file in an undeclared field, malformed body |
-| `413`  | file above `maxSize`, more than `maxFiles` files, too many parts, field too large, body above the limit                           |
-| `415`  | refused media type, non-empty body that is not `multipart/form-data`                                                              |
+| Status | When                                                                                                  |
+| ------ | ----------------------------------------------------------------------------------------------------- |
+| `400`  | A required file is missing, or a field holds text instead of a file                                   |
+| `400`  | A second file for `@UploadedFile`, a file in an undeclared field, a malformed body                    |
+| `413`  | A file above `maxSize`, more files than `maxFiles`, too many parts, a field or a body above its limit |
+| `415`  | A refused media type, or a body that is not `multipart/form-data`                                     |
 
-Plugin-wide limits: `HttpPlugin.configure({ uploads: { maxFileSize, maxFiles, maxParts, maxFieldSize } })`
-(defaults: 10 MiB, 10, 1000, 1 MiB). The body limit of an upload route defaults to the sum of what
-its upload parameters accept plus `bodyLimit`; `@BodyLimit(size)` caps it.
+Limits for the whole application: `HttpPlugin.configure({ uploads })`.
+
+| `uploads` option | Default | Limits                      |
+| ---------------- | ------- | --------------------------- |
+| `maxFileSize`    | 10 MiB  | The size of each file       |
+| `maxFiles`       | 10      | The files of one parameter  |
+| `maxParts`       | 1000    | The parts of the body       |
+| `maxFieldSize`   | 1 MiB   | The size of each text field |
+
+The body limit of an upload route is what its upload parameters accept, plus `bodyLimit`.
+`@BodyLimit(size)` caps it.
 
 ### Downloads
 
-Moved to [Downloads](/guide/files-and-streaming#downloads):
-`HttpResponse.file(path | URL | Blob | LazyFile, { root?, dotfiles?, filename?, disposition?, contentType? })`,
-and [lazy files](/guide/files-and-streaming#lazy-files) for content stored elsewhere.
+`HttpResponse.file(source, options?)` sends a path, a `URL`, a `Blob` or a
+[lazy file](/guide/files-and-streaming#lazy-files). Options: `root`, `dotfiles`, `filename`,
+`disposition` and `contentType`. See [Downloads](/guide/files-and-streaming#downloads).
 
 ### Streaming responses
 
-Moved to [Streaming responses](/guide/files-and-streaming#streaming-responses):
-`HttpResponse.stream(source, options?)`.
+`HttpResponse.stream(source, options?)`: see
+[Streaming responses](/guide/files-and-streaming#streaming-responses).
 
 ### Large files
 
-Moved to [Large files](/guide/files-and-streaming#large-files).
+See [Large files](/guide/files-and-streaming#large-files).
 
 ### Security {#security}
 
-Moved to [Security](/guide/files-and-streaming#file-security): client file names and types, `root`,
-where to store uploads and limits.
+See [File security](/guide/files-and-streaming#file-security): client file names and types, `root`,
+where to store uploads.
 
 ## Errors
 
-Moved to [Controllers and routes](/guide/http#errors): `HttpException` and its subclasses, the error
-body, `exposeErrors` and exception mappers (the `exceptionMappers` option). The
-[package README](../../packages/http/README.md) lists every exception class.
+See [Errors](/guide/http#errors): `HttpException` and its subclasses, the error body, `exposeErrors`
+and exception mappers. The [package README](../../packages/http/README.md) lists every exception class.
 
 ## Guards
 
-A guard is a provider implementing `CanActivate` (`canActivate(ctx)`: anything but `true` answers
-`403`), applied with `@UseGuard()` on a controller or a route, or globally with the `guards` option.
-Order: global guards → controller guards → route guards. A guard that enforces
-[route decisions](#route-metadata-and-decisions) declares them in a static `enforces` array, checked
-when the plugin boots. How to write one:
-[Guards and interceptors](/guide/http#guards-and-interceptors).
+A guard is a provider implementing `CanActivate`. Its `canActivate(ctx)` lets the request through by
+returning `true`; anything else answers `403`.
+
+- Apply it with `@UseGuard()` on a controller or a route, or globally with the `guards` option.
+- Guards run in this order: global, controller, route.
+- A guard that enforces [route decisions](#route-metadata-and-decisions) lists them in a static
+  `enforces` array, checked at boot.
+
+How to write one: [Guards and interceptors](/guide/http#guards-and-interceptors).
 
 ## Route metadata and decisions
 
-Create metadata decorators with `createRouteDecorator`; values land in the generated route definition
-(`route.meta[key]`), readable by guards and interceptors without reflection:
+`createRouteDecorator` creates a decorator that attaches a value to a route. Guards and interceptors
+read it from the generated route definition, without reflection:
 
 ```ts
 import { createRouteDecorator } from '@znight/http'
@@ -232,29 +268,37 @@ export class StatsController {
 const roles = Roles.get(ctx) // the effective value: ['admin'] on /stats/summary
 ```
 
-- Decorators sharing a `group` are **alternatives** for one decision: a route (or controller) takes
-  one of them ([`ZNIGHT005`](/reference/error-codes#znight005) otherwise), and the route's decision
-  replaces the controller's. Without `group`, each decorator is its own group.
-- With `required: true`, every route must carry a decision of the group, its own or its
-  controller's: a route without one fails the build
-  ([`ZNIGHT023`](/reference/error-codes#znight023)).
-- A guard lists the decorators it enforces (`static enforces = [Public, Roles]`): at boot, every
-  route deciding a required group, or a group that a guard class of the application enforces (even
-  a guard registered in no chain, so a forgotten `RateLimitGuard` is caught), must have such a
-  guard in its chain, otherwise the application does not start (`ZNIGHT023`, or one warning per
-  group with `enforcement: 'warn'`).
-- Without `group`, any non-empty key is valid (`'auth:public'`); an explicit `group` is a name of
-  letters, digits, `_`, `.` and `-` starting with a letter.
-- `HttpPlugin.routes` lists the effective `meta` and the guard chain of every route: snapshot it to
-  review access changes.
+**Groups.** Decorators of the same `group` are alternatives: a route or a controller takes one of them
+([`ZNIGHT005`](/reference/error-codes#znight005) otherwise). The decision of a route replaces the one of
+its controller. Without `group`, each decorator is its own group.
+
+**Required decisions.** With `required: true`, every route must carry a decision, its own or its
+controller's. A route without one fails the build
+([`ZNIGHT023`](/reference/error-codes#znight023)).
+
+**Enforcement.** A guard lists the decorators it enforces: `static enforces = [Public, Roles]`. At boot,
+Znight checks that every route with a decision has such a guard in its chain. Otherwise the application
+does not start (`ZNIGHT023`), or warns with `enforcement: 'warn'`.
+
+**Review.** `HttpPlugin.routes` lists the effective `meta` and the guard chain of every route. Snapshot
+it in a test to review access changes.
+
+::: details The exact rules
+
+- The boot check covers the required groups, and the groups that any guard class of the application
+  enforces. A guard registered in no chain counts too, so a forgotten `RateLimitGuard` is caught.
+- Without `group`, any non-empty key is valid (`'auth:public'`). An explicit `group` is made of letters,
+  digits, `_`, `.` and `-`, and starts with a letter.
+  :::
 
 The [Security guide](/guide/security) builds authentication and authorization on these rules.
 
 ## Interceptors
 
-Moved to [Guards and interceptors](/guide/http#guards-and-interceptors): `@UseInterceptor()` wraps
-route execution (global → controller → route, the first one being the outermost). For
-business-level interception of any provider method, use [`@Intercept()`](/guide/aop).
+`@UseInterceptor()` wraps the execution of a route. The order is global, controller, route, and the
+first one is the outermost. See [Guards and interceptors](/guide/http#guards-and-interceptors).
+
+To wrap any method of any provider instead, use [`@Intercept()`](/guide/aop).
 
 ## CORS
 
@@ -267,43 +311,63 @@ HttpPlugin.configure({
 })
 ```
 
-CORS is handled by the plugin, the same way on every adapter (the built-in node server included):
+| Option          | Default                      | Description                                                           |
+| --------------- | ---------------------------- | --------------------------------------------------------------------- |
+| `origin`        | required                     | `'*'`, an origin, an anchored `RegExp`, a list of them, or a function |
+| `credentials`   | `false`                      | Lets the browser send cookies and credentials                         |
+| `methods`       | the methods of the path      | Allowed methods                                                       |
+| `allowHeaders`  | the headers the browser asks | Allowed request headers, or `'*'`                                     |
+| `exposeHeaders` | the request id header        | Response headers a page may read                                      |
+| `maxAge`        | `600`                        | How long browsers cache a preflight, in seconds                       |
 
-- **Preflights** are answered inside the `http:request` hook, **before** routing and guards, even
-  when an `@Options` or `@All` route matches: `204` with the CORS headers, `403` for a denied origin,
-  `404` for a path without route. A preflight never gets the `401` of an authentication guard.
-- **Other replies to an allowed origin** (errors, `404`, `405` and redirects included) get
-  `access-control-allow-origin`, `access-control-allow-credentials` and
-  `access-control-expose-headers` (the request id header by default); `vary: origin` is merged into
-  every reply. With `origin: '*'` (or `'*'` in a list), every reply gets
-  `access-control-allow-origin: *`, with or without an `Origin` header, and no `vary: origin`: a
-  cached reply then serves CORS and non-CORS requests alike.
-- A denied origin is served normally, without CORS headers: CORS decides what a page may read, it is
+The policy works the same way on every adapter:
+
+- **Preflights** are answered before routing and guards, so they never get the `401` of an
+  authentication guard. The answer is `204` with the CORS headers, `403` for a denied origin and `404`
+  for a path without a route.
+- **Replies to an allowed origin** get the CORS headers, errors and redirects included.
+- **A denied origin** is served normally, without CORS headers. CORS decides what a page may read: it is
   not access control.
 
-`origin` is `'*'`, an origin, an anchored `RegExp`, a list of them or a function. Options are checked
-at boot ([`ZNIGHT005`](/reference/error-codes#znight005)): an origin written with a path or a
-trailing slash, an unanchored `RegExp`, `'*'` or `allowHeaders: '*'` with `credentials`, and
-`'*'` in the `methods`, `allowHeaders` or `exposeHeaders` lists with `credentials` (browsers read it
-literally there). Other options: `methods`, `allowHeaders` (`'*'` never covers `Authorization`: it
-is named in the preflight answer when the browser asks for it), `exposeHeaders`, `maxAge` (600 s).
-With Fastify, Express or Hono, use either this option or their CORS middleware, not both.
+::: warning One CORS policy, not two
+With Fastify, Express or Hono, use this option or their CORS middleware, never both.
+:::
+
+::: details What is checked at boot, and what is cached
+These options fail the boot with [`ZNIGHT005`](/reference/error-codes#znight005):
+
+- an origin written with a path or a trailing slash;
+- a `RegExp` that is not anchored;
+- `'*'` in any option together with `credentials`.
+
+`allowHeaders: '*'` never covers `Authorization`, by specification. Znight names it in the preflight
+answer when the browser asks for it.
+
+Every reply carries `vary: origin`, so caches keep one copy per origin. With `origin: '*'`, every reply
+carries `access-control-allow-origin: *` instead, and one cached copy serves everybody.
+:::
 
 ## Security headers
 
-On by default, added to every reply that does not set them (`@Res()` raw replies excepted):
-`content-security-policy: default-src 'none'; frame-ancestors 'none'`, `x-frame-options: DENY`,
-`x-content-type-options: nosniff` and `referrer-policy: no-referrer`. HSTS,
-`cross-origin-resource-policy` and `cache-control` are opt-in:
+Every reply gets them, except the raw replies of `@Res()`:
+
+| Header                         | Default                                      |
+| ------------------------------ | -------------------------------------------- |
+| `content-security-policy`      | `default-src 'none'; frame-ancestors 'none'` |
+| `x-frame-options`              | `DENY`                                       |
+| `x-content-type-options`       | `nosniff`                                    |
+| `referrer-policy`              | `no-referrer`                                |
+| `strict-transport-security`    | opt-in: `hsts`                               |
+| `cross-origin-resource-policy` | opt-in                                       |
+| `cache-control`                | opt-in: `cacheControl`                       |
 
 ```ts
 HttpPlugin.configure({ securityHeaders: { hsts: true, cacheControl: 'no-store' } }) // merged over the defaults
 HttpPlugin.configure({ securityHeaders: false }) // none
 ```
 
-Every header loses to one set by the handler (`@Header`, `ctx.setHeader()`, `HttpResponse`), an
-interceptor, an exception or a hook: a route serving an HTML page sets its own
-`content-security-policy`.
+A header set by your code always wins, whether it comes from the handler, an interceptor, an exception
+or a hook. A route serving an HTML page sets its own `content-security-policy`, for instance.
 
 ## Behind a proxy
 
@@ -312,18 +376,19 @@ HttpPlugin.configure({ trustProxy: 1 }) // one load balancer in front of the ser
 HttpPlugin.configure({ trustProxy: ['loopback', '10.0.0.0/8'] }) // the addresses of the proxies
 ```
 
-`trustProxy` (default `false`) gives the real client address in `ctx.ip` and the original protocol
-in `ctx.protocol` (`'http'` or `'https'`), read from `x-forwarded-for` and `x-forwarded-proto` only
-when they come from a trusted proxy. It works the same way on every adapter: a number of hops, or
-IPv4 / IPv6 addresses, CIDR ranges and the aliases `'loopback'`, `'private'` and `'linklocal'`.
-`true` is refused at boot: trusting every hop lets any client choose its `ctx.ip`. The same goes for
-`trustProxy: true` in the options of `fastifyAdapter()` and for an Express application whose
-`trust proxy` trusts any address, unless the `trustProxy` option of `HttpPlugin` is set: `ctx.ip`
-then follows the Znight option and ignores the framework's address.
+`trustProxy` puts the real client address in `ctx.ip` and the original protocol in `ctx.protocol`. They
+are read from `x-forwarded-for` and `x-forwarded-proto`, only when a trusted proxy sent them.
+
+It takes a number of hops, or a list of IPv4 and IPv6 addresses, CIDR ranges and aliases
+(`'loopback'`, `'private'`, `'linklocal'`). The default, `false`, trusts nobody.
+
+`true` is refused at boot: trusting every hop lets any client choose its `ctx.ip`. Fastify's
+`trustProxy: true`, and an Express `trust proxy` that trusts any address, are refused too. Set the option
+of `HttpPlugin` instead: `ctx.ip` then follows it and ignores the framework's address.
 
 ## Cookies
 
-How to read, set, sign and test cookies: [Cookies](/guide/http#cookies). The reference follows.
+How to read, set, sign and test cookies: [Cookies](/guide/http#cookies).
 
 ### Reading cookies
 
@@ -351,69 +416,78 @@ How to read, set, sign and test cookies: [Cookies](/guide/http#cookies). The ref
 | `partitioned`, `priority` | —       | CHIPS partitioned cookie (requires `secure`), Chromium `Priority`          |
 | `signed`                  | `false` | Signs the value with the first secret of `cookies.secrets`                 |
 
-What the plugin guarantees:
+**Defaults.** Change them for the whole application with the plugin option `cookies.defaults`, or per
+cookie. A `__Host-` cookie never takes the default `domain` or `path`.
 
-- **Secure defaults**: `Path=/; Secure; HttpOnly; SameSite=Lax`, host-only. Change them for the
-  whole application with the plugin option `cookies.defaults`, and per cookie with the options:
-  `domain: null` keeps one cookie host-only under a default `domain`, and a `__Host-` cookie never
-  takes the default `domain` or `path`.
-- **Strict serialisation**: a cookie browsers would drop silently (a name that is not a token,
-  more than 4096 bytes, an `expires` outside the years 1601 to 9999, `SameSite=None` or
-  `partitioned` without `secure`, an invalid `__Secure-`, `__Host-`, `__Http-` or `__Host-Http-`
-  cookie) throws where it is set. `ctx.setCookie()` checks
-  everything at call time; `withCookie()` checks what depends on the plugin (defaults, signing)
-  when the response is sent, and a violation answers a logged 500.
-- **Which cookies are sent**: the cookies of `ctx.setCookie()` / `ctx.clearCookie()` go with every
-  response of the request, errors and redirects included (a guard can clear a cookie, then throw a
-  401); those of the `HttpResponse` replace them for the same name, domain and path. Each cookie is
-  its own `set-cookie` line on every adapter. Cookies your middleware set before the Znight route
-  (Express `res.cookie()`, a Fastify hook, Hono `setCookie(c, ...)`) are kept, before these. A
-  `@Res()` handler writes its own response: no cookie is added. Setting a cookie once an event
-  stream has started throws.
-- `serializeCookie()`, `serializeClearCookie()`, `parseCookieHeader()` and `parseSetCookie()` are
-  exported for gateways and tests.
+**Which cookies are sent.** Cookies set through `ctx` go with every response of the request, errors and
+redirects included: a guard can clear a cookie, then throw a 401. A cookie of the `HttpResponse` replaces
+the one with the same name, domain and path.
+
+**Invalid cookies throw.** A cookie that browsers would drop silently throws where you set it:
+
+- a name that is not a token, or more than 4096 bytes;
+- `SameSite=None` or `partitioned` without `secure`;
+- a `__Secure-`, `__Host-`, `__Http-` or `__Host-Http-` cookie that breaks the rules of its prefix;
+- an `expires` outside the years 1601 to 9999.
+
+::: details Edge cases
+
+- `ctx.setCookie()` checks everything at once. `withCookie()` checks what depends on the plugin
+  (defaults, signing) when the response is sent: a violation is then a logged `500`.
+- Cookies that a middleware set before the Znight route (Express `res.cookie()`, a Fastify hook, Hono
+  `setCookie()`) are kept, and sent first.
+- A `@Res()` handler writes its own response, so no cookie is added.
+- Setting a cookie once an event stream has started throws.
+  :::
+
+`serializeCookie()`, `serializeClearCookie()`, `parseCookieHeader()` and `parseSetCookie()` are exported
+for gateways and tests.
 
 ### Signed cookies
 
-`{ signed: true }`, `@SignedCookie` and `ctx.signedCookie()` use an HMAC-SHA256 bound to the cookie
-name, checked in constant time; a tampered value, or one signed with a retired key, is treated as
-absent (no "bad signature" error to probe). Each secret is at least 32 bytes
-(`crypto.randomBytes(32).toString('base64url')`, loaded with `@Secret`); short secrets and
-duplicates fail the boot with [`ZNIGHT005`](/reference/error-codes#znight005), and a route reading
-`@SignedCookie` without `cookies.secrets` with [`ZNIGHT006`](/reference/error-codes#znight006).
-Rotate keys by deploying `[next, current]`, then `[next]` once the longest cookie lifetime has
-passed. Signing gives integrity, not confidentiality. `plugin.signCookie(name, value)` returns the
-signed value.
+`{ signed: true }`, `@SignedCookie` and `ctx.signedCookie()` use an HMAC-SHA256 bound to the cookie name
+and checked in constant time. A tampered value, or one signed with a retired key, reads as absent.
+Signing proves that the value is yours. It does not hide it.
 
-Sessions and encrypted cookies are not included. Use `__Host-` names for authentication cookies,
-and see the [CSRF recipe](/guide/security#csrf) for cookie authentication.
+- **Secrets** go in `cookies.secrets`. Each one is at least 32 bytes:
+  `crypto.randomBytes(32).toString('base64url')`, loaded with `@Secret`.
+- **Rotation**: deploy `[next, current]`, then `[next]` once the longest cookie lifetime has passed.
+- **Checks at boot**: a short or duplicated secret is
+  [`ZNIGHT005`](/reference/error-codes#znight005). A route reading `@SignedCookie` without
+  `cookies.secrets` is [`ZNIGHT006`](/reference/error-codes#znight006).
+- `plugin.signCookie(name, value)` returns the signed value.
+
+Sessions and encrypted cookies are not included. Use `__Host-` names for authentication cookies, and
+read the [CSRF recipe](/guide/security#csrf) before you authenticate with one.
 
 ### Testing cookies
 
-Moved to [Testing cookies](/guide/http#testing-cookies).
+See [Testing cookies](/guide/http#testing-cookies).
 
 ## Server-Sent Events
 
-Moved to [Files and streaming](/guide/files-and-streaming#server-sent-events): `@Sse()`, the event
-sources, `EventChannel`, the stream lifecycle and shutdown. The options of `@Sse(path?, options?)`
-and `HttpResponse.sse(source, options?)`:
+[Files and streaming](/guide/files-and-streaming#server-sent-events) explains `@Sse()`, the event
+sources and `EventChannel`. The options of `@Sse(path?, options?)` and
+`HttpResponse.sse(source, options?)`:
 
-| Option        | Default                           | Description                                                                                              |
-| ------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `heartbeat`   | plugin `sse.heartbeat` (8 000 ms) | Keep-alive comment after this many ms without an event (1 000 to 2^31 − 1), or `false`                   |
-| `retry`       | plugin `sse.retry` (none)         | Client reconnection delay, sent first                                                                    |
-| `maxDuration` | none                              | Ends the stream gracefully after this many ms (1 000 to 2^31 − 1, about 24.8 days): rebalancing, re-auth |
+| Option        | Default                           | Description                                                                    |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------------ |
+| `heartbeat`   | plugin `sse.heartbeat` (8 000 ms) | Keep-alive comment after this many ms without an event, or `false`             |
+| `retry`       | plugin `sse.retry` (none)         | Client reconnection delay, sent first                                          |
+| `maxDuration` | none                              | Ends the stream gracefully after this many ms, to rebalance or re-authenticate |
+
+`heartbeat` and `maxDuration` go from 1 000 to 2^31 − 1 ms (about 24.8 days).
 
 `encodeSseEvent()` and `parseSseStream()` (a `ReadableStream` to its events) are exported.
 
 ### Stream lifecycle
 
-Moved to [Stream lifecycle](/guide/files-and-streaming#stream-lifecycle): backpressure, client
-disconnects, errors, `maxDuration` and shutdown.
+See [Stream lifecycle](/guide/files-and-streaming#stream-lifecycle): backpressure, client disconnects,
+errors, `maxDuration` and shutdown.
 
 ### Testing event streams
 
-Moved to [Files and streaming](/guide/files-and-streaming#testing-event-streams): `injectSse()` and
+See [Testing event streams](/guide/files-and-streaming#testing-event-streams): `injectSse()` and
 `injectStream()`, on the plugin and on `TestApp`.
 
 ## Request context
@@ -425,7 +499,7 @@ externals: inject them in request-scoped providers, or through `Lazy<HttpContext
 
 ## The request pipeline
 
-Moved to [The request pipeline](/guide/http#pipeline).
+See [The request pipeline](/guide/http#pipeline): what runs before and after your handler, in order.
 
 ## Plugin options
 
@@ -455,33 +529,53 @@ Moved to [The request pipeline](/guide/http#pipeline).
 
 ## Plugin routes
 
-Other plugins can serve routes through `HttpPlugin` (the OpenAPI document, status endpoints) by
-implementing `PluginHttpRoutes`: `httpRoutes({ prefix, container })` returns
-`{ method, path, name, handler, meta?, guards?, bodyLimit? }` entries. They are registered on every
-adapter in the same pipeline as the controllers (the `http:request` hook, the global guards, then
-their own), take their route decisions from `meta` (`[Public.meta()]`), and are listed in
-`HttpPlugin.routes` with the plugin name as `source`. `bodyLimit` (`'100kb'`, bytes, `Infinity`)
-replaces the plugin `bodyLimit` for that route only: a larger body answers `413`. An invalid route
-or a path collision is [`ZNIGHT007`](/reference/error-codes#znight007) naming the plugin. An optional
-`onHttpDrain()` is called when `HttpPlugin` starts draining, whatever the plugin order: the plugin
-ends there the long-lived streams its routes serve, so that the drain does not wait for them.
+Another plugin can serve routes through `HttpPlugin`: that is how the OpenAPI document is served. It
+implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns the routes:
+
+| Field                               | Description                                                             |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `method`, `path`, `name`, `handler` | The route                                                               |
+| `meta`                              | Its [route decisions](#route-metadata-and-decisions): `[Public.meta()]` |
+| `guards`                            | Its guards, after the global ones                                       |
+| `bodyLimit`                         | Replaces the plugin's `bodyLimit` for this route                        |
+
+- These routes go through the same pipeline as your controllers, on every adapter.
+- `HttpPlugin.routes` lists them with the plugin name as `source`.
+- An invalid route, or a path already taken, is [`ZNIGHT007`](/reference/error-codes#znight007) and names
+  the plugin.
+- `onHttpDrain()`, optional, is called when `HttpPlugin` starts draining. End your long-lived streams
+  there, so that the shutdown does not wait for them.
 
 ## Adapters
 
-| Adapter                                     | Peer dependencies           | Notes                                                                                 |
-| ------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------- |
-| `nodeAdapter()` (`@znight/http`)            | none                        | Built-in `node:http` server (also works on Bun)                                       |
-| `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | `exposeHeadRoutes` disabled: Znight serves HEAD; `instance`, `notFound` (see below)   |
-| `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes                                         |
-| `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun (`serveOptions`, no 128 MiB cap), `@hono/node-server` on Node.js |
+| Adapter                                     | Peer dependencies           | Notes                                                |
+| ------------------------------------------- | --------------------------- | ---------------------------------------------------- |
+| `nodeAdapter()` (`@znight/http`)            | none                        | The built-in `node:http` server; also works on Bun   |
+| `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | Takes [your own instance](#fastify-instance)         |
+| `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes        |
+| `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun, `@hono/node-server` on Node.js |
 
-With your own Fastify instance (`fastifyAdapter({ instance })`), Znight registers its routes in an
-encapsulated context without a prefix, which shares the not-found handler of the root instance
-(Fastify 5 allows one per level). When your instance already has one (a rate-limited 404, the
-routes you are migrating), Znight leaves unknown URLs to it; `notFound: 'instance'` does so even
-for a handler set after Znight's context loads, and `notFound: 'znight'` refuses such an instance.
-Either way, the paths of Znight routes keep Znight's `405`, automatic `OPTIONS` and CORS preflights,
-without any extra route (your routes, wildcards included, keep the requests they match):
+- **One application per adapter.** To create several applications from the same options, use the function
+  form: `HttpPlugin.configure(() => ({ adapter: fastifyAdapter() }))`. A reused adapter is
+  [`ZNIGHT021`](/reference/error-codes#znight021).
+- **One running application per plugin.** Tests of a file can share a `HttpPlugin.configure()` one after
+  the other. Two running applications cannot ([`ZNIGHT004`](/reference/error-codes#znight004)).
+- **In-memory requests.** Every adapter implements `inject(request)`, which
+  [`TestApp`](/guide/testing#testapp-end-to-end-tests) uses. The `node` and `express` adapters need
+  `light-my-request` for it.
+
+### Your own Fastify instance {#fastify-instance}
+
+`fastifyAdapter({ instance })` registers the Znight routes in your Fastify application. The one thing to
+decide is who answers unknown URLs, since Fastify allows a single not-found handler:
+
+| `notFound`   | Unknown URLs                                                     |
+| ------------ | ---------------------------------------------------------------- |
+| not set      | Your handler when the instance already has one, Znight otherwise |
+| `'instance'` | Your handler, even when it is set later                          |
+| `'znight'`   | Znight; an instance that already has a handler is refused        |
+
+The paths of Znight routes always keep Znight's `405`, `OPTIONS` answers and CORS preflights.
 
 ```ts
 import { HttpPlugin } from '@znight/http'
@@ -495,15 +589,3 @@ instance.setNotFoundHandler((request, reply) => {
 
 HttpPlugin.configure({ adapter: fastifyAdapter({ instance, notFound: 'instance' }) })
 ```
-
-Every adapter implements `inject(request)`: requests handled in memory, without a socket, which is
-what [`TestApp`](/guide/testing#testapp-end-to-end-tests) uses. `inject()` accepts `FormData` bodies
-(uploads) and returns the raw body in `bytes` (downloads); `set-cookie` is always an array in its
-`headers`. With the `node` and `express` adapters it needs `light-my-request`.
-
-A plugin instance serves one application at a time (a `HttpPlugin.configure()` shared by the tests
-of a file works; two running applications sharing it fail with
-[`ZNIGHT004`](/reference/error-codes#znight004)), and an adapter instance serves a single
-application: create adapters per application with the function form,
-`HttpPlugin.configure(() => ({ adapter: fastifyAdapter() }))`
-([`ZNIGHT021`](/reference/error-codes#znight021) otherwise).

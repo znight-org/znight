@@ -4,75 +4,78 @@ description: The Znight packages - core runtime, compiler, HTTP, OpenAPI, GraphQ
 
 # Packages
 
-Znight is split into small packages, versioned together (all `@znight/*` packages share the same
-version; a mismatch is reported as [`ZNIGHT018`](/reference/error-codes#znight018)). Install only
-what you use.
+<a id="guides-and-reference"></a>
 
-| Package                                    | What it gives you                                                                                                 | Install as    | Status                                |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------- | ------------------------------------- |
-| [`@znight/core`](./core)                   | Container, application lifecycle, plugins, hooks, AOP, marker decorators                                          | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/compiler`](./compiler)           | Vite plugin, CLI/Bun integration: analysis, validation, code generation                                           | devDependency | <Badge type="tip" text="available" /> |
-| [`@znight/http`](./http)                   | Controllers, validation, guards, access decisions, files, cookies, SSE, CORS; `node:http`, Fastify, Express, Hono | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/openapi`](./openapi)             | OpenAPI 3.1 documents generated at build time; Scalar or Swagger UI                                               | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/graphql`](./graphql)             | GraphQL: schema from TypeScript types or SDL files checked at build time, loaders, subscriptions over SSE         | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/websocket`](./websocket)         | WebSocket gateways on the HTTP server: validated events, replies, rooms, backpressure                             | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/events`](./events)               | In-process application events: `@OnEvent` listeners checked at build time, inline or detached dispatch            | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/messaging`](./messaging)         | Consumers, retries, dead-letter queues; RabbitMQ, SQS, Kafka, Pub/Sub, NATS, Service Bus, Redis, in-memory        | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/schedule`](./schedule)           | Cron, interval and timeout jobs checked at build time; locks across instances                                     | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/config`](./config)               | Typed config classes from env, `.env`, JSON/YAML, Vault, AWS/GCP/Azure/OCI secrets                                | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/observability`](./observability) | Pino logger, Prometheus metrics, OpenTelemetry tracing                                                            | dependency    | <Badge type="tip" text="available" /> |
-| [`@znight/testing`](./testing)             | `TestBed` with auto-mocks, `TestApp` for in-memory end-to-end tests                                               | devDependency | <Badge type="tip" text="available" /> |
-| [`@znight/cli`](./cli)                     | `znight new`, `generate`, `dev`, `build`, `start`, `openapi`, code generators                                     | devDependency | <Badge type="tip" text="available" /> |
+Znight is split into small packages. Install only what you use. All of them share the same version, and
+a mismatch is reported as [`ZNIGHT018`](/reference/error-codes#znight018).
 
-## Guides and reference
+The pages of this section are the **reference**: options, decorators, exports and limitations. To learn
+how to use a feature, start with its guide.
 
-Package pages are the reference (install, options, decorators, exports, the compiler contract,
-limitations); the guide explains how to use them.
+## The base
 
-| Package                 | Guide                                                                                                                                                  | Reference                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| `@znight/core`          | [Dependency injection](/guide/dependency-injection), [Lifecycle](/guide/lifecycle), [Plugins](/guide/plugins), [AOP](/guide/aop)                       | [core](./core)                   |
-| `@znight/compiler`      | [Automatic wiring](/guide/automatic-wiring), [The compiler](/guide/compiler)                                                                           | [compiler](./compiler)           |
-| `@znight/http`          | [Controllers and routes](/guide/http), [Validation](/guide/validation), [Files and streaming](/guide/files-and-streaming), [Security](/guide/security) | [http](./http)                   |
-| `@znight/openapi`       | [OpenAPI](/guide/openapi)                                                                                                                              | [openapi](./openapi)             |
-| `@znight/graphql`       | [GraphQL](/guide/graphql)                                                                                                                              | [graphql](./graphql)             |
-| `@znight/websocket`     | [WebSockets](/guide/websockets)                                                                                                                        | [websocket](./websocket)         |
-| `@znight/events`        | [Application events](/guide/events)                                                                                                                    | [events](./events)               |
-| `@znight/messaging`     | [Messaging](/guide/messaging)                                                                                                                          | [messaging](./messaging)         |
-| `@znight/schedule`      | [Scheduling](/guide/scheduling)                                                                                                                        | [schedule](./schedule)           |
-| `@znight/config`        | [Configuration](/guide/configuration)                                                                                                                  | [config](./config)               |
-| `@znight/observability` | [Observability](/guide/observability)                                                                                                                  | [observability](./observability) |
-| `@znight/testing`       | [Testing](/guide/testing)                                                                                                                              | [testing](./testing)             |
-| `@znight/cli`           | [Getting started](/guide/getting-started), [Deployment](/guide/deployment)                                                                             | [cli](./cli)                     |
+Every application needs these. `znight new` installs them for you.
+
+| Package                          | What it gives you                                               | Guide                                                                        |
+| -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`@znight/core`](./core)         | Container, lifecycle, plugins, interceptors, marker decorators  | [Dependency injection](/guide/dependency-injection)                          |
+| [`@znight/compiler`](./compiler) | The Vite plugin and Bun preload that analyse and wire your code | [Automatic wiring](/guide/automatic-wiring), [The compiler](/guide/compiler) |
+| [`@znight/cli`](./cli)           | The `znight` command: `new`, `g`, `dev`, `build`, `start`       | [Getting started](/guide/getting-started)                                    |
+| [`@znight/testing`](./testing)   | `TestBed` with auto-mocks, `TestApp` for in-memory tests        | [Testing](/guide/testing)                                                    |
+
+`@znight/core` is a dependency; the three others are dev dependencies.
+
+## APIs
+
+| Package                            | What it gives you                                                        | Guide                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [`@znight/http`](./http)           | Controllers on `node:http`, Fastify, Express or Hono; guards, files, SSE | [Controllers and routes](/guide/http), [Security](/guide/security) |
+| [`@znight/openapi`](./openapi)     | OpenAPI 3.1 documents generated at build time; Scalar or Swagger UI      | [OpenAPI](/guide/openapi)                                          |
+| [`@znight/graphql`](./graphql)     | GraphQL from TypeScript types or SDL files, checked at build time        | [GraphQL](/guide/graphql)                                          |
+| [`@znight/websocket`](./websocket) | WebSocket gateways on the HTTP server: validated events, rooms           | [WebSockets](/guide/websockets)                                    |
+
+## Messages and background work
+
+| Package                            | What it gives you                                                    | Guide                               |
+| ---------------------------------- | -------------------------------------------------------------------- | ----------------------------------- |
+| [`@znight/messaging`](./messaging) | Consumers, retries and dead letters on seven brokers, or in memory   | [Messaging](/guide/messaging)       |
+| [`@znight/events`](./events)       | In-process application events, their listeners checked at build time | [Application events](/guide/events) |
+| [`@znight/schedule`](./schedule)   | Cron, interval and timeout jobs, with locks across instances         | [Scheduling](/guide/scheduling)     |
+
+## Operations
+
+| Package                                    | What it gives you                                                    | Guide                                 |
+| ------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------- |
+| [`@znight/config`](./config)               | Typed config classes from the environment, files and secret managers | [Configuration](/guide/configuration) |
+| [`@znight/observability`](./observability) | Pino logger, Prometheus metrics, OpenTelemetry tracing               | [Observability](/guide/observability) |
 
 ## Not a package (on purpose)
 
-| You need...        | In Znight                                                                                                                                                                          |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Security           | Built into [`@znight/http`](./http): access decisions checked at build time and at boot, CORS, security headers, trusted proxies; recipes in the [Security guide](/guide/security) |
-| A database, an ORM | The client of your choice, provided by a `@Factory()`; Drizzle recommended for SQL ([Data access](/guide/data-access))                                                             |
-| Caching            | A method interceptor ([recipe](/guide/aop#cache)); `@znight/cache` is on the [roadmap](/roadmap#znight-cache)                                                                      |
+| You need...          | In Znight                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Security             | Built into [`@znight/http`](./http), with tested recipes in the [Security guide](/guide/security)              |
+| A database or an ORM | The client of your choice, provided by a `@Factory()` ([Data access](/guide/data-access)); Drizzle recommended |
+| Caching              | A method interceptor ([recipe](/guide/aop#cache)); `@znight/cache` is on the [roadmap](/roadmap#znight-cache)  |
 
 ## How a feature package is built
 
-Every feature package follows the same three-part shape, here `@znight/http`:
+Every feature package has the same three parts. Here is `@znight/http`:
 
 ![Anatomy of a feature package: the decorators (@Controller, @Get, @Body) are markers in your code; the compiler extension @znight/http/compiler analyses the controllers at build time and emits extensions.http in the generated metadata; the runtime plugin HttpPlugin.configure() reads it and serves the requests](/diagrams/feature-package.svg)
 
-- The **decorators** are imported by your code. They do nothing at runtime and are stripped from the
-  bundle.
-- The **compiler extension** is discovered through the package's manifest (`package.json#znight`)
-  when the package is installed: no configuration needed.
-- The **runtime plugin** is added to `Application.create({ plugins })`. It reads its section of the
-  generated metadata and supplies the values it provides at runtime (`HttpContext`, `Logger`,
-  `MessageBroker`...).
+- The **decorators** are imported by your code. They do nothing at runtime, and the build strips them
+  from the bundle.
+- The **compiler extension** analyses them at build time. The compiler finds it through the package's
+  manifest (`package.json#znight`): there is nothing to configure.
+- The **runtime plugin** goes in the `plugins` of `createApplication()`. It reads the generated metadata
+  and supplies runtime values such as `HttpContext`, `Logger` or `MessageBroker`.
 
-Third-party integrations (Fastify, amqplib, prom-client...) are **optional peer dependencies**: you install
-the ones you use, and adapters or drivers live in subpath exports so unused ones are never loaded.
+Third-party libraries (Fastify, amqplib, prom-client...) are **optional peer dependencies**. You install
+the ones you use. Adapters and drivers live in subpath exports, so the others are never loaded.
 
 ## Requirements
 
 - Node.js 24+ or Bun 1.3+, ESM only.
-- TypeScript with `experimentalDecorators` enabled (for parameter decorators).
-- Vite 8 for the compiler's Vite plugin and the `znight dev` / `znight build` commands (not needed
-  when you only use `znight generate` or the Bun preload).
+- TypeScript with `experimentalDecorators` enabled, for parameter decorators.
+- Vite 8 for the Vite plugin, `znight dev` and `znight build`. You do not need it with
+  `znight generate` or the Bun preload alone.

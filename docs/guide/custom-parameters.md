@@ -4,16 +4,15 @@ description: Write your own parameter decorators such as @CurrentUser() with cre
 
 # Custom parameter decorators
 
-Every transport fills handler parameters with its own decorators: `@Param`, `@Query` and `@Body`
-on HTTP routes, `@Args` and `@Parent` on GraphQL fields, `@Message` and `@Headers` on message
-handlers. `createParamDecorator` from `@znight/core` adds yours: a `@CurrentUser()`, a `@Tenant()`,
-a `@Claim('sub')`, defined once and usable on HTTP routes, GraphQL fields and message handlers
-(RFC 0010).
+`@Param()`, `@Query()` and `@Body()` fill the parameters of your handlers. With `createParamDecorator`, you add
+your own, such as `@CurrentUser()` or `@Tenant()`.
+
+Define it once, with one **resolver** per transport where you use it:
 
 ```ts
 import { createParamDecorator } from '@znight/core'
 import { UnauthorizedException } from '@znight/http'
-import type { User } from './user.ts'
+import type { User } from './user.js'
 
 /** The authenticated user, stored in the request state by the authentication guard. */
 export const CurrentUser = createParamDecorator<User>({
@@ -38,30 +37,31 @@ export class WishlistController {
 }
 ```
 
-Like every Znight decorator, `@CurrentUser()` is a marker: the compiler reads it, and the generated
-`invoke` of the route calls the resolver directly, among the other arguments. No reflection, no
-lookup per request, and no promise when the resolver returns a value.
+The generated code calls the resolver directly, with the other arguments of the handler. There is no reflection
+and no lookup per request.
 
 ## The definition
 
-`createParamDecorator<T, D>(resolvers)`:
+`createParamDecorator<T, D>(resolvers)` takes:
 
-- `T` (required) is the injected type. The compiler checks it against every decorated parameter.
-- `D` is the type of the data argument. Without it the decorator takes no argument
-  (`@CurrentUser()`); with a type that excludes `undefined` the argument is required
-  (`@Claim('sub')`), otherwise optional.
-- `resolvers` maps a transport to a resolver: `http` (it receives the `HttpContext`), `graphql` (the
-  field's `ResolverContext`: `parent`, `args`, `info`, `operation`, `http`, `route.meta`) and
-  `messaging` (the `InboundMessage`). Each transport package declares its key when it is installed,
-  so `{ graphql: ... }` does not type-check in an application without `@znight/graphql`.
-- The definition is an **exported** top-level `const`: the generated module imports it.
+- **`T`**, the type of the injected value. The compiler checks it against every decorated parameter.
+- **`D`**, the type of the argument of the decorator, if it has one: see [`@Claim`](#with-an-argument) below.
+- **`resolvers`**, one per transport:
 
-A resolver is a function `(ctx, data) => T`, or returns a promise of `T`: the handler then waits
-for it, and the route stays synchronous for the resolvers that return a value.
+| Key         | The resolver receives                                                        | Needs               |
+| ----------- | ---------------------------------------------------------------------------- | ------------------- |
+| `http`      | The `HttpContext`                                                            | `@znight/http`      |
+| `graphql`   | The `ResolverContext` of the field: `parent`, `args`, `info`, `operation`... | `@znight/graphql`   |
+| `messaging` | The `InboundMessage`                                                         | `@znight/messaging` |
+
+A resolver returns the value, or a promise of it. The definition must be an **exported** top-level `const`, because
+the generated module imports it.
+
+### With an argument {#with-an-argument}
 
 ```ts
 import { createParamDecorator } from '@znight/core'
-import type { User } from './user.ts'
+import type { User } from './user.js'
 
 export const Claim = createParamDecorator<string, keyof User>({
   http: (ctx, key) => String((ctx.state.get('user') as User)[key]),
@@ -70,25 +70,22 @@ export const Claim = createParamDecorator<string, keyof User>({
 // @Get('/me/name') name(@Claim('name') name: string) { ... }
 ```
 
-The data argument follows the rules of the other `value` arguments: a literal, a `const`, an object
-or array of them, or an exported binding (a Standard Schema, for instance). An inline expression the
-compiler cannot evaluate (`@Claim(name())`) is a build error with the fix-it "extract to
-`export const X = ...`".
+The argument is required, unless `D` includes `undefined`. It can be a literal, a constant, an object or array of
+those, or an exported binding such as a schema. The compiler rejects an expression it cannot evaluate, like
+`@Claim(name())`: extract it to an exported `const`.
 
 ## Resolvers with dependencies
 
-A resolver that needs providers is the class of a provider implementing `ParamResolver`. It is
-bound at build time like a guard (a class without decorator is registered as a singleton) and
-resolved in the scope of the call: a request-scoped resolver is created once per request (HTTP),
-operation (GraphQL) or delivery (messaging), and can memoize what it loads.
+When a resolver needs a service, write it as a provider that implements `ParamResolver`. Make it request-scoped
+to load the value once per request:
 
 ```ts
 import type { ParamResolver } from '@znight/core'
 import type { HttpContext } from '@znight/http'
 import { createParamDecorator, Injectable } from '@znight/core'
 import { UnauthorizedException } from '@znight/http'
-import { UserRepository } from './user.repository.ts'
-import type { User } from './user.ts'
+import { UserRepository } from './user.repository.js'
+import type { User } from './user.js'
 
 @Injectable({ scope: 'request' })
 export class CurrentUserResolver implements ParamResolver<HttpContext, User> {
@@ -108,74 +105,65 @@ export class CurrentUserResolver implements ParamResolver<HttpContext, User> {
 export const CurrentUser = createParamDecorator<User>({ http: CurrentUserResolver })
 ```
 
-The edge from the controller to the resolver is lazy: a singleton controller may use a
-request-scoped resolver. The [Security guide](/guide/security#current-user) uses this form, on top
-of the request-scoped holder its authentication guard fills.
+A singleton controller may use a request-scoped resolver. The [Security guide](/guide/security#current-user) uses
+this form for its `@CurrentUser()`.
 
 ## What the compiler checks
 
-Every mistake that can be found at build time is a [`ZNIGHT005`](/reference/error-codes#znight005)
-located on the use, with the definition as related location:
+These mistakes fail the build with [`ZNIGHT005`](/reference/error-codes#znight005):
 
-- the definition is not exported, has no type argument, or its resolvers are not an object literal
-  of inline functions, function references or class references (`const` aliases are followed; a
-  reference the compiler cannot tell is a function or a class, such as an export of an untyped
-  package, is an error);
-- the decorator is not called (`@CurrentUser` instead of `@CurrentUser()`), decorates a rest
-  parameter, a constructor parameter or a method that is not a handler;
-- the handler's transport has no resolver (`@CurrentUser has no 'messaging' resolver`);
-- the parameter carries another parameter decorator (`@CurrentUser() @Body() x`);
-- the data argument cannot be emitted;
-- the parameter does not accept `T`. The most useful case is nullability: a decorator injecting
-  `User | undefined` on a parameter typed `User` is an error, `user?: User` and `user: User = guest`
-  accept it. The check is conservative: `any`, `unknown` and types the compiler cannot describe are
-  not checked (the argument is then cast).
+- **The type does not match.** A decorator that injects `User | undefined` cannot fill a parameter typed `User`.
+  Write `user?: User` or give it a default value.
+- **The transport has no resolver**: `@CurrentUser has no 'messaging' resolver`.
+- **The decorator is in the wrong place**: on a constructor parameter, a rest parameter, a method that is not a
+  handler, or next to another parameter decorator.
+- **The parentheses are missing**: `@CurrentUser` instead of `@CurrentUser()`.
+- **The definition cannot be read**: it is not exported, it has no type argument, or its resolvers are not an
+  object of functions and classes.
+
+A type that the compiler cannot describe, such as `any`, is not checked.
 
 ## Order and errors
 
-The resolver runs inside `invoke`, in parameter order with the other arguments:
+**Resolvers run after the guards**, just before the handler, in the order of the parameters. A resolver can
+therefore read what a guard stored in `ctx.state`. Over HTTP, the body is already parsed when the route has a
+`@Body()` or an upload; otherwise, call `await ctx.parseBody()`.
 
-- **HTTP**: guards, body parsing, interceptors, then `invoke`. A resolver sees what the guards stored
-  in `ctx.state` and the route metadata (`Roles.get(ctx)`); the body is parsed beforehand only when
-  the route has a `@Body()` or upload parameter (`await ctx.parseBody()` otherwise).
-- **GraphQL**: guards (the same `ResolverContext`), null handling of arguments, then `invoke`.
-- **Messaging**: the `messaging:message` hook, then `invoke`.
+**An error in a resolver is an error of the handler.** Over HTTP, an `UnauthorizedException` is answered with
+`401`. In GraphQL, the error goes to `errors[]`. A message is retried, then dead-lettered.
 
-What a resolver throws fails the handler as if the handler had thrown: exception mappers and
-`HttpException`s over HTTP (an `UnauthorizedException` answers `401`), `errors[]` or a result
-mapper in GraphQL, retries and dead letters for messages.
-
-There are no pipes: a resolver validates what it returns with the helpers of each package
-(`validate(schema, value, label)` of `@znight/http` answers `400`, like `@Body(S)`), and a schema
-can be the data argument.
+**To validate a value**, call `validate(schema, value, label)` of `@znight/http` in the resolver. It answers `400`,
+like `@Body(S)`.
 
 ## Testing
 
-- `TestBed` calls methods directly: decorators do nothing, pass the value
-  (`controller.list(user, 1)`).
-- `TestApp` runs the whole pipeline, resolvers included. Class resolvers can be replaced like any
-  provider: `overrides: [override(CurrentUserResolver, createMock(CurrentUserResolver, { resolve: async () => alice }))]`.
-- Resolver functions are plain functions. Narrow them with `ParamFunctionOf` from `@znight/core` to
-  call them from a test:
-  `const resolve = CurrentUser.resolvers.http as ParamFunctionOf<typeof CurrentUser, 'http'>`, then
-  `resolve(ctx, undefined)`.
+**In a unit test**, call the method and pass the value: `controller.list(user, 1)`. Decorators do nothing at
+runtime.
+
+**In an application test**, `TestApp` runs the resolvers. Replace a class resolver like any provider:
+
+```ts
+overrides: [override(CurrentUserResolver, createMock(CurrentUserResolver, { resolve: async () => alice }))]
+```
+
+**To test a resolver function**, take it from the definition:
+
+```ts
+const resolve = CurrentUser.resolvers.http as ParamFunctionOf<typeof CurrentUser, 'http'>
+expect(resolve(ctx, undefined)).toBe(alice)
+```
 
 ## Performance
 
-Handlers without custom parameters are generated exactly as before. A function resolver costs one
-property read and one call, with no closure and no promise when it returns a value; class resolvers
-are passed to `invoke` as one array resolved at boot when they are all singletons, otherwise
-resolved in the scope of the call. GraphQL builds the `ResolverContext` only for fields that have
-custom parameters.
+A function resolver costs one property read and one call, without a promise when it returns a value. Class
+resolvers that are singletons are resolved once, at boot. Handlers without custom parameters pay nothing.
 
 ## Limits
 
-- Definitions are read from sources: a provider library publishing them must publish its sources
-  (`"znight": { "library": "source" }`).
-- Custom parameters are not documented by `@znight/openapi`: describe the header or cookie a
-  decorator reads with `@ApiHeader` or `@ApiSecurity`.
-- Composing decorators (`applyDecorators`) is not supported: apply each decorator directly.
-- Only HTTP routes, GraphQL fields and message handlers accept custom parameters. WebSocket gateway
-  handlers, `@OnEvent` listeners and scheduled jobs reject them at build time with `ZNIGHT005` (plus
-  `ZNIGHT050` on a gateway handler and `ZNIGHT070` on a listener): read what they need from their own context (`@Ctx()`, the event,
-  `JobContext`).
+- **Transports.** Only HTTP routes, GraphQL fields and message handlers accept custom parameters. In a WebSocket
+  handler, an event listener or a scheduled job, use `@Ctx()`, the event or the `JobContext`.
+- **Libraries.** A provider library that exports custom decorators must be a
+  [source library](./compiler#provider-libraries).
+- **OpenAPI.** Custom parameters are not documented. Describe the header that a decorator reads with
+  `@ApiHeader` or `@ApiSecurity`.
+- **Composition.** There is no `applyDecorators`: apply each decorator directly.

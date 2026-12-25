@@ -547,7 +547,7 @@ fields:
 
 ```ts
 import { createParamDecorator } from '@znight/core'
-import type { User } from './user.ts'
+import type { User } from './user.js'
 
 export const CurrentUser = createParamDecorator<User>({
   http: ctx => ctx.state.get('user') as User,

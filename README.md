@@ -22,23 +22,23 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#a-30-second-tour">Tour</a> ·
-  <a href="#getting-started">Getting started</a> ·
+  <a href="#features">Features</a> ·
   <a href="#packages">Packages</a> ·
   <a href="#examples">Examples</a> ·
   <a href="./docs/benchmarks.md">Benchmarks</a> ·
-  <a href="#documentation">Documentation</a> ·
+  <a href="https://znight-org.github.io/znight/">Documentation</a> ·
   <a href="./CONTRIBUTING.md">Contributing</a>
 </p>
 
 ---
 
-Znight is a backend framework for TypeScript in the spirit of NestJS and Spring Boot: services,
+Znight is a backend framework for TypeScript, in the spirit of NestJS and Spring Boot. Services,
 controllers, message consumers and scheduled jobs are classes, and a container wires them together.
-The difference is _when_ the wiring happens. A compiler (a Vite plugin, also run by the CLI and a Bun
-preload) reads your sources, binds every constructor parameter to a provider, validates the whole
-graph and generates a plain TypeScript module. At runtime, the container only calls the generated
-factories, in an order computed at build time. It is the approach of [Micronaut](https://micronaut.io)
-and [Dagger](https://dagger.dev), brought to TypeScript.
+
+The difference is _when_ the wiring happens. A compiler reads your sources, binds every constructor
+parameter, checks the whole graph and generates a plain TypeScript module. At runtime, the container only
+calls the generated factories. It is the approach of [Micronaut](https://micronaut.io) and
+[Dagger](https://dagger.dev), brought to TypeScript.
 
 <p align="center">
   <a href="./docs/benchmarks.md"><img src="./docs/public/benchmarks/highlights.svg" alt="2.0× faster cold start than NestJS (150 ms vs 302 ms to the first response); 26% less memory than NestJS (89 MiB vs 122 MiB resident at idle); 3.4× faster DI container than NestJS (11 ms vs 36 ms to create 1,000 providers)." width="880" /></a>
@@ -53,26 +53,40 @@ and [Dagger](https://dagger.dev), brought to TypeScript.
 ## Quick start
 
 ```sh
-npx @znight/cli new my-service        # npm
-pnpm dlx @znight/cli new my-service   # pnpm
-bunx @znight/cli new my-service       # Bun
+npx @znight/cli new my-service   # or: pnpm dlx, yarn dlx, bunx
+cd my-service
+npm run dev                      # rebuilds and restarts on every change
 ```
 
-The CLI asks for the HTTP adapter and the features, then creates a small API with its tests. In
-`my-service`, `npm run dev` rebuilds and restarts it on every change. The
-[getting started guide](./docs/guide/getting-started.md) walks through every file.
+The CLI asks for the HTTP adapter and the features, then creates a small API with its tests.
+
+<details>
+<summary>Or add Znight to an existing project</summary>
+
+```sh
+npm install @znight/core @znight/http
+npm install -D @znight/compiler @znight/cli vite typescript @types/node
+```
+
+Then:
+
+1. enable `experimentalDecorators` in `tsconfig.json` (no `emitDecoratorMetadata`, no `reflect-metadata`);
+2. add `znight()` from `@znight/compiler` to the `plugins` of `vite.config.ts`;
+3. ignore the generated `.znight` folder in git.
+
+</details>
+
+The [getting started guide](./docs/guide/getting-started.md) walks through both, file by file.
 
 > [!NOTE]
-> Znight is published on npm under the `@znight` scope, every package under one version (the
-> [roadmap](./docs/roadmap.md) describes what each release brought). Every package is documented and
-> tested on Node.js 24 and Bun, with runnable [example applications](#examples). Before 1.0, minor
-> versions may still change APIs.
+> Before 1.0, minor versions may still change APIs. The [roadmap](./docs/roadmap.md) tells what each release
+> brought and what comes next.
 
 ## Why compile-time DI?
 
-A runtime container discovers the dependency graph while the application boots, by reflection: every
-wiring mistake becomes a crash at startup, or on the first request that needs the broken provider.
-Znight does that work once, in the compiler.
+A runtime container discovers the dependency graph while the application boots, by reflection. Every wiring
+mistake becomes a crash at startup, or on the first request that needs the broken provider. Znight does that
+work once, in the compiler.
 
 |                         | Runtime DI (NestJS, InversifyJS, tsyringe)       | Znight                                                   |
 | ----------------------- | ------------------------------------------------ | -------------------------------------------------------- |
@@ -80,16 +94,12 @@ Znight does that work once, in the compiler.
 | Wiring mistakes         | Crash at startup, or on first use                | Build error with a code, a location and a hint           |
 | Interfaces              | Erased at runtime: string tokens and `@Inject()` | Injected by type, bound to their implementation          |
 | Structure               | Modules with `imports`, `exports`, `forwardRef`  | One flat container, providers discovered by scanning     |
-| Startup work            | Graph discovered and sorted on every boot        | Generated factories called in a precomputed order        |
-| What runs in production | Decorators, metadata maps, resolution logic      | Plain code: decorators are stripped from the bundle      |
+| What runs in production | Decorators, metadata maps, resolution logic      | Generated factories, called in a precomputed order       |
 | Debugging the wiring    | Framework internals                              | A readable `container.generated.ts` you can step through |
 
-There are no modules: an exported provider anywhere under `src/` is part of the graph, and interfaces
-are bound to the class that implements them ([automatic wiring](./docs/guide/automatic-wiring.md)).
-
-You keep what makes these frameworks productive: decorators, constructor injection, scopes,
-lifecycle hooks, plugins, guards, interceptors and tests with auto-mocks. Coming from NestJS? Read
-the [migration guide](./docs/guide/migrating-from-nestjs.md).
+You keep what makes these frameworks productive: decorators, constructor injection, scopes, lifecycle hooks,
+guards, interceptors and tests with auto-mocks. Coming from NestJS? Read the
+[migration guide](./docs/guide/migrating-from-nestjs.md).
 
 ## A 30-second tour
 
@@ -208,56 +218,24 @@ cron expressions: every diagnostic has a stable `ZNIGHTxxx` code, explained in t
 
 ## Features
 
-- **Dependency injection.** Classes, interfaces and abstract classes injected by type; qualifiers
-  (`@Named`, `@Inject`), `@Primary`, `@Optional`, `Lazy<T>` and multi (`T[]`) dependencies;
-  `@Factory`/`@Provides` for third-party objects, with async singletons started concurrently and
-  disposed on shutdown; `singleton`, `request` and `transient` scopes; lifecycle hooks; method
-  interceptors (AOP); custom parameter decorators (`createParamDecorator`) for routes, GraphQL fields
-  and message handlers, checked at build time.
-- **The compiler.** One analysis for every workflow: the Vite plugin (`vite build`, Vitest), the Bun
-  preload (`bun test`, `bun --watch`) and the CLI (`znight generate --check` in CI). Provider
-  libraries shared across a monorepo, optional pruning of unused providers, deterministic output.
-- **HTTP.** Controllers with coerced parameters and validation by any
-  [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType); guards,
-  interceptors, exception mappers and request-scoped providers; on the built-in `node:http` server,
-  Fastify, Express or Hono, with the same behaviour on every adapter, on Node.js and Bun.
-- **Files, cookies and streams.** Multipart uploads parsed as they arrive with per-file limits;
-  downloads with ETags, byte ranges and path traversal protection; signed cookies with secure
-  defaults; Server-Sent Events with heartbeats, backpressure and reconnection.
-- **Security, built into HTTP.** Route decision groups: once your access decorators form a required
-  group, a route without an access decision fails the build (`ZNIGHT023`), and a decision that no
-  guard enforces fails the boot. CORS, security headers
-  on by default and trusted proxies. JWT, API keys, policies, password hashing, rate limiting,
-  webhook signatures and CSRF are tested recipes in the [security guide](./docs/guide/security.md).
-- **Messaging.** Consumers with typed payloads, retries with backoff, dead-letter queues,
-  per-consumer concurrency and a draining shutdown, on RabbitMQ, Amazon SQS, Kafka, Google Cloud
-  Pub/Sub, NATS JetStream, Azure Service Bus, Redis Streams or in memory.
-- **Configuration.** Typed `@Config` classes loaded from the environment, `.env`, JSON/YAML files,
-  HashiCorp Vault, AWS Secrets Manager, Google Cloud Secret Manager, Azure Key Vault or OCI Vault,
-  validated all at once before anything starts; secrets masked in logs and errors.
-- **Observability.** A Pino logger enriched with request and trace ids, Prometheus metrics and
-  OpenTelemetry traces: one log entry, metric and span per HTTP request, message and scheduled run.
-- **OpenAPI.** An OpenAPI 3.1 document built from your controllers, schemas, return types and JSDoc
-  at build time, checked like the dependency graph, served with Scalar or Swagger UI, or written as
-  `openapi.json` for CI.
-- **Scheduling.** `@Cron`, `@Interval` and `@Timeout` jobs validated at build time, time zones,
-  overlap control, dynamic jobs, a lock store for one runner across instances and a virtual clock
-  for tests.
-- **GraphQL.** Code-first (the schema derived from your TypeScript types) or schema-first (resolvers
-  checked against your `.graphql` files), validated at build time; loaders against N+1, subscriptions
-  over Server-Sent Events, the HTTP access decorators and guards on fields; the built-in transport or
-  GraphQL Yoga.
-- **WebSockets.** Gateways served by the HTTP server: handshakes through the HTTP guards, validated
-  events, replies, rooms and broadcasts, backpressure, on `ws` or natively on Bun.
-- **Application events.** `@OnEvent` listeners wired at build time, published through the injectable
-  `EventPublisher`, handled inline in the publisher's scope or detached.
-- **Testing.** `TestBed` builds one provider and auto-mocks its dependencies; `TestApp` runs the real
-  application with in-memory HTTP requests and event streams. Works with `bun:test`, Vitest and Jest.
-- **CLI.** `znight new`, code generators (`znight g service`, `controller`, `consumer`, `job`...),
-  `znight dev` (rebuild and restart), `build`, `start`, `generate` and `openapi`.
+| Feature                                                      | What you get                                                                                               |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| [Dependency injection](./docs/guide/dependency-injection.md) | Classes and interfaces injected by type, factories, qualifiers, three scopes, lifecycle hooks              |
+| [HTTP](./docs/guide/http.md)                                 | Controllers, validation by any [Standard Schema](https://standardschema.dev) library, guards, interceptors |
+| [Files and streams](./docs/guide/files-and-streaming.md)     | Uploads parsed as they arrive, downloads with ranges, Server-Sent Events                                   |
+| [Security](./docs/guide/security.md)                         | Require an access decision, and a route without one fails the build; CORS, security headers                |
+| [OpenAPI](./docs/guide/openapi.md)                           | An OpenAPI 3.1 document built from your code, checked at build time, with Scalar or Swagger UI             |
+| [GraphQL](./docs/guide/graphql.md)                           | Code-first from your TypeScript types, or schema-first, checked at build time                              |
+| [WebSockets](./docs/guide/websockets.md)                     | Gateways on the HTTP server: validated events, replies, rooms, backpressure                                |
+| [Messaging](./docs/guide/messaging.md)                       | Consumers with retries and dead letters, on RabbitMQ, SQS, Kafka, Pub/Sub, NATS, Service Bus, Redis        |
+| [Application events](./docs/guide/events.md)                 | In-process `@OnEvent` listeners, wired at build time                                                       |
+| [Scheduling](./docs/guide/scheduling.md)                     | Cron, interval and timeout jobs, with one runner across instances                                          |
+| [Configuration](./docs/guide/configuration.md)               | Typed classes from the environment, files, Vault and cloud secret managers                                 |
+| [Observability](./docs/guide/observability.md)               | Logs, metrics and traces for every request, message and job                                                |
+| [Method interceptors](./docs/guide/aop.md)                   | Caching, transactions or timing around any provider method                                                 |
+| [Testing](./docs/guide/testing.md)                           | `TestBed` mocks the dependencies of a class, `TestApp` runs the application in memory                      |
 
-Every feature package brings marker decorators (stripped from the bundle), a compiler extension
-discovered automatically, and a runtime plugin. Plugins start in order and stop in reverse:
+Each feature is a package with a plugin. Plugins start in order, and stop in reverse:
 
 ```ts
 // src/main.ts
@@ -286,176 +264,77 @@ const app = await createApplication({
 await app.start()
 ```
 
-## Getting started
-
-Create a project with the CLI. It asks for the package manager, the HTTP adapter and the features
-(configuration, observability, messaging, scheduling, OpenAPI), and creates a small API with its
-tests:
-
-```sh
-npx @znight/cli new my-service   # or: bunx @znight/cli new my-service
-cd my-service
-npm run dev                      # znight dev: rebuilds and restarts on every change
-```
-
-Or add Znight to an existing project:
-
-```sh
-npm install @znight/core @znight/http
-npm install -D @znight/compiler @znight/cli vite typescript @types/node
-```
-
-Then enable `experimentalDecorators` in `tsconfig.json` (you need neither `emitDecoratorMetadata`
-nor `reflect-metadata`), add `znight()` from `@znight/compiler` to the `plugins` of
-`vite.config.ts`, and ignore the generated `.znight` folder in git.
-
-The [getting started guide](./docs/guide/getting-started.md) walks through every file, and the
-[compiler guide](./docs/guide/compiler.md) covers the Bun preload and the options.
-
 ## How it works
 
 <p align="center">
-  <img src="./docs/public/diagrams/overview.svg" alt="At build time, @znight/compiler reads your decorated classes and generates src/.znight/container.generated.ts, and ZNIGHT errors fail the build. At run time, main.ts passes the generated metadata to Application.create with the plugins, and the container calls the generated factories in order." width="688" />
+  <img src="./docs/public/diagrams/overview.svg" alt="At build time, @znight/compiler reads your decorated classes and generates src/.znight/container.generated.ts, and ZNIGHT errors fail the build. At run time, main.ts calls the generated createApplication with the plugins, and the container calls the generated factories in order." width="688" />
 </p>
 
-The compiler and the runtime packages share one contract, the generated metadata. It is specified
-in [`docs/internals/architecture.md`](./docs/internals/architecture.md), the normative
-specification of the framework.
+The compiler runs wherever you build: in the Vite plugin, in the `znight` command and in the Bun preload. The
+[compiler guide](./docs/guide/compiler.md) shows the generated module. The
+[specification](./docs/internals/architecture.md) is the contract between the compiler and the runtime.
 
 ## Packages
 
-All `@znight/*` packages are versioned together. Install only what you use: integrations (Fastify,
-amqplib, prom-client...) are optional peer dependencies loaded from subpath exports.
+All packages share one version. Install only what you use: integrations such as Fastify, amqplib or prom-client
+are optional peer dependencies.
 
-| Package                                             | Description                                                                                                | Install as    |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------- |
-| [`@znight/core`](./packages/core)                   | Container, application lifecycle, plugins, hooks, AOP, marker decorators                                   | dependency    |
-| [`@znight/compiler`](./packages/compiler)           | Analysis, validation and code generation: Vite plugin, Bun preload, API                                    | devDependency |
-| [`@znight/http`](./packages/http)                   | Controllers, validation, files, cookies, SSE, security; node, Fastify, Express, Hono                       | dependency    |
-| [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead-letter queues; RabbitMQ, SQS, Kafka, Pub/Sub, NATS, Service Bus, Redis, in-memory | dependency    |
-| [`@znight/config`](./packages/config)               | Typed config classes from env, `.env`, JSON/YAML, Vault, AWS/GCP/Azure/OCI secrets                         | dependency    |
-| [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                                                    | dependency    |
-| [`@znight/openapi`](./packages/openapi)             | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI                               | dependency    |
-| [`@znight/schedule`](./packages/schedule)           | Cron, interval and timeout jobs checked at build time, locks across instances                              | dependency    |
-| [`@znight/graphql`](./packages/graphql)             | GraphQL: schema from TypeScript types or SDL files, checked at build time, SSE                             | dependency    |
-| [`@znight/websocket`](./packages/websocket)         | WebSocket gateways on the HTTP server: validated events, replies, rooms, backpressure                      | dependency    |
-| [`@znight/events`](./packages/events)               | In-process application events: listeners wired at build time, inline or detached                           | dependency    |
-| [`@znight/testing`](./packages/testing)             | `TestBed` with auto-mocks, `TestApp` for in-memory end-to-end tests                                        | devDependency |
-| [`@znight/cli`](./packages/cli)                     | `znight new`, generators, `generate`, `dev`, `build`, `start`, `openapi`                                   | devDependency |
+| Package                                             | Description                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [`@znight/core`](./packages/core)                   | Container, application lifecycle, plugins, hooks, interceptors, decorators           |
+| [`@znight/compiler`](./packages/compiler)           | Analysis, validation and code generation: Vite plugin, Bun preload (dev)             |
+| [`@znight/http`](./packages/http)                   | Controllers, validation, files, cookies, SSE, security; node, Fastify, Express, Hono |
+| [`@znight/openapi`](./packages/openapi)             | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI         |
+| [`@znight/graphql`](./packages/graphql)             | GraphQL from TypeScript types or SDL files, loaders, subscriptions, Yoga driver      |
+| [`@znight/websocket`](./packages/websocket)         | WebSocket gateways on the HTTP server                                                |
+| [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead letters; seven brokers and an in-memory driver              |
+| [`@znight/events`](./packages/events)               | In-process application events                                                        |
+| [`@znight/schedule`](./packages/schedule)           | Scheduled jobs, with locks across instances                                          |
+| [`@znight/config`](./packages/config)               | Typed config classes from env, files, Vault and AWS, GCP, Azure, OCI secrets         |
+| [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                              |
+| [`@znight/testing`](./packages/testing)             | `TestBed` and `TestApp` (dev)                                                        |
+| [`@znight/cli`](./packages/cli)                     | `znight new`, `g`, `generate`, `dev`, `build`, `start`, `openapi` (dev)              |
 
 ## Examples
 
-Runnable applications with their tests, in [`examples/`](./examples) (overview:
-[examples page](./docs/examples.md)). Each README lists its endpoints with `curl` commands.
+Runnable applications with their tests, in [`examples/`](./examples). The
+[examples page](./docs/examples.md) describes each one.
 
-| Example                                                                       | What it shows                                                                                               |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`rest-api`](./examples/rest-api)                                             | The reference HTTP service: Fastify, Drizzle ORM on PostgreSQL (PGlite), config, API keys, uploads          |
-| [`secure-api`](./examples/secure-api)                                         | Notes API: JWT, API keys, password sign-in with cookie sessions, policies, signed webhooks, CORS, CSRF      |
-| [`storefront-api`](./examples/storefront-api)                                 | Shop on Hono: OpenAPI document generated from the code, committed, checked in CI, with a typed client       |
-| [`uptime-monitor`](./examples/uptime-monitor)                                 | Scheduled probes and digests with time zones, a Postgres lock store, a live status page over SSE            |
-| [`graphql-api`](./examples/graphql-api)                                       | Book catalog over GraphQL on Hono: schema from the types, loaders, SSE subscriptions, per-field access      |
-| [`realtime-chat`](./examples/realtime-chat)                                   | Chat rooms over WebSockets on `node:http`: tickets for browsers, guards, rooms, a raw binary price ticker   |
-| [`microservice`](./examples/microservice)                                     | Orders service: Hono API publishing events, a consumer with retries and dead letters, logs, metrics, traces |
-| [`worker`](./examples/worker)                                                 | Background worker without HTTP: two queues, typed payloads, retries, a draining shutdown                    |
-| [`monorepo`](./examples/monorepo)                                             | Two services sharing providers through a library package of the monorepo                                    |
-| ↳ [`shared`](./examples/monorepo/packages/shared)                             | The source provider library: a clock, id generation, a user directory, the events contract                  |
-| ↳ [`users-api`](./examples/monorepo/services/users-api)                       | Users CRUD over HTTP on the Express adapter                                                                 |
-| ↳ [`notifications-worker`](./examples/monorepo/services/notifications-worker) | A message consumer sending welcome and goodbye notifications                                                |
+| Example                                       | What it shows                                                                          |
+| --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`rest-api`](./examples/rest-api)             | The reference HTTP service: Fastify, Drizzle on PostgreSQL (PGlite), API keys, uploads |
+| [`secure-api`](./examples/secure-api)         | JWT, API keys, cookie sessions, policies, signed webhooks, CORS, CSRF                  |
+| [`storefront-api`](./examples/storefront-api) | OpenAPI document generated, committed and checked in CI, with a typed client           |
+| [`graphql-api`](./examples/graphql-api)       | A GraphQL schema derived from the types, loaders, subscriptions, per-field access      |
+| [`realtime-chat`](./examples/realtime-chat)   | Chat rooms over WebSockets, tickets for browsers, a raw binary feed                    |
+| [`uptime-monitor`](./examples/uptime-monitor) | Scheduled jobs with a Postgres lock store, a live status page over SSE                 |
+| [`microservice`](./examples/microservice)     | HTTP and messaging in one service, traces across both                                  |
+| [`worker`](./examples/worker)                 | Message consumers without HTTP, a draining shutdown                                    |
+| [`monorepo`](./examples/monorepo)             | Two services sharing providers through a library package                               |
 
 ## Data access
 
-Znight deliberately leaves the data layer to you: it ships no ORM and no database package. Any client
-or ORM becomes injectable through a `@Factory`, with async initialization and disposal handled by the
-container. For SQL databases, we strongly recommend [Drizzle ORM](https://orm.drizzle.team), and
-[`examples/rest-api`](./examples/rest-api) shows the recommended setup:
-
-```ts
-// src/db/database.factory.ts (abridged from examples/rest-api)
-import { PGlite } from '@electric-sql/pglite'
-import { Factory, Provides } from '@znight/core'
-import { drizzle } from 'drizzle-orm/pglite'
-import { migrate } from 'drizzle-orm/pglite/migrator'
-import type { DatabaseConfig } from '../config/database.config.js'
-import type { Database } from './database.js'
-import * as schema from './schema.js'
-
-@Factory()
-export class DatabaseFactory {
-  @Provides({ dispose: 'close' }) // the container calls client.close() on shutdown
-  async client(config: DatabaseConfig): Promise<PGlite> {
-    return PGlite.create(config.dataDir)
-  }
-
-  @Provides() // repositories inject `Database` like any other dependency
-  async database(client: PGlite, config: DatabaseConfig): Promise<Database> {
-    const db = drizzle(client, { schema })
-    await migrate(db, { migrationsFolder: config.migrationsFolder })
-    return db
-  }
-}
-```
-
-Moving to a PostgreSQL server only changes the data layer (this factory, with
-`drizzle-orm/node-postgres` or `drizzle-orm/bun-sql`, and the `Database` type): repositories, services
-and tests stay the same. The [data access guide](./docs/guide/data-access.md) covers transactions,
-testing and other libraries. SQL helper decorators (entity, column or query annotations) are not on the roadmap: the
-ORM owns the data layer, Znight owns the wiring.
+Znight ships no ORM: the data layer is yours. Any client becomes injectable through a `@Factory`, and the
+container opens it at boot and closes it on shutdown. For SQL, we recommend
+[Drizzle ORM](https://orm.drizzle.team). The [data access guide](./docs/guide/data-access.md) shows the setup,
+and [`examples/rest-api`](./examples/rest-api) runs it.
 
 ## Documentation
 
-The documentation site, [znight-org.github.io/znight](https://znight-org.github.io/znight/), is
-built with VitePress from [`docs/`](./docs) and published with each release. Browse it locally
-with `bun run docs:dev`.
+The documentation is on [znight-org.github.io/znight](https://znight-org.github.io/znight/). Good places to
+start:
 
-- **Start**: [Introduction](./docs/guide/introduction.md) ·
-  [Getting started](./docs/guide/getting-started.md) ·
-  [Project structure](./docs/guide/project-structure.md) ·
-  [Migrating from NestJS](./docs/guide/migrating-from-nestjs.md)
-- **Essentials**: [Automatic wiring](./docs/guide/automatic-wiring.md) ·
-  [Dependency injection](./docs/guide/dependency-injection.md) ·
-  [Scopes](./docs/guide/scopes.md) · [Lifecycle](./docs/guide/lifecycle.md) ·
-  [Configuration](./docs/guide/configuration.md) · [Validation](./docs/guide/validation.md) ·
-  [The compiler](./docs/guide/compiler.md)
-- **HTTP APIs**: [Controllers and routes](./docs/guide/http.md) ·
-  [Files and streaming](./docs/guide/files-and-streaming.md) · [Security](./docs/guide/security.md) ·
-  [OpenAPI](./docs/guide/openapi.md) · [GraphQL](./docs/guide/graphql.md) ·
-  [WebSockets](./docs/guide/websockets.md)
-- **Messaging and background work**: [Messaging](./docs/guide/messaging.md) ·
-  [Application events](./docs/guide/events.md) · [Scheduling](./docs/guide/scheduling.md)
-- **Data and operations**: [Data access](./docs/guide/data-access.md) ·
-  [Observability](./docs/guide/observability.md) · [Testing](./docs/guide/testing.md) ·
-  [Deployment](./docs/guide/deployment.md)
-- **Advanced**: [Plugins](./docs/guide/plugins.md) · [Method interceptors](./docs/guide/aop.md) ·
-  [Custom parameter decorators](./docs/guide/custom-parameters.md)
-- **Reference**: [Packages](./docs/packages/index.md) · [Decorators](./docs/reference/decorators.md) ·
-  [Error codes](./docs/reference/error-codes.md), and the README of each package in
-  [`packages/`](./packages)
-- **Specification**: [Architecture](./docs/internals/architecture.md), the contract between the
-  compiler and the runtime packages
-- **Project**: [Examples](./docs/examples.md) · [Benchmarks](./docs/benchmarks.md) ·
-  [Roadmap](./docs/roadmap.md)
+- [Introduction](./docs/guide/introduction.md), then [Getting started](./docs/guide/getting-started.md);
+- [Automatic wiring](./docs/guide/automatic-wiring.md), which replaces modules;
+- [Migrating from NestJS](./docs/guide/migrating-from-nestjs.md);
+- the reference: [packages](./docs/packages/index.md), [decorators](./docs/reference/decorators.md),
+  [error codes](./docs/reference/error-codes.md).
 
 ## Roadmap
 
-Each release is described on the [roadmap page](./docs/roadmap.md), with the design documents in
-[`rfcs/`](./rfcs/README.md): 0.1 the first ten packages; 0.2 [`@znight/graphql`](./packages/graphql),
-code-first ([RFC 0005](./rfcs/0005-graphql.md)) and schema-first
-([RFC 0007](./rfcs/0007-graphql-schema-first.md)); 0.3 the GraphQL drivers
-([RFC 0009](./rfcs/0009-graphql-drivers.md)); 0.4 custom parameter decorators
-([RFC 0010](./rfcs/0010-custom-parameter-decorators.md)); 0.5 [`@znight/events`](./packages/events)
-([RFC 0011](./rfcs/0011-application-events.md)); 0.6 [`@znight/websocket`](./packages/websocket)
-([RFC 0003](./rfcs/0003-websocket.md)).
-
-Planned, without a date yet: a dedicated **cache** package. Today, caching
-is a method interceptor: see the [recipe](./docs/guide/aop.md#cache).
-
-Later: a dedicated security package will be reconsidered once real applications show what belongs
-in it ([RFC 0001](./rfcs/0001-security.md)). Until then, security lives in `@znight/http` and in the
-recipes of the security guide.
-
-Not planned: SQL helper decorators (see [Data access](#data-access)), and server-side sessions or
-MVC view rendering. Znight targets APIs, message consumers, workers and scheduled jobs.
+Planned, without a date: a cache package, and an Apollo Server driver for GraphQL. Not planned: an ORM or SQL
+decorators, server-side sessions, MVC views. The [roadmap](./docs/roadmap.md) has the details, and
+[`rfcs/`](./rfcs/README.md) the design documents.
 
 ## Runtime support
 

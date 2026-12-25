@@ -101,7 +101,7 @@ of a provider implementing `ParamResolver<C, T, D>` (constructor injection, any 
 
 ```ts
 import { createParamDecorator } from '@znight/core'
-import type { User } from './user.ts'
+import type { User } from './user.js'
 
 /** The authenticated user, stored in the request state by the authentication guard. */
 export const CurrentUser = createParamDecorator<User>({

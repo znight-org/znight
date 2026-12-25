@@ -4,36 +4,33 @@ description: Use any database client or ORM with Znight - provide it with @Facto
 
 # Data access
 
-Znight does not ship an ORM or a database layer. A database client is a third-party object like any
-other: a [factory](./dependency-injection#factories-factory-and-provides) creates it at boot,
-repositories inject it, and the compiler checks the wiring. You keep the data library that fits your
-data, its query language and its migrations.
+Znight has no database layer: use the library you like. A [factory](./dependency-injection#factories-factory-and-provides)
+creates its client at boot, and your repositories inject it.
 
-For **SQL databases, we strongly recommend [Drizzle ORM](https://orm.drizzle.team)**: typed queries
-in plain TypeScript, a schema that is ordinary code (no decorators, no generated client), SQL
-migrations, and drivers for PostgreSQL, MySQL and SQLite on Node.js and Bun. The
-[`rest-api` example](https://github.com/znight-org/znight/tree/main/examples/rest-api) is the
-reference: the factory, repository and test samples below are its files.
+For **SQL databases, we strongly recommend [Drizzle ORM](https://orm.drizzle.team)**. Its schema and its queries are
+plain TypeScript, without decorators nor generated client. It works with PostgreSQL, MySQL and SQLite, on Node.js and
+Bun.
+
+The pattern is the same with any library:
+
+1. A `@Factory()` **provides the client**, connects it at boot and closes it on shutdown.
+2. The database gets a **named type**, which the compiler can inject.
+3. **Repositories** implement interfaces. Services depend on the interfaces, never on the library.
+4. **Transactions** wrap service methods, not requests.
+5. **Tests** mock the repositories, and test the repositories against a real database.
+
+Most samples of this page are files of the
+[`rest-api` example](https://github.com/znight-org/znight/tree/main/examples/rest-api), which you can run.
 
 ::: info No SQL decorators
-Znight will not add entity, column, repository or query decorators (`@Entity()`, `@Column()`, SQL
-strings in decorators of repository methods...). Decorators in Znight describe wiring and transport;
-your schema belongs to your data library. See the [roadmap](/roadmap#not-planned).
+Znight will not add decorators for entities, columns or queries, such as `@Entity()`. Your schema belongs to your data
+library. See the [roadmap](/roadmap#not-planned).
 :::
-
-The pattern, whatever the library:
-
-1. A `@Factory()` **provides the client**: created (and connected) at boot, closed on shutdown.
-2. The injected database gets a **named type** the compiler can match.
-3. **Repositories** implement interfaces; services depend on the interfaces, never on the library.
-4. **Transactions** wrap service methods, not requests.
-5. **Tests** mock the repository interfaces, and run the repositories against a real database.
 
 ## Provide the client with a factory {#factory}
 
-A client is not one of your classes, so the compiler cannot construct it. A `@Factory()` class does:
-each `@Provides()` method is the provider of its **return type**, and its parameters are injected
-like constructor parameters. This is the data layer of `rest-api`:
+Each `@Provides()` method creates a provider, whose type is the **return type** of the method. Its parameters are
+injected. Here, one method opens the client, and the other one applies the migrations:
 
 ::: code-group
 
@@ -100,27 +97,23 @@ export class DatabaseConfig {
 
 :::
 
-- **Async init.** `Promise<T>` makes a provider async: the container awaits it during
-  `Application.create()`, in dependency order, and consumers receive `T`. Independent async
-  singletons start concurrently (a database and a Redis client connect in parallel). Async factories
-  are singletons only ([`ZNIGHT014`](/reference/error-codes#znight014)).
-- **Migrations before the first query.** `database()` depends on the client and migrates before
-  returning: no provider can receive a `Database` that is not migrated.
-- **Disposal.** `@Provides({ dispose: 'close' })` calls `client.close()` on shutdown, after every
-  provider that depends on it has stopped, and also when the boot fails half-way. Without `dispose`,
-  `[Symbol.asyncDispose]()` / `[Symbol.dispose]()` are used when the object has them. See
-  [Lifecycle](./lifecycle#disposal).
-- **Fail fast.** A database that cannot be reached fails the boot with the dependency path, instead
-  of failing the first request.
+What the factory gives you:
+
+- **The connection is ready before the first request.** The container waits for async providers during the boot. A
+  database that cannot be reached stops the boot, with a clear error.
+- **Clients connect in parallel.** A database and a Redis client do not wait for each other.
+- **Nobody sees a database that is not migrated**, since `database()` applies the migrations before it returns.
+- **The client is closed on shutdown**, after everything that uses it. `dispose: 'close'` gives the name of the method
+  to call. See [Lifecycle](./lifecycle#disposal).
 
 ### Give the injected type a name {#named-type}
 
-Injection is resolved by type at build time, so an injected type needs a stable name. Drizzle's
-database type is generic (`PgliteDatabase<typeof schema>`): `database.ts` gives it one,
-`interface Database`, which the factory returns and repositories inject. Use an interface, not a type
-alias: an alias is expanded to the generic type, and `typeof` types cannot be compared by the
-compiler. Clients that are plain classes (`PGlite`, `pg.Pool`, `MongoClient`) are injected as they
-are.
+The compiler matches types by name, and the type of a Drizzle database is generic:
+`PgliteDatabase<typeof schema>`. So `database.ts` gives it a name, `interface Database`, which the factory returns and
+the repositories inject.
+
+Use an interface, not a type alias, which the compiler would expand to the generic type. Clients that are plain
+classes, such as `pg.Pool` or `MongoClient`, do not need this.
 
 ## Drizzle (recommended for SQL) {#drizzle}
 
@@ -147,7 +140,7 @@ export const books = pgTable(
 )
 ```
 
-Services depend on a repository **interface**, written in the terms of the domain:
+Services depend on a repository **interface**, which says nothing about SQL:
 
 ::: code-group
 
@@ -252,26 +245,26 @@ export class BookService {
 
 :::
 
-`DrizzleBookRepository` is the only class implementing `BookRepository`, so the compiler binds every
-`BookRepository` injection to it ([how](./dependency-injection#injecting-interfaces-and-base-classes)).
-The service throws domain errors; an [exception mapper](/guide/http#exception-mappers) turns them into
-`404` / `409` responses.
+`DrizzleBookRepository` is the only class that implements `BookRepository`, so
+[the compiler injects it](./dependency-injection#injecting-interfaces-and-base-classes) in the service.
+
+The service throws domain errors such as `BookNotFoundError`. An
+[exception mapper](/guide/http#exception-mappers) turns them into `404` and `409` responses.
 
 ### Migrations
 
-`rest-api` keeps its SQL migrations in `drizzle/`, in the folder layout of
-[drizzle-kit](https://orm.drizzle.team/docs/kit-overview), and applies them at startup with Drizzle's
-migrator (above). In your project, add `drizzle-kit` and generate them from the schema
-(`drizzle-kit generate`). Migrating at startup suits a single instance and tests; with several
-instances, run the migrations once per release instead (a job of your deployment running
-`drizzle-kit migrate`, or a small script calling `migrate()`), and keep the factory to the
-connection.
+Generate the SQL migrations from your schema with [drizzle-kit](https://orm.drizzle.team/docs/kit-overview):
+`drizzle-kit generate`. Then choose when to apply them:
+
+- **At startup**, as in the factory above. It suits tests and an application with a single instance.
+- **Once per release**, when you run several instances. Run `drizzle-kit migrate` in your deployment, and remove the
+  call to `migrate()` from the factory.
 
 ### A PostgreSQL server
 
-`rest-api` runs on [PGlite](https://pglite.dev) (PostgreSQL compiled to WebAssembly) so that it needs
-no server. For a PostgreSQL server, only the factory and the named type change; repositories,
-services and tests stay the same:
+`rest-api` uses [PGlite](https://pglite.dev), a PostgreSQL that runs in your process, so it needs no server. To use a
+PostgreSQL server, change the factory, the named type and the configuration. The repositories, the services and the
+tests stay the same:
 
 ::: code-group
 
@@ -330,12 +323,19 @@ On Bun, `drizzle-orm/bun-sql` uses Bun's built-in PostgreSQL client instead of `
 
 ## Transactions
 
-When a unit of work stays inside one repository method, use the library directly:
-`this.db.transaction(async tx => { ... })` with Drizzle.
+**Inside one repository method**, use the library: `this.db.transaction(async tx => { ... })` with Drizzle.
 
-When it spans several repositories, the service decides, and the repositories must run their queries
-on the transaction in progress. A small provider carries the transaction with `AsyncLocalStorage`, and
-a [method interceptor](./aop) opens it around a service method:
+**Across several repositories**, let the service open the transaction, with a [method interceptor](./aop):
+
+```ts
+@Intercept(TransactionalInterceptor)
+async place(order: NewOrder): Promise<Order> {
+  await this.stock.reserve(order.items) // same transaction...
+  return await this.orders.create(order) // ...rolled back together if this throws
+}
+```
+
+A small provider, `Transactions`, holds the transaction in progress, and the repositories run their queries on it:
 
 ::: code-group
 
@@ -432,20 +432,17 @@ export class DrizzleOrderRepository implements OrderRepository {
 
 :::
 
-- The transaction commits when the method resolves and rolls back when it throws. A transactional
-  method called from another one joins its transaction.
-- `AsyncLocalStorage` (`node:async_hooks`) works the same on Node.js and Bun: concurrent requests
-  never see each other's transaction.
-- Keep transactions short: no HTTP call nor message publication inside. To publish an event with the
-  data it describes, write it to an outbox table in the same transaction (the
-  [`uptime-monitor` example](https://github.com/znight-org/znight/tree/main/examples/uptime-monitor)
-  has an outbox).
-- In unit tests, `TestBed` does not apply method interceptors unless `aop: 'real'`
-  ([Testing](./testing#testbed-unit-tests-with-auto-mocks)).
+- The transaction commits when the method resolves, and rolls back when it throws. A transactional method called by
+  another one joins its transaction.
+- Two concurrent requests never share a transaction: `AsyncLocalStorage` keeps them apart.
+- Keep transactions short, without HTTP call nor message inside. To publish an event with the data that it describes,
+  write it to an outbox table in the same transaction, as the
+  [`uptime-monitor` example](https://github.com/znight-org/znight/tree/main/examples/uptime-monitor) does.
+- `TestBed` does not apply interceptors, unless you set `aop: 'real'`.
 
 ::: details A whole HTTP request in one transaction
-An [HTTP interceptor](/guide/http#guards-and-interceptors) can wrap the handler instead
-(`@UseInterceptor(TransactionPerRequest)` on a controller or a route):
+Use an [HTTP interceptor](/guide/http#guards-and-interceptors) instead, with
+`@UseInterceptor(TransactionPerRequest)` on a controller or a route:
 
 ```ts
 import { Injectable } from '@znight/core'
@@ -463,24 +460,21 @@ export class TransactionPerRequest implements HttpInterceptor {
 }
 ```
 
-`next()` resolves with the handler result before it is serialised, so the transaction commits before
-the response is written. Do not use it for streamed responses (`HttpResponse.stream()`, Server-Sent
-Events): they would read after the commit.
+The transaction commits before the response is written. Do not use it for streamed responses, which would read the
+database after the commit.
 :::
 
-::: tip Why not a request-scoped provider?
-[Request-scoped providers](./scopes) are the right place for per-request data (the current user, a
-tenant), not for a transaction: their factory cannot be async
-([`ZNIGHT014`](/reference/error-codes#znight014)), and when the scope closes their disposal does not
-know whether the request failed. An interceptor sees the outcome.
+::: details Why not a request-scoped provider?
+A [request-scoped provider](./scopes) suits the data of a request, such as the current user. For a transaction, it has
+two problems: its factory cannot be async, and it does not know whether the request failed when it is disposed.
 :::
 
 ## Testing
 
 ### Unit tests: mock the repository
 
-Services depend on interfaces, so their tests need no database. `TestBed` builds the real service
-with its generated factory and auto-mocks its dependencies; an interface's mock is looked up by name:
+Services depend on interfaces, so their tests need no database. [`TestBed`](./testing#testbed-unit-tests-with-auto-mocks)
+builds the real service and mocks its dependencies. Look up the mock of an interface by its name:
 
 ```ts [test/book.service.test.ts]
 import type { BookRepository } from '../src/books/book.repository.js'
@@ -519,9 +513,8 @@ describe('BookService', () => {
 
 ### Repository tests on a real database
 
-Mocking the database tells you nothing about your SQL. Test repositories against a real one. With
-PGlite, every test gets a fresh, migrated PostgreSQL in a few milliseconds, in-process. Providers are
-plain classes, so the test builds them with the application's own factory, without a container:
+A mocked database tells you nothing about your SQL, so test the repositories against a real one. With PGlite, each
+test gets its own migrated PostgreSQL, inside the process. The test creates it with the factory of the application:
 
 ::: code-group
 
@@ -584,42 +577,35 @@ describe('DrizzleBookRepository', () => {
 
 :::
 
-For a database server (PostgreSQL, MySQL, MongoDB...), start one per test run with
-[Testcontainers](https://testcontainers.com) and create a schema or a database per test file. The
-`uptime-monitor` example tests its Redis lock store this way (`bun run test:integration`).
+With a database server, start one for the test run with [Testcontainers](https://testcontainers.com), and create a
+database for each test file.
 
 ### Application tests
 
-[`TestApp`](./testing#testapp-end-to-end-tests) boots the real application, database included. Point
-the configuration at a throwaway database: `rest-api` passes `inline({ DATABASE_MIGRATIONS_FOLDER:
-... })` to `ConfigPlugin` and keeps the default `memory://` data directory, so every `TestApp` gets its
-own migrated in-memory database. To share one database between two applications (two instances of a
-service), override the client with a value: `overrides: [[PGlite, client]]`. Values are never
-disposed by the container, so the test closes the client itself.
+[`TestApp`](./testing#testapp-end-to-end-tests) starts the real application, with its database. Use the configuration
+to give it a temporary one: with the default `memory://` of `rest-api`, each `TestApp` has its own.
+
+To share a database between two applications in a test, override the client: `overrides: [[PGlite, client]]`. The test
+must then close the client itself.
 
 ## Other libraries {#other-libraries}
 
-The same pattern applies to any client: a factory provides it, a named type when it is generic,
-repositories behind interfaces.
+The pattern is the same for any client. Only the details change:
 
-- **Prisma.** Provide the generated `PrismaClient` from an async `@Provides()` method that creates it
-  the way your Prisma version expects (with its driver adapter in recent versions), awaits
-  `$connect()` and returns it, with `dispose: '$disconnect'`. Repositories inject `PrismaClient`, a
-  class with a stable name. Transactions use `prisma.$transaction(async tx => ...)`. Run
-  `prisma generate` before `znight build` (the client is generated code), and `prisma migrate deploy`
-  as a release step.
-- **Kysely.** `Kysely<DB>` is generic: give it a name, as with Drizzle
-  (`export interface Db extends Kysely<DB> {}`), and provide it with `dispose: 'destroy'`. Kysely's
-  own `Migrator` runs the migrations, `db.transaction().execute(async trx => ...)` the transactions.
-- **MongoDB.** Provide the official driver's `MongoClient` from an async method
-  (`await client.connect()`, `dispose: 'close'`) and the `Db` from a second `@Provides()` method
-  (`client.db(name)`). Repositories inject `Db` and use typed collections; validate documents at the
-  boundary with the schemas you already use for HTTP (Zod, Valibot...).
-- **Redis.** Provide the client (ioredis, node-redis or Bun's built-in `RedisClient`) the same way,
-  closing it on shutdown (`dispose: 'quit'` for ioredis, `'close'` for Bun's client). For caching,
-  put it behind the `CacheStore` interface of the [cache recipe](./aop#cache); for distributed locks
-  of scheduled jobs, see the [Redis lock store](./scheduling#redis-lock-store).
+| Library | The factory provides                                                | `dispose`                           | Repositories inject                                |
+| ------- | ------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------- |
+| Prisma  | `PrismaClient`, after `$connect()`                                  | `'$disconnect'`                     | `PrismaClient`                                     |
+| Kysely  | `Kysely<DB>`                                                        | `'destroy'`                         | A named type: `interface Db extends Kysely<DB> {}` |
+| MongoDB | `MongoClient`, after `connect()`, and a `Db` from `client.db(name)` | `'close'`                           | `Db`                                               |
+| Redis   | The client: ioredis, node-redis, or the `RedisClient` of Bun        | `'quit'` (ioredis), `'close'` (Bun) | The client, or your own interface                  |
 
-Several databases in one application are several providers of the same type: name them with
-`@Provides({ name })` and choose with a [qualifier](./dependency-injection#qualifiers-named-and-inject),
-or give each its own named type (`interface ReportingDatabase`).
+- **Prisma**: run `prisma generate` before `znight build`, since the client is generated code. Run
+  `prisma migrate deploy` once per release.
+- **MongoDB**: validate the documents that you read with a schema, as you do for HTTP.
+- **Redis**: see the [cache recipe](./aop#cache) and the [lock store](./scheduling#redis-lock-store) for scheduled
+  jobs.
+
+### Several databases {#several-databases}
+
+Give each one its own named type, such as `interface ReportingDatabase`. You can also name the providers with
+`@Provides({ name })`, and choose with a [qualifier](./dependency-injection#qualifiers-named-and-inject).

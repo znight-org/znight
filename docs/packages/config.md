@@ -4,9 +4,9 @@ description: "@znight/config - typed configuration classes loaded from environme
 
 # @znight/config <Badge type="tip" text="available" />
 
-Typed configuration for Znight. You declare configuration **classes**; the compiler records their
-fields, types and defaults; the `ConfigPlugin` loads values from your sources, validates **every**
-class at boot and injects them like any other provider.
+Typed configuration for Znight. You declare configuration **classes**, and the compiler records their
+fields, types and defaults. At boot, `ConfigPlugin` loads the values from your sources, validates
+**every** class and injects them like any other provider.
 
 ```sh
 npm install @znight/config
@@ -58,9 +58,15 @@ A config class is a singleton provider: inject it anywhere
 | `@Default(value)`  | property | Default value, static and checked against the type (a literal initializer works too) |
 | `@Key(path)`       | property | Key path in structured sources (files, secrets); default `<prefix>.<property>`       |
 
-All arguments are evaluated at build time. Without `@Env`, the environment name is the
-`CONSTANT_CASE` of `<prefix>_<property>`: `maxConnections` of `@Config('database')` reads
-`DATABASE_MAX_CONNECTIONS` (key path `database.maxConnections`), of `@Config()` `MAX_CONNECTIONS`.
+All arguments are evaluated at build time.
+
+Without `@Env`, the name comes from the prefix and the property, in `CONSTANT_CASE`. For a property
+`maxConnections`:
+
+| Class                 | Environment name           | Key path                  |
+| --------------------- | -------------------------- | ------------------------- |
+| `@Config('database')` | `DATABASE_MAX_CONNECTIONS` | `database.maxConnections` |
+| `@Config()`           | `MAX_CONNECTIONS`          | `maxConnections`          |
 
 ## Types
 
@@ -76,21 +82,27 @@ Values are parsed according to the **declared property type**:
 | a literal union (`'debug' \| 'info'`) | one of the listed values (TypeScript enums too)                                    |
 | objects, records, `unknown`           | JSON text (env) or a structured value (files)                                      |
 
-Unsupported types (`boolean[]`, functions, class instances other than `URL`...) and config
-decorators used outside a `@Config` class are build errors
-([`ZNIGHT012`](/reference/error-codes#znight012)). Blank values (`PORT=`) count as unset for every
-type except `string`.
+Other types (`boolean[]`, functions, class instances other than `URL`...) are build errors, and so are
+config decorators outside a `@Config` class ([`ZNIGHT012`](/reference/error-codes#znight012)).
 
-For each property, the value is the first of: the environment name in the sources, the key path in
-the sources, `@Default`, the initializer. An invalid value is an error, it never falls back to a
-lower level.
+The value of a property is the first one found:
+
+1. the environment name, in the sources;
+2. the key path, in the sources;
+3. `@Default`;
+4. the initializer.
+
+An invalid value is an error: it never falls back to the next level. A blank value (`PORT=`) counts as
+unset, except for a `string`.
 
 ## Required values and validation
 
 A field is **required** unless it has a default, an initializer, or is optional (`?`,
-`| undefined`). When the plugin registers, it validates every config class at once and fails with
-[`ZNIGHT006`](/reference/error-codes#znight006) listing **all** missing or invalid values with the
-origin of each value, so one deployment attempt shows every problem:
+`| undefined`).
+
+At boot, the plugin validates every config class at once. One failed deployment shows you **all** the
+missing or invalid values, with the origin of each
+([`ZNIGHT006`](/reference/error-codes#znight006)):
 
 ```txt
 ZnightError: ZNIGHT006: Invalid configuration: 2 problems
@@ -100,10 +112,9 @@ ZnightError: ZNIGHT006: Invalid configuration: 2 problems
 
 ## Sources
 
-A source is read by a **loader**. `ConfigPlugin.configure({ loaders })` runs the loaders in order
-when the application starts; each one returns one or more layers of values, and later layers
-override earlier ones. Every loader is an export of `@znight/config`; the secret stores use the SDK
-of their provider, an optional peer dependency imported only when the loader runs.
+A source is read by a **loader**. `ConfigPlugin.configure({ loaders })` runs the loaders in order when
+the application starts, and later values override earlier ones. Every loader is an export of
+`@znight/config`. The secret stores need the SDK of their provider, imported only when the loader runs.
 
 | Source                      | Loader                                        | Values                                | Peer dependency                              |
 | --------------------------- | --------------------------------------------- | ------------------------------------- | -------------------------------------------- |
@@ -119,25 +130,19 @@ of their provider, an optional peer dependency imported only when the loader run
 
 What every source has in common:
 
-- **Keys.** A value is found by the environment name of a field (`DB_PASSWORD`) or by its key path
-  (`database.password`), see [Types](#types). Flat sources (environment, `.env`) provide
-  names; structured sources (files, JSON secrets) provide both: a top-level `DB_PASSWORD` entry
-  matches the name, nested objects match key paths.
-- **Loading and refresh.** Loaders run once, in `ConfigPlugin.register()`, before any provider is
-  created; config instances are singletons. Nothing is cached between starts and nothing is
-  refreshed while the application runs: a changed file or a rotated secret is picked up by the
-  next start (a restart or a rolling deployment).
-- **Settings from previous loaders.** A loader reads its own settings (`VAULT_ADDR`, `AWS_REGION`,
-  `AZURE_KEY_VAULT_URL`...) from its options, then from the values loaded before it (a `.env`
-  file works), then from the environment.
-- **Errors.** Invalid options fail when the loader is created (`ZNIGHT012`); a failure while loading
-  stops the start with a `ConfigLoaderError` (`ZNIGHT006`) naming the loader, with hints and the
-  original error as `cause`. Loader errors never quote values: not the content of a file that does
-  not parse, not a secret.
+- **Keys.** A value is found by the environment name of a field (`DB_PASSWORD`), or by its key path
+  (`database.password`). Flat sources, such as the environment, provide names. Structured sources, such as
+  files and JSON secrets, provide both.
+- **Loading.** Loaders run once, before any provider is created. Nothing is refreshed while the
+  application runs: a changed file or a rotated secret is read at the next start.
+- **Settings.** A loader reads its own settings, such as `VAULT_ADDR` or `AWS_REGION`, from its options,
+  then from the values loaded before it, then from the environment. So a `.env` file can hold them.
+- **Errors.** Invalid options fail when the loader is created (`ZNIGHT012`). A failure while loading stops
+  the start with a `ConfigLoaderError` (`ZNIGHT006`), which names the loader and keeps the original error
+  as `cause`. Loader errors never quote a value.
 
-The plugin exposes the combined `ConfigSource` as an injectable provider (and as `plugin.source`),
-so custom code can read raw values too. Without `ConfigPlugin`, each config class reads
-`process.env` when it is created.
+To read raw values, inject `ConfigSource`, or use `plugin.source`. Without `ConfigPlugin`, each config
+class reads `process.env` when it is created.
 
 ### `env(options?)` {#env}
 
@@ -214,17 +219,16 @@ origin is the path of the file.
 
 **Refresh.** Read once, like `.env` files.
 
-**Errors.** A missing file (unless `optional`), a root that is not an object (without `key`) and a
-syntax error fail. A syntax error gives the position and, for YAML, the `yaml` error code, never the
-parser message: JSON and YAML parsers quote the offending input, which can be a secret.
+**Errors.** A missing file (unless `optional`), a syntax error and, without `key`, a root that is not an
+object. A syntax error gives the position but never the message of the parser: parsers quote the
+offending input, which can be a secret.
 
 ```txt
 ZnightError: ZNIGHT006: Config loader "json" failed: invalid JSON in config/secrets.json at line 2, column 16: unexpected character
 ```
 
-The parser error is not kept as `cause` either (`util.inspect` and uncaught error reports print it).
-YAML warnings (an unknown tag, for instance) are emitted the same way: `process.emitWarning` with type
-`YAMLWarning`, the file, the position and the code.
+For the same reason, the parser error is not kept as `cause`. YAML warnings, such as an unknown tag, go
+through `process.emitWarning` with the file, the position and the code.
 
 ### Secret stores {#secret-stores}
 
@@ -238,34 +242,35 @@ azureKeyVault({ vaultUrl: 'https://acme.vault.azure.net', secretId: ['DB-PASSWOR
 ociVault({ vaultId: 'ocid1.vault.oc1.eu-frankfurt-1.example', secretId: ['DB_PASSWORD', 'smtp'] })
 ```
 
-- **Which secrets.** One option lists them, in precedence order (later secrets override earlier
-  ones): `path` for Vault, `secretId` for the others. Each entry is an identifier or an object with
-  the identifier and per-secret options: `key`, `json` (cloud stores), `optional`, and the version
-  fields of the provider.
-- **Keys.** A JSON object secret (`{"DB_PASSWORD": "...", "database": { "host": "..." }}`) provides
-  one value per entry, merged at the root, or mounted under the secret's `key`. Any other value (text,
-  a JSON array, invalid JSON) is one value under the secret's `key`, by default the identifier as
-  the provider names it (Azure names, which cannot hold `_`, are mapped: see below). `json: false`
-  (per secret or for the loader) keeps a JSON object as one text value, a service account key for
-  instance. Vault secrets are always key/value maps.
-- **Missing secrets.** A secret that does not exist fails the start, unless `optional` (per secret,
-  or for every secret of the loader): it is then skipped. Other errors (permissions, credentials,
-  network) always fail, `optional` or not. One exception: OCI answers the same 404
-  (`NotAuthorizedOrNotFound`) for a missing secret and a missing policy, so on OCI `optional` also
-  skips a missing policy; `ociVault()` then emits a `ZnightWarning` naming the secret and both causes.
-- **Requests.** Secrets are read concurrently, each request with a timeout (`timeoutMs`, an integer
-  from 1 to 2^31 − 1). Once one read fails, the others are cancelled (or, when the SDK cannot cancel,
-  no longer awaited). Retries are those of the SDK (Vault: `retries`).
-- **Masking.** Their layers are flagged `secret: true`: their values are masked like `@Secret`
-  values (in validation messages and when the config instance is printed or serialised), even for
-  fields without `@Secret`.
-- **Refresh.** Secrets are read once, at start; a rotated secret is read by the next start. Nothing
-  is cached on disk.
-- **Errors.** `cannot read secret "<id>": <provider status>: <message>` (or `timed out after <n>
-  ms`; Vault adds `, after <n> attempt(s)` once its retries are spent), with hints for missing
-  permissions, credentials and missing secrets; `secret "<id>" has no value` when the store answers
-  without a payload. Invalid options, or none, are `ZNIGHT012` when the loader is created.
-- **Testing.** Each loader takes its client (`client`, Vault: `fetch`), so tests need no network.
+**Which secrets.** One option lists them: `path` for Vault, `secretId` for the others. Later secrets
+override earlier ones. Each entry is an identifier, or an object with the identifier and its own options:
+`key`, `json`, `optional` and the version fields of the provider.
+
+**Keys.** They depend on the content of the secret:
+
+| Content                          | Provides                                                      |
+| -------------------------------- | ------------------------------------------------------------- |
+| A JSON object                    | One value per entry, at the root or under the secret's `key`  |
+| Text, or any other JSON          | One value under the secret's `key`, by default its identifier |
+| A JSON object with `json: false` | One text value, for a service account key for instance        |
+
+Vault secrets are always key/value maps. Azure names cannot hold `_`, so they are
+[mapped](#azure-key-vault).
+
+**Missing secrets.** A secret that does not exist fails the start, unless it is `optional`. Other errors
+(permissions, credentials, network) always fail. OCI is [an exception](#oci-vault): it does not tell a
+missing secret from a missing policy.
+
+**Masking.** Their values are masked in validation messages and when the config instance is printed, even
+for fields without `@Secret`. Nothing is cached on disk.
+
+**Requests.** Secrets are read concurrently, each with a timeout (`timeoutMs`). When one read fails, the
+others are cancelled. Retries are those of the SDK, or the `retries` option for Vault.
+
+**Errors.** `cannot read secret "<id>": <provider status>: <message>`, with hints about permissions and
+credentials. `secret "<id>" has no value` means that the store answered without a payload.
+
+**Testing.** Each loader takes its client (`client`, or `fetch` for Vault), so tests need no network.
 
 ### `vault(options)` {#vault}
 
@@ -293,14 +298,12 @@ ConfigPlugin.configure({
 | `retryDelayMs` | `200`                           | Base delay between retries (doubled each time, at most 30 s)                                                           |
 | `fetch`        | global `fetch`                  | Custom `fetch` (proxies, tests)                                                                                        |
 
-**Authentication.** A token: `token`, the content of `tokenFile` (the sink of a Vault agent, a
-Kubernetes secret), or `VAULT_TOKEN`. Other auth methods (AppRole, Kubernetes, cloud IAM) are a
-Vault agent writing the token file. `VAULT_*` settings are read from the values loaded by the
-previous loaders first, then from the environment.
+**Authentication.** A token: `token`, the content of `tokenFile`, or `VAULT_TOKEN`. For the other methods
+(AppRole, Kubernetes, cloud IAM), run a Vault agent that writes the token file.
 
-**Redirects.** A standby server answers with the address of the active one: the loader follows it
-with the token, at most three times. A redirect from `https:` to `http:` (often a wrong `api_addr` on
-the servers) fails, and the token is not sent there.
+**Redirects.** A standby server answers with the address of the active one. The loader follows it with the token, at
+most three times. A redirect from `https:` to `http:` fails, and the token is not sent there. The cause is often a
+wrong `api_addr` on the servers.
 
 **Keys.** Each secret's key/value pairs become values (`{ DB_PASSWORD: '...' }` matches
 `@Secret('DB_PASSWORD')`, nested values match key paths), at the root or under `key`. Origin:
@@ -308,17 +311,18 @@ the servers) fails, and the token is not sent there.
 
 **Refresh.** Read once at start; Vault leases and token renewal are not involved (KV secrets).
 
-**Errors.** `cannot read secret "<mount>/<path>": HTTP <status>: <Vault errors>`: HTTP 404 unless
-optional, HTTP 403 with a hint on the token and its policies; after the retries,
-`cannot read secret "<mount>/<path>": <last error>, after <n> attempt(s)`; a response without
-secret data (a KV v1 mount read as KV v2, for instance) is `secret "<mount>/<path>" has no value`,
-with a `kvVersion` hint. `timeoutMs` must be an integer from 1 to 2^31 − 1, `retries` and `retryDelayMs` finite
-numbers from 0 (`ZNIGHT012` otherwise). A token or namespace loses its leading and trailing white
-space (as `fetch` does: `readFileSync(path, 'utf8')` keeps a final newline); one that is still not a
-valid header value (a token file with several lines, an inner line break, NUL or a character above
-U+00FF) fails before any request, naming its origin. The token never appears in error messages, and
-neither does the content of a response that is not valid JSON (a truncated body may hold a secret):
-only its length and content type are reported.
+**Errors.**
+
+| Error                                  | Cause                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------- |
+| `HTTP 403`                             | The token or its policies                                                 |
+| `HTTP 404`                             | The secret does not exist                                                 |
+| `<last error>, after <n> attempt(s)`   | The retries are spent                                                     |
+| `secret "<mount>/<path>" has no value` | Often a KV v1 mount read as KV v2: set `kvVersion: 1`                     |
+| An invalid token, before any request   | A token file with several lines, or characters that a header cannot carry |
+
+White space around the token is trimmed. The token never appears in an error message, and neither does the
+content of a response that is not valid JSON.
 
 ### `awsSecretsManager(options)` {#aws-secrets-manager}
 
@@ -351,11 +355,10 @@ plain secret (or a binary one, decoded as UTF-8) is one value under its `key`, d
 
 **Refresh.** Read once at start, version `AWSCURRENT` unless `versionStage` or `versionId` is set.
 
-**Errors.** `cannot read secret "<secretId>": <exception>: <message>` (`ResourceNotFoundException`,
-`AccessDeniedException`, `DecryptionFailure`...), with a hint for a missing secret (name, ARN,
-region), a denied access (`secretsmanager:GetSecretValue`, `kms:Decrypt`), a KMS failure and missing
-or expired credentials. LocalStack works with
-`clientConfig: { endpoint: 'http://localhost:4566' }`.
+**Errors.** `cannot read secret "<secretId>": <exception>: <message>`, with a hint for a missing secret, a
+denied access, a KMS failure and missing or expired credentials.
+
+**Tests.** LocalStack works with `clientConfig: { endpoint: 'http://localhost:4566' }`.
 
 ### `gcpSecretManager(options)` {#gcp-secret-manager}
 
@@ -380,12 +383,12 @@ gcpSecretManager({
 | `optional`     | `false`                                   | Skip secrets that do not exist or have no version (`NOT_FOUND`)                                      |
 | `timeoutMs`    | `10000`                                   | Timeout of each request                                                                              |
 
-A `secretId` is an id of the loader's project (`DB_PASSWORD`) or a resource name
-(`projects/<project>/secrets/<id>`, optionally `/versions/<version>`), which needs no project; the
-version is `latest` unless the name or `version` sets one. Each location has its own endpoint, so a
-loader reads the secrets of one location: a resource name must be in the loader's `location`
-(`projects/<project>/locations/<location>/secrets/<id>`), or global without it, otherwise the loader
-fails when created (`ZNIGHT012`); use one `gcpSecretManager()` per location.
+A `secretId` is an id in the loader's project (`DB_PASSWORD`), or a resource name
+(`projects/<project>/secrets/<id>`, with an optional `/versions/<version>`). The version is `latest` unless
+you set one.
+
+A loader reads the secrets of one location, because each location has its own endpoint. Use one
+`gcpSecretManager()` per location. A resource name of another location is `ZNIGHT012`.
 
 **Authentication.** Application Default Credentials (`gcloud auth application-default login`
 locally, the attached service account or workload identity in Google Cloud,
@@ -399,12 +402,12 @@ name too). Origin: `gcp-secret-manager:<secretId>`.
 **Refresh.** Read once at start, version `latest` by default: pin a version to keep reading it after
 a rotation.
 
-**Errors.** `cannot read secret "<secretId>": <gRPC status>: <message>`, with a hint for
-`PERMISSION_DENIED`, `UNAUTHENTICATED` or missing credentials, `NOT_FOUND` and disabled versions
-(`FAILED_PRECONDITION`); `cannot determine the Google Cloud project` without a project. There is no
-official Secret Manager emulator: pass a `client` implementing `SecretManagerServiceClientLike`, or
-point the default client to your own endpoint with `clientConfig` (`apiEndpoint`, `port`, and
-`fallback: true` with `protocol: 'http'` for the REST transport).
+**Errors.** `cannot read secret "<secretId>": <gRPC status>: <message>`. `FAILED_PRECONDITION` means that
+the version is disabled. `cannot determine the Google Cloud project` asks for a `projectId`.
+
+**Tests.** There is no official emulator. Pass a `client` implementing `SecretManagerServiceClientLike`, or
+point `clientConfig` to your own endpoint: `apiEndpoint`, `port`, and for the REST transport
+`fallback: true` with `protocol: 'http'`.
 
 ### `azureKeyVault(options)` {#azure-key-vault}
 
@@ -482,11 +485,16 @@ ociVault({
 | `optional`                      | `false`                                 | Skip secrets that are not found (HTTP 404)                                                                    |
 | `timeoutMs`                     | `10000`                                 | Timeout of each request                                                                                       |
 
-**Authentication.** `auth` picks the provider of `oci-common`: `resource-principal` (OCI Functions,
-Container Instances, Data Flow: the default when `OCI_RESOURCE_PRINCIPAL_VERSION` is set),
-`instance-principal` (compute instances, through the instance metadata), or `config-file` (an API
-signing key in `~/.oci/config`, created by `oci setup config`: the default otherwise). Reading needs
-a policy such as `allow dynamic-group <group> to read secret-bundles in compartment <compartment>`.
+**Authentication.** `auth` picks the provider of `oci-common`:
+
+| `auth`               | For                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `resource-principal` | OCI Functions, Container Instances, Data Flow; the default when `OCI_RESOURCE_PRINCIPAL_VERSION` is set |
+| `instance-principal` | Compute instances, through the instance metadata                                                        |
+| `config-file`        | An API signing key in `~/.oci/config`, created by `oci setup config`; the default otherwise             |
+
+Reading needs a policy such as
+`allow dynamic-group <group> to read secret-bundles in compartment <compartment>`.
 
 **Keys.** A `secretId` starting with `ocid1.` is a secret OCID; anything else is a secret name in
 `vaultId`. A JSON object secret provides one value per entry; a plain secret is one value under its
@@ -497,11 +505,14 @@ a policy such as `allow dynamic-group <group> to read secret-bundles in compartm
 **Refresh.** Read once at start, the `CURRENT` version unless `versionNumber` or `stage` (`CURRENT`,
 `PENDING`, `LATEST`, `PREVIOUS`, `DEPRECATED`) is set.
 
-**Errors.** `cannot read secret "<secretId>": <service code> (HTTP <status>): <message>`. OCI answers
-`NotAuthorizedOrNotFound` (404) both for a missing secret and a missing policy, so `optional` skips
-both: the hint names the two causes, and a skipped optional secret emits a `ZnightWarning`
-(`process.emitWarning`) that names it, so a missing policy does not go unnoticed. A name without `vaultId` fails at load time; an unusable
-config file or principal fails with `cannot set up the <auth> authentication`.
+**Errors.** `cannot read secret "<secretId>": <service code> (HTTP <status>): <message>`. A secret name
+without `vaultId` fails too. `cannot set up the <auth> authentication` means an unusable config file or
+principal.
+
+::: warning `optional` also hides a missing policy
+OCI answers the same 404 (`NotAuthorizedOrNotFound`) for a missing secret and for a missing policy, so
+`optional` skips both. Each skipped secret emits a `ZnightWarning` that names it: check your logs.
+:::
 
 ### `inline(values, options?)` {#inline}
 
@@ -545,20 +556,22 @@ with the original error as `cause`.
 
 ## Bun's automatic `.env` loading {#bun-env-loading}
 
-Moved to the [Configuration guide](/guide/configuration#bun-env-loading). In short: Bun loads `.env`
-files into `process.env` before your code runs, with its own rules, so that `env()` reads them as the
-real environment. Turn it off with `env = false` in `bunfig.toml` (or `bun --no-env-file`) and let
-`dotenv()` load the files the same way on Node.js and Bun. On Bun, `env()` warns once per process
-when `process.env` holds variables of the files Bun loaded.
+Bun loads `.env` files into `process.env` before your code runs, with its own rules. `env()` then takes them
+for the real environment, and warns once.
+
+Turn it off with `env = false` in `bunfig.toml`, or with `bun --no-env-file`. `dotenv()` then loads the files
+the same way on Node.js and Bun. See the [Configuration guide](/guide/configuration#bun-env-loading).
 
 ## Using config in plugin options
 
-Moved to [Config in plugin options](/guide/configuration#plugin-options): plugins read config
-classes through the container-function form of their options.
+Plugins read config classes through the function form of their options. See
+[Config in plugin options](/guide/configuration#plugin-options).
 
 ## Testing
 
-Moved to [Testing](/guide/configuration#testing) in the Configuration guide: `TestBed` builds config
-classes from their defaults plus the `config` values you pass, application tests pass fixed values
-with `inline()`, and `ConfigPlugin` validates before `overrides` are applied
-(`ConfigPlugin.configure({ validate: false })` turns that off).
+- `TestBed` builds config classes from their defaults, plus the `config` values you pass.
+- Application tests pass fixed values with `inline()`.
+- `ConfigPlugin` validates before `overrides` are applied. `ConfigPlugin.configure({ validate: false })`
+  turns the validation off.
+
+See [Testing](/guide/configuration#testing) in the guide.
