@@ -274,8 +274,8 @@ class HonoHttpAdapter implements HonoAdapter {
   async #serve(c: Context, handler: AdapterHandler): Promise<Response> {
     const request = this.#request(c)
     // Hono routes the WHATWG-normalised URL (`/a/../b` → `/b`, `%2e%2e` resolved): when the raw
-    // target differs (Node.js; on Bun only the normalised URL is known), let the plugin route the raw
-    // path, like on the other adapters
+    // target differs (Node.js without middleware, see HonoAdapterRequest.rawTarget), let the plugin
+    // route the raw path, like on the other adapters
     const reply =
       this.#fallback !== undefined && request.rawTarget && pathOf(request.url) !== pathOf(pathAndQuery(c.req.raw.url))
         ? await this.#fallback(request)
@@ -295,7 +295,7 @@ class HonoHttpAdapter implements HonoAdapter {
   }
 
   #request(c: Context): HonoAdapterRequest {
-    return new HonoAdapterRequest(c, this.#servedByBun(c) ? this.#bun : undefined)
+    return new HonoAdapterRequest(c, this.#servedByBun(c) ? this.#bun : undefined, this.#middleware())
   }
 
   /** Whether the request of `c` was received by the `Bun.serve()` server of the adapter. */
@@ -545,7 +545,12 @@ class HonoAdapterRequest implements AdapterRequest {
   readonly encrypted: boolean
   readonly raw: Request
   readonly rawResponse: Context
-  /** `url` is the raw request target (Node.js), not the WHATWG-normalised URL of `raw`. */
+  /**
+   * `url` is the raw request target, not the WHATWG-normalised URL of `raw`: on Node.js (Bun only
+   * gives the normalised one), and only when `app` has nothing but Znight routes. Hono chooses the
+   * middleware from the normalised path: routing the raw one would serve `/admin/../x` as a route of
+   * `/admin/*` without the middleware of `/admin/*`.
+   */
   readonly rawTarget: boolean
   /** The Node.js request of `@hono/node-server`, absent on Bun and for `inject()`. */
   readonly #incoming: NodeIncoming | undefined
@@ -558,7 +563,8 @@ class HonoAdapterRequest implements AdapterRequest {
   readonly #bun: boolean
   #body: Promise<Uint8Array> | undefined
 
-  constructor(c: Context, bun: BunServer | undefined) {
+  /** `middleware`: `app` has middleware or routes of its own (see {@link rawTarget}). */
+  constructor(c: Context, bun: BunServer | undefined, middleware: boolean) {
     const request = c.req.raw
     this.method = request.method
     this.raw = request
@@ -583,8 +589,8 @@ class HonoAdapterRequest implements AdapterRequest {
     const http1 = incoming !== undefined && incoming.httpVersionMajor < 2 ? (incoming as IncomingMessage) : undefined
     const address = remoteAddress(c)
     const target = incoming?.url
-    // the raw target on Node.js; for a Web request only the normalised URL is known
-    this.rawTarget = typeof target === 'string' && target !== ''
+    // for a Web request (inject, a Fetch server) only the normalised URL is known
+    this.rawTarget = !middleware && typeof target === 'string' && target !== ''
     this.url = pathAndQuery(this.rawTarget ? (target as string) : request.url)
     this.headers = (http1 === undefined ? undefined : distinctHeaders(http1)) ?? fetchHeaders(request.headers)
     this.ip = address
