@@ -33,16 +33,27 @@ function fail(message: string): CoercionResult {
   return { ok: false, message }
 }
 
+/** `scheme://user:password@` or `user:password@`, up to the last `@` (a password may hold any character). */
+const CREDENTIALS = /^(\s*[a-z][a-z0-9+.-]*:\/\/|\s*(?=[^\s@/:]*:)).*@/is
+
+/**
+ * Hides the credentials of a connection string. Most are plain fields, not `@Secret`, and the ones
+ * that fail to parse are often those whose password holds a character to encode (`#`, `/`, `?`).
+ */
+function maskCredentials(text: string): string {
+  return text.replace(CREDENTIALS, `$1${SECRET_MASK}@`)
+}
+
 /** Describes a value for an error message (`"abc"`, `42`, `an object`), or the mask for secrets. */
 export function describeValue(value: unknown, secret = false): string {
   if (secret) return SECRET_MASK
   if (typeof value === 'string') {
-    const preview = value.length > MAX_PREVIEW ? `${value.slice(0, MAX_PREVIEW)}…` : value
-    return JSON.stringify(preview)
+    const shown = maskCredentials(value)
+    return JSON.stringify(shown.length > MAX_PREVIEW ? `${shown.slice(0, MAX_PREVIEW)}…` : shown)
   }
   if (value === null) return 'null'
   if (Array.isArray(value)) return 'an array'
-  if (value instanceof URL) return JSON.stringify(value.href)
+  if (value instanceof URL) return JSON.stringify(maskCredentials(value.href))
   if (typeof value === 'object') return 'an object'
   if (typeof value === 'bigint') return `${value}n`
   if (typeof value === 'function') return 'a function'
@@ -97,7 +108,7 @@ function toUrl(raw: unknown, secret: boolean): CoercionResult {
     // `localhost:5432` parses as the scheme `localhost:`: almost always a forgotten scheme
     if (HOST_PORT.test(text)) {
       return fail(
-        `expected an absolute URL but got ${describeValue(raw, secret)} (missing scheme, e.g. "http://${secret ? 'host:port' : text}")`,
+        `expected an absolute URL but got ${describeValue(raw, secret)} (missing scheme, e.g. "http://${secret ? 'host:port' : maskCredentials(text)}")`,
       )
     }
     if (URL.canParse(text)) return ok(new URL(text))

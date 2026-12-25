@@ -82,7 +82,9 @@ export interface FastifyAdapterOptions {
   readonly notFound?: 'znight' | 'instance'
   /**
    * Options of the instance created when `instance` is absent. Znight sets `exposeHeadRoutes: false`
-   * (HEAD is served by Znight), a `maxParamLength` of 8 KiB and a `frameworkErrors` handler.
+   * (HEAD is served by Znight), a `maxParamLength` of 8 KiB, a `frameworkErrors` handler and the
+   * `requestTimeout` of Node.js, 5 minutes (Fastify's own default, none, lets a client that never
+   * finishes its body hold a connection forever).
    */
   readonly options?: FastifyServerOptions
 }
@@ -112,6 +114,9 @@ export function fastifyAdapter(options: FastifyAdapterOptions = {}): FastifyAdap
 }
 
 const MAX_PARAM_LENGTH = 8192
+
+/** `requestTimeout` of `http.createServer()`, in milliseconds: the limit of the other adapters on Node.js. */
+const REQUEST_TIMEOUT_MS = 300_000
 
 /** The start of the error Fastify throws when a 404 level already has a not-found handler. */
 const NOT_FOUND_ALREADY_SET = 'Not found handler already set'
@@ -213,6 +218,7 @@ class FastifyHttpAdapter implements FastifyAdapter {
       this.#everyProxy = trustsEveryHop(serverOptions.trustProxy) ? 'the Fastify option trustProxy' : undefined
       this.instance = Fastify({
         exposeHeadRoutes: false,
+        requestTimeout: REQUEST_TIMEOUT_MS,
         frameworkErrors: (error, request, reply) => {
           this.#reply(reply, this.#dispatchFallback(request, reply, error)).catch(() => undefined)
         },

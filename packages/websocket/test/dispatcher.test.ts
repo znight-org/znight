@@ -5,7 +5,7 @@ import type { DispatcherOptions, HandlerPlan } from '../src/dispatcher.ts'
 import type { GatewayDefinition, WsHandlerDefinition } from '../src/metadata.ts'
 
 import { Hooks } from '@znight/core'
-import { ForbiddenException } from '@znight/http'
+import { ForbiddenException, HttpException } from '@znight/http'
 
 import { WsConnectionImpl } from '../src/connection.ts'
 import { connectFailureCode, GatewayDispatcher } from '../src/dispatcher.ts'
@@ -193,12 +193,30 @@ describe('GatewayDispatcher', () => {
     expect(client.received).toEqual([])
   })
 
+  it('hides the message and the details of a 5xx HttpException, in replies and close reasons', async () => {
+    const failure = new HttpException(503, 'db-1.internal is down', { dsn: 'postgres://app:hunter2@db-1' })
+    const fail = handler('query', 'query', () => {
+      throw failure
+    })
+    const { client, received } = await connect([fail])
+    client.send('{"event":"query","id":1}')
+    expect(await received()).toEqual([{ id: 1, error: { code: 'INTERNAL', message: 'Internal error' } }])
+    expect(connectFailureCode(failure, false)).toEqual({ code: 4503, reason: 'Internal error' })
+
+    const exposed = await connect([fail], { exposeErrors: true })
+    exposed.client.send('{"event":"query","id":1}')
+    expect(await exposed.received()).toEqual([
+      { id: 1, error: { code: 'INTERNAL', message: failure.message, details: failure.details } },
+    ])
+    expect(connectFailureCode(failure, true)).toEqual({ code: 4503, reason: failure.message })
+  })
+
   it('maps @OnConnect failures to close codes', () => {
-    expect(connectFailureCode(new WsException('X', 'x'))).toEqual({ code: 1008, reason: 'x' })
-    expect(connectFailureCode(new WsException('X', 'x', undefined, { close: 4404 })).code).toBe(4404)
-    expect(connectFailureCode(new ForbiddenException('no')).code).toBe(4403)
-    expect(connectFailureCode(new WsValidationException([])).code).toBe(4400)
-    expect(connectFailureCode(new Error('x')).code).toBe(1011)
+    expect(connectFailureCode(new WsException('X', 'x'), false)).toEqual({ code: 1008, reason: 'x' })
+    expect(connectFailureCode(new WsException('X', 'x', undefined, { close: 4404 }), false).code).toBe(4404)
+    expect(connectFailureCode(new ForbiddenException('no'), false).code).toBe(4403)
+    expect(connectFailureCode(new WsValidationException([]), false).code).toBe(4400)
+    expect(connectFailureCode(new Error('x'), false).code).toBe(1011)
   })
 
   it('answers BAD_FRAME and logs once per connection when a custom codec throws, rate limited or not', async () => {
