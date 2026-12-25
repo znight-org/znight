@@ -1,5 +1,6 @@
 # Every check: lint, typecheck, build and pack, unit and example tests, docs build, end-to-end
-# tests, Docker integration tests and the packed-tarball smoke test. See RELEASING.md.
+# tests, Docker integration tests and the packed-tarball smoke test. The jobs that run Znight on Node.js
+# do it on every supported LTS (24 and 26); the others use Node.js 24. See RELEASING.md.
 #
 # On every pull request; on main, the release workflow runs it on every push (main starts no CI run
 # of its own); and on demand. The ruleset of main requires one check: All Checks Complete.
@@ -78,15 +79,20 @@ jobs:
         run: bun run release:status
 
   test:
-    name: Unit & example tests
+    name: Unit & example tests (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [ 24, 26 ]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          node-version: ${{ matrix.node }}
           build: "true"
       - name: Unit tests
         run: bun run test
@@ -105,24 +111,33 @@ jobs:
       - run: bun run docs:build
 
   e2e:
-    # every e2e suite starts the production builds on Node.js 24 AND on Bun: one job covers both
-    name: E2E (Node 24 + Bun)
+    # every e2e suite starts the production builds on Node.js AND on Bun: one job covers both
+    name: E2E (Node ${{ matrix.node }} + Bun)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [ 24, 26 ]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          node-version: ${{ matrix.node }}
           build: "true"
       - name: Examples, golden and CLI e2e
         run: bun run test:e2e
 
   integration:
-    name: Integration (Docker)
+    name: Integration (Docker, Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [ 24, 26 ]
     services:
       # the worker example's e2e publishes jobs to a real broker (ZNIGHT_E2E_RABBITMQ_URL)
       rabbitmq:
@@ -140,8 +155,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          node-version: ${{ matrix.node }}
           build: "true"
       - name: Messaging drivers (RabbitMQ, LocalStack SQS, Kafka via testcontainers)
+        # this suite runs inside Bun and never starts Node.js: once is enough
+        if: matrix.node == 24
         run: bun run test:integration
       # only the RabbitMQ scenarios (the in-memory ones run in the e2e job), one example at a time
       - name: Worker example e2e against RabbitMQ
@@ -158,21 +176,23 @@ jobs:
         run: bun run test -t RabbitMQ
 
   smoke:
-    name: Packed tarballs (${{ matrix.pm }})
+    name: Packed tarballs (${{ matrix.pm }}, Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         pm: [ npm, bun ]
+        node: [ 24, 26 ]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          node-version: ${{ matrix.node }}
           build: "true"
-      - name: Install the tarballs in a clean app, build it, run it on Node.js 24 and Bun
+      - name: Install the tarballs in a clean app, build it, run it on Node.js ${{ matrix.node }} and Bun
         run: bun run release:smoke --pm ${{ matrix.pm }}
 
   # The only check required by the ruleset of main: a job added above is required once it is listed

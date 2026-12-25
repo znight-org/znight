@@ -15,7 +15,7 @@ as _CI / …_ in the run) and gates the publication on it. `main` has no CI run 
 
 All jobs run on `ubuntu-latest`, install Bun from `package.json#packageManager` and Node.js 24
 ([`.github/actions/setup`](.github/actions/setup/action.yml)), and cache the Bun install cache by
-`bun.lock`. A new push to a pull request cancels its previous CI run; the CI of a push to `main` is
+`bun.lock`. The CI jobs that run Znight on Node.js run twice, on Node.js 24 and 26 (see [CI](#ci)). A new push to a pull request cancels its previous CI run; the CI of a push to `main` is
 never cancelled. The version pull request job runs one at a time and keeps only its latest pending
 update: when several pushes land together, a Release run in the middle can end as cancelled (its
 CI still completes), and the next one updates the pull request with every changeset.
@@ -70,10 +70,14 @@ Versions and changelogs are managed with [Changesets](https://changesets.dev)
 | Build & pack                | `bun run build`, `bun run release:pack`, `bun run release:status`                                                     |
 | Unit & example tests        | `bun run build`, `bun run test`, `bun run test:examples`                                                              |
 | Docs build                  | `bun run docs:build`                                                                                                  |
-| E2E (Node 24 + Bun)         | `bun run test:e2e`: every suite starts the production build on Node.js **and** on Bun, so one job covers both         |
+| E2E                         | `bun run test:e2e`: every suite starts the production build on Node.js **and** on Bun, so one job covers both         |
 | Integration (Docker)        | `bun run test:integration` (testcontainers: RabbitMQ, LocalStack SQS, Kafka), then the examples' e2e against RabbitMQ |
 | Packed tarballs (npm / bun) | `bun run release:smoke --pm <npm or bun>`, see [Smoke test](#smoke-test)                                              |
 | All Checks Complete         | waits for every job above and fails unless all of them succeeded                                                      |
+
+Unit & example tests, E2E, Integration and Packed tarballs run on Node.js 24 and on Node.js 26 (a
+matrix). The messaging drivers suite runs inside Bun and never starts Node.js, so only the Node.js 24
+job runs it. The other jobs use Node.js 24.
 
 It runs on every pull request; on every push to `main`, called by the release workflow; and on
 demand (**Actions → CI → Run workflow**).

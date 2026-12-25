@@ -4172,7 +4172,7 @@ Every `@znight/*` package is versioned in lockstep (§2, a `fixed` Changesets gr
 
 - every change reaches `main` through a pull request whose CI passes (lint, typecheck, build and
   pack, unit and example tests, docs build, end-to-end, Docker integration and packed-tarball smoke
-  tests on Node.js 24 and Bun); user-facing changes carry a changeset;
+  tests on Node.js 24, Node.js 26 and Bun); user-facing changes carry a changeset;
 - changesets on `main` feed a "chore: version packages" pull request (versions and changelogs);
 - merging it runs CI on that commit, like every push to `main`, then publishes the versions missing from npm
   after an approval in the `npm` environment (npm trusted publishing with provenance), tags
