@@ -84,6 +84,8 @@ export class ModuleResolver {
   readonly #scan: ResolverFactory
   readonly #runtime: ResolverFactory
   readonly #memo = new Map<string, ModuleResolution>()
+  /** Resolved files by the path oxc-resolver returned: many specifiers lead to the same file. */
+  readonly #files = new Map<string, ResolvedFile>()
 
   constructor(options: ModuleResolverOptions) {
     this.options = options
@@ -135,7 +137,7 @@ export class ModuleResolver {
       this.options.tsconfig === 'auto'
         ? factory.resolveFileSync(fromFile, specifier)
         : factory.sync(dirName(fromFile), specifier)
-    const resolution = toResolution(this.#withDeclarations(factory, mode, fromFile, specifier, result))
+    const resolution = this.#toResolution(this.#withDeclarations(factory, mode, fromFile, specifier, result))
     this.#memo.set(key, resolution)
     return resolution
   }
@@ -152,7 +154,9 @@ export class ModuleResolver {
     }
     const factory = mode === 'scan' ? this.#scan : this.#runtime
     const result = factory.sync(directory, specifier)
-    const resolution = toResolution(this.#withDeclarations(factory, mode, `${directory}/index.ts`, specifier, result))
+    const resolution = this.#toResolution(
+      this.#withDeclarations(factory, mode, `${directory}/index.ts`, specifier, result),
+    )
     this.#memo.set(key, resolution)
     return resolution
   }
@@ -175,9 +179,28 @@ export class ModuleResolver {
     return declarations.path !== undefined && !isJavaScriptPath(declarations.path) ? declarations : result
   }
 
+  #toResolution(result: ResolveResult): ModuleResolution {
+    if (result.builtin) {
+      return { kind: 'builtin', specifier: result.builtin.resolved }
+    }
+    if (result.path === undefined) {
+      return { kind: 'not-found', message: result.error ?? 'Cannot resolve module' }
+    }
+    let file = this.#files.get(result.path)
+    if (file === undefined) {
+      const requestedPath = toPosixPath(result.path)
+      const path = realPath(result.path) ?? requestedPath
+      const casingMismatch = path !== requestedPath && path.toLowerCase() === requestedPath.toLowerCase()
+      file = { kind: 'file', path, requestedPath, casingMismatch }
+      this.#files.set(result.path, file)
+    }
+    return file
+  }
+
   /** Clears the oxc-resolver cache and the memo (call on file create/unlink and config changes). */
   clearCache(): void {
     this.#memo.clear()
+    this.#files.clear()
     this.#scan.clearCache()
     this.#runtime.clearCache()
   }
@@ -196,17 +219,4 @@ function tsconfigOption(tsconfig: ModuleResolverOptions['tsconfig']): Pick<NapiR
  */
 function isBunBuiltin(specifier: string): boolean {
   return specifier === 'bun' || specifier.startsWith('bun:')
-}
-
-function toResolution(result: ResolveResult): ModuleResolution {
-  if (result.builtin) {
-    return { kind: 'builtin', specifier: result.builtin.resolved }
-  }
-  if (result.path === undefined) {
-    return { kind: 'not-found', message: result.error ?? 'Cannot resolve module' }
-  }
-  const requestedPath = toPosixPath(result.path)
-  const path = realPath(result.path) ?? requestedPath
-  const casingMismatch = path !== requestedPath && path.toLowerCase() === requestedPath.toLowerCase()
-  return { kind: 'file', path, requestedPath, casingMismatch }
 }

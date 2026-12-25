@@ -1,10 +1,11 @@
 /**
- * The fast lane of the pipeline (`Pipeline.handler`): routes without guards, interceptors, `@Sse`,
- * `@Res()` nor `@Header` are served without the general machinery while the handler stays
- * synchronous. Every reply must be the one of the general pipeline, which every request of an
- * application with a global guard takes: each case is sent to both applications and compared, byte
- * for byte (the request id aside), header order included, without hooks, with an `http:request`
- * listener, and through `http:request` wrappers (what the hooks see of the request included).
+ * The fast lane of the pipeline (`Pipeline.handler`): routes other than `@Sse`, `@Res()` and `@All`
+ * ones are served without the general machinery while their guards and their handler stay
+ * synchronous. Every reply must be the one of the general pipeline (`Pipeline.handle`), which every
+ * request of the reference application takes (see `createReference`): each case is sent to both
+ * applications and compared, byte for byte (the request id aside), header order included, without
+ * hooks, with an `http:request` listener, and through `http:request` wrappers (what the hooks see of
+ * the request included).
  */
 import type { HookWrapper, HttpRequestEvent } from '@znight/core'
 import type {
@@ -14,6 +15,7 @@ import type {
   AdapterRoute,
   HttpAdapter,
   HttpContext,
+  HttpPluginOptions,
   HttpServerAddress,
 } from '../src/index.ts'
 import type { TestApp } from './helpers.ts'
@@ -22,7 +24,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { CoreTokens } from '@znight/core'
 
 import { BadRequestException, HttpResponse, HttpTokens, NotFoundException } from '../src/index.ts'
-import { randomRequestId } from '../src/pipeline.ts'
+import { Pipeline, randomRequestId } from '../src/pipeline.ts'
 import { controller, createApp, metadata, provider, route, sleep, t } from './helpers.ts'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 
@@ -322,8 +324,19 @@ const mapper = {
   map: (error: unknown) => (error instanceof Gone ? new HttpResponse({ mapped: true }, { status: 410 }) : undefined),
 }
 
-/** A guard letting every request through: the routes of an application with it take the general pipeline. */
-const ALLOW = { canActivate: () => true }
+/** An application whose every request takes the general pipeline. */
+async function createReference(...args: Parameters<typeof createApp>): Promise<TestApp> {
+  const handler = Pipeline.prototype.handler
+  Pipeline.prototype.handler = function (plan) {
+    return request => this.handle(plan, request)
+  }
+  try {
+    // the plugin asks for the handlers of its routes while the application is created
+    return await createApp(...args)
+  } finally {
+    Pipeline.prototype.handler = handler
+  }
+}
 
 /** Installs `http:request` hooks on an application, recording what they see; returns their removal. */
 type Install = (app: TestApp, log: unknown[]) => () => void
@@ -384,7 +397,7 @@ const DECORATED: Install = app =>
 describe('fast lane', () => {
   let app: TestApp
   let adapter: RecordingAdapter
-  /** The same routes, taking the general pipeline (a global guard). */
+  /** The same routes, taking the general pipeline. */
   let reference: TestApp
   let referenceAdapter: RecordingAdapter
 
@@ -392,11 +405,7 @@ describe('fast lane', () => {
     adapter = new RecordingAdapter()
     app = await createApp(META, { adapter, exceptionMappers: [mapper] }, { start: false })
     referenceAdapter = new RecordingAdapter()
-    reference = await createApp(
-      META,
-      { adapter: referenceAdapter, exceptionMappers: [mapper], guards: [ALLOW] },
-      { start: false },
-    )
+    reference = await createReference(META, { adapter: referenceAdapter, exceptionMappers: [mapper] }, { start: false })
   })
 
   afterAll(async () => {
@@ -511,7 +520,7 @@ describe('fast lane', () => {
     ['an invalid header set on the context (500)', { url: '/bad-header' }, '/bad-header', false],
     ['a cookie set on the context', { url: '/set-cookie' }, '/set-cookie', false],
     ['@HttpCode(204) (general pipeline)', { url: '/no-content' }, '/no-content', false],
-    ['@Header (general pipeline)', { url: '/with-header' }, '/with-header', false],
+    ['@Header', { url: '/with-header' }, '/with-header', true],
     ['HEAD of a GET route (general pipeline)', { method: 'HEAD', url: '/object' }, '/object', false],
     // a HEAD reply has no body: an object goes through the general pipeline, `undefined` stays
     ['an object from a @Head route (general pipeline)', { method: 'HEAD', url: '/head-object' }, '/head-object', false],
@@ -835,10 +844,316 @@ describe('fast lane options', () => {
     expect(reply.headers['connection']).toBe('close')
     expect(Object.keys(reply.headers).at(-1)).toBe('connection')
   })
+})
 
-  it('takes the general pipeline with CORS on', async () => {
-    const cors = await reply({ cors: { origin: '*' } }, { url: '/object', headers: { origin: 'https://a.example' } })
-    expect(cors.headers['access-control-allow-origin']).toBe('*')
+/** What the guards and the interceptors below did, in order. */
+const trail: string[] = []
+
+/** A guard class recording its name, then answering what `answer` returns. */
+function guard(name: string, answer: (ctx: HttpContext) => unknown): new () => object {
+  return class {
+    canActivate(ctx: HttpContext): unknown {
+      trail.push(name)
+      return answer(ctx)
+    }
+  }
+}
+
+/** An interceptor class recording its name around what `intercept` does. */
+function interceptor(
+  name: string,
+  intercept: (ctx: HttpContext, next: () => Promise<unknown>) => unknown,
+): new () => object {
+  return class {
+    async intercept(ctx: HttpContext, next: () => Promise<unknown>): Promise<unknown> {
+      trail.push(`${name} >`)
+      try {
+        return await intercept(ctx, next)
+      } finally {
+        trail.push(`< ${name}`)
+      }
+    }
+  }
+}
+
+const GUARDS = {
+  Allow: guard('Allow', () => true),
+  Deny: guard('Deny', () => false),
+  // only `true` allows a request
+  Truthy: guard('Truthy', () => 1),
+  Throws: guard('Throws', () => {
+    throw new BadRequestException('guard says no')
+  }),
+  AllowLater: guard('AllowLater', async () => {
+    await sleep(1)
+    return true
+  }),
+  DenyLater: guard('DenyLater', async () => {
+    await sleep(1)
+    return false
+  }),
+  Rejects: guard('Rejects', async () => {
+    await sleep(1)
+    throw new Error('guard failed')
+  }),
+  // biome-ignore lint/suspicious/noThenProperty: a thenable that is not a promise
+  Thenable: guard('Thenable', () => ({ then: (resolve: (value: unknown) => void) => resolve(true) })),
+  SetsHeader: guard('SetsHeader', ctx => {
+    ctx.setHeader('x-guard', 'seen')
+    return true
+  }),
+  SetsCookie: guard('SetsCookie', ctx => {
+    ctx.setCookie('guard', 'seen')
+    return true
+  }),
+  Enters: guard('Enters', () => {
+    als.enterWith('guard')
+    return true
+  }),
+}
+
+const INTERCEPTORS = {
+  Passes: interceptor('Passes', (_ctx, next) => next()),
+  Wraps: interceptor('Wraps', async (_ctx, next) => ({ data: await next() })),
+  Short: interceptor('Short', () => ({ cached: true })),
+  Fails: interceptor('Fails', async (_ctx, next) => {
+    await next()
+    throw new BadRequestException('interceptor says no')
+  }),
+}
+
+/** Route definition fields naming the guards, the interceptors and the `@Header`s above. */
+function pipes(
+  guards: readonly (keyof typeof GUARDS)[],
+  interceptors: readonly (keyof typeof INTERCEPTORS)[] = [],
+): { guards: ReturnType<typeof t>[]; interceptors: ReturnType<typeof t>[] } {
+  return { guards: guards.map(name => t(name)), interceptors: interceptors.map(name => t(name)) }
+}
+
+const BODY = { method: 'POST', params: [{ index: 0, source: 'body' }] } as const
+const JSON_BODY = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Ada"}' }
+
+const handled = (result: unknown): (() => unknown) => {
+  return () => {
+    trail.push('handler')
+    return result
+  }
+}
+
+/** `[route path, definition fields, request fields, served synchronously]`. */
+const PIPED: readonly (readonly [string, Parameters<typeof route>[3], Partial<Sent>, boolean, unknown?])[] = [
+  ['/allow', pipes(['Allow']), {}, true],
+  ['/allow-twice', pipes(['Allow', 'Allow']), {}, true],
+  ['/allow-nothing', pipes(['Allow']), {}, true, undefined],
+  ['/deny', pipes(['Deny']), {}, false],
+  ['/allow-deny', pipes(['Allow', 'Deny', 'Allow']), {}, false],
+  ['/truthy', pipes(['Truthy']), {}, false],
+  ['/throws', pipes(['Throws', 'Allow']), {}, false],
+  ['/allow-later', pipes(['AllowLater', 'Allow']), {}, false],
+  ['/later-deny', pipes(['AllowLater', 'Allow', 'Deny', 'Allow']), {}, false],
+  ['/deny-later', pipes(['Allow', 'DenyLater', 'Allow']), {}, false],
+  ['/rejects', pipes(['Rejects', 'Allow']), {}, false],
+  ['/thenable-guard', pipes(['Thenable']), {}, false],
+  ['/guard-header', pipes(['SetsHeader']), {}, false],
+  ['/guard-cookie', pipes(['SetsCookie']), {}, false],
+  ['/guard-body', { ...BODY, ...pipes(['Allow']) }, JSON_BODY, false],
+  ['/guard-later-body', { ...BODY, ...pipes(['AllowLater']) }, JSON_BODY, false],
+  // a refused request: its (malformed) body is not parsed
+  ['/deny-body', { ...BODY, ...pipes(['Deny']) }, { ...JSON_BODY, body: '{' }, false],
+  ['/deny-later-body', { ...BODY, ...pipes(['DenyLater']) }, { ...JSON_BODY, body: '{' }, false],
+  ['/allow-bad-body', { ...BODY, ...pipes(['Allow'], ['Passes']) }, { ...JSON_BODY, body: '{' }, false],
+  ['/passes', pipes([], ['Passes']), {}, false],
+  ['/wraps', pipes([], ['Passes', 'Wraps']), {}, false],
+  ['/short', pipes([], ['Passes', 'Short', 'Wraps']), {}, false],
+  ['/fails', pipes([], ['Fails']), {}, false],
+  ['/everything', { ...BODY, ...pipes(['Allow', 'AllowLater'], ['Wraps', 'Passes']) }, JSON_BODY, false],
+  ['/header', { headers: { 'cache-control': 'no-store', 'X-Extra': '1' } }, {}, true],
+  ['/header-nothing', { headers: { 'cache-control': 'no-store' } }, {}, true, undefined],
+  ['/header-guard', { headers: { 'cache-control': 'no-store' }, ...pipes(['Allow']) }, {}, true],
+  ['/header-vary', { headers: { vary: 'accept-language' } }, {}, true],
+  ['/header-security', { headers: { 'x-frame-options': 'SAMEORIGIN' } }, {}, true],
+  ['/header-string', { headers: { 'cache-control': 'no-store' } }, {}, false, 'text'],
+  // computed for each reply: the general pipeline merges them
+  ['/header-type', { headers: { 'content-type': 'application/hal+json' } }, {}, false],
+  ['/header-type-nothing', { headers: { 'content-type': 'application/hal+json' } }, {}, false, undefined],
+  ['/header-length', { headers: { 'content-length': '1' } }, {}, false],
+  ['/header-cookie', { headers: { 'set-cookie': 'a=b' } }, {}, false],
+  ['/header-id', { headers: { 'x-request-id': '-' } }, {}, false],
+  ['/header-cors', { headers: { 'access-control-allow-origin': '-' } }, {}, false],
+  ['/header-invalid', { headers: { 'x-bad': 'a\r\nb' } }, {}, false],
+  ['/header-proto', { headers: { constructor: 'x' } }, {}, false],
+]
+
+const PIPED_META = metadata(
+  {
+    [t('Piped')]: provider(class Piped {}),
+    ...Object.fromEntries(
+      Object.entries({ ...GUARDS, ...INTERCEPTORS }).map(([name, implementation]) => [
+        t(name),
+        provider(implementation),
+      ]),
+    ),
+  },
+  [
+    controller(t('Piped'), '/', [
+      ...PIPED.map(([path, extra, , , result = { ok: true }], index) =>
+        // a fifth element, even `undefined`, is what the handler returns
+        route(`r${index}`, path, handled((PIPED[index]?.length ?? 0) > 4 ? PIPED[index]?.[4] : result), extra),
+      ),
+      route('store', '/guard-store', () => ({ store: als.getStore() ?? null }), pipes(['Enters'])),
+      route('options', '/options', handled({ ok: true }), { method: 'OPTIONS' }),
+    ]),
+  ],
+)
+
+const ORIGIN = 'https://app.example'
+
+/** `[label, plugin options, origin header, the function of the policy decides]`. */
+const POLICIES: readonly (readonly [string, HttpPluginOptions, string | undefined, boolean?])[] = [
+  ['without CORS', {}, undefined],
+  ['without CORS, from an origin', {}, ORIGIN],
+  ['with any origin allowed', { cors: { origin: '*' } }, ORIGIN],
+  ['with any origin allowed, without origin', { cors: { origin: '*' } }, undefined],
+  ['from an allowed origin', { cors: { origin: [ORIGIN, /^https:\/\/[a-z]+\.test$/] } }, ORIGIN],
+  ['from an origin allowed by a pattern', { cors: { origin: [ORIGIN, /^https:\/\/[a-z]+\.test$/] } }, 'https://a.test'],
+  ['from a refused origin', { cors: { origin: ORIGIN } }, 'https://evil.example'],
+  ['without origin', { cors: { origin: ORIGIN } }, undefined],
+  ['from an origin that cannot be echoed', { cors: { origin: [ORIGIN, /^.*$/s] } }, 'https://a.test\u0100'],
+  [
+    'with credentials and exposed headers',
+    { cors: { origin: ORIGIN, credentials: true, exposeHeaders: ['x-total'] } },
+    ORIGIN,
+  ],
+  [
+    'with CORS and no framework header',
+    { cors: { origin: ORIGIN }, requestIdHeader: false, securityHeaders: false },
+    ORIGIN,
+  ],
+  ['with an origin function', { cors: { origin: async (origin: string) => origin === ORIGIN } }, ORIGIN, true],
+  ['with a refusing origin function', { cors: { origin: () => false } }, ORIGIN, true],
+  [
+    'with a failing origin function',
+    {
+      cors: {
+        origin: () => {
+          throw new Error('origin check failed')
+        },
+      },
+    },
+    ORIGIN,
+    true,
+  ],
+  ['with an origin function, without origin', { cors: { origin: () => true } }, undefined],
+]
+
+describe('fast lane with guards, interceptors, @Header and CORS', () => {
+  for (const [label, options, origin, asked = false] of POLICIES) {
+    describe(label, () => {
+      let app: TestApp
+      let reference: TestApp
+      const adapter = new RecordingAdapter()
+      const referenceAdapter = new RecordingAdapter()
+
+      beforeAll(async () => {
+        app = await createApp(PIPED_META, { ...options, adapter }, { start: false })
+        reference = await createReference(PIPED_META, { ...options, adapter: referenceAdapter }, { start: false })
+      })
+
+      afterAll(async () => {
+        await app.stop()
+        await reference.stop()
+      })
+
+      /** The reply of an application, what ran and what was logged; whether it answered synchronously. */
+      async function send(target: TestApp, handler: AdapterHandler, sent: Sent, install: Install | undefined) {
+        const hooked: unknown[] = []
+        const off = install?.(target, hooked)
+        const logged = target.logger.entries.length
+        trail.length = 0
+        try {
+          const pending = handler(request(sent))
+          const sync = target.http.inflight === 0
+          const reply = await wire(await pending)
+          while (target.http.inflight > 0) await sleep(1)
+          const logs = target.logger.entries.slice(logged).map(entry => entry.message)
+          return { sync, result: { reply, trail: [...trail], logs, hooked } }
+        } finally {
+          off?.()
+        }
+      }
+
+      for (const [mode, install] of [
+        ['', undefined],
+        [' with an http:request listener', LISTENER],
+        [' through http:request wrappers', WRAPPED],
+        [' with a wrapper adding a response header', DECORATED],
+      ] as const) {
+        it(`answers every route like the general pipeline${mode}`, async () => {
+          for (const [path, extra, sent, sync] of PIPED) {
+            const headers = { ...sent.headers, ...(origin === undefined ? {} : { origin }) }
+            const method = extra?.method ?? 'GET'
+            const complete: Sent = { ...sent, method, url: path, headers }
+            const fast = await send(app, adapter.handler(method, path), complete, install)
+            const general = await send(reference, referenceAdapter.handler(method, path), complete, install)
+            expect({ path, ...fast.result }).toEqual({ path, ...general.result })
+            if (install === undefined || install === LISTENER) {
+              // without the request id header, an `@Header` of its name is one like any other
+              const plain = path === '/header-id' && options.requestIdHeader === false
+              expect({ path, sync: fast.sync }).toEqual({ path, sync: (sync || plain) && !asked })
+            }
+          }
+        })
+      }
+
+      it('answers the preflight of a path with an @Options route', async () => {
+        const headers = { ...(origin === undefined ? {} : { origin }), 'access-control-request-method': 'GET' }
+        const sent: Sent = { method: 'OPTIONS', url: '/options', headers }
+        const fast = await send(app, adapter.handler('OPTIONS', '/options'), sent, undefined)
+        const general = await send(reference, referenceAdapter.handler('OPTIONS', '/options'), sent, undefined)
+        expect(fast.result).toEqual(general.result)
+        const preflight = options.cors !== undefined && origin !== undefined
+        expect(fast.result.trail).toEqual(preflight ? [] : ['handler'])
+      })
+    })
+  }
+
+  it('sends the origin of each request to an allowed origin only', async () => {
+    const adapter = new RecordingAdapter()
+    const app = await createApp(
+      PIPED_META,
+      { adapter, cors: { origin: [ORIGIN, 'https://b.example'] } },
+      { start: false },
+    )
+    const handler = adapter.handler('GET', '/header')
+    const sent = async (origin?: string) => {
+      const reply = await handler(request({ url: '/header', headers: origin === undefined ? {} : { origin } }))
+      return [reply.headers['access-control-allow-origin'], reply.headers['vary']]
+    }
+    try {
+      expect(await sent(ORIGIN)).toEqual([ORIGIN, 'origin'])
+      expect(await sent('https://evil.example')).toEqual([undefined, 'origin'])
+      expect(await sent('https://b.example')).toEqual(['https://b.example', 'origin'])
+      expect(await sent()).toEqual([undefined, 'origin'])
+    } finally {
+      await app.stop()
+    }
+  })
+
+  it('runs the handler in the async context a synchronous guard entered', async () => {
+    for (const create of [createApp, createReference]) {
+      const adapter = new RecordingAdapter()
+      const app = await create(PIPED_META, { adapter }, { start: false })
+      try {
+        // the context the guard enters would stay in this test without a run() around the request
+        const reply = await als.run('test', () =>
+          adapter.handler('GET', '/guard-store')(request({ url: '/guard-store' })),
+        )
+        expect(reply.text).toBe('{"store":"guard"}')
+        expect(als.getStore()).toBeUndefined()
+      } finally {
+        await app.stop()
+      }
+    }
   })
 })
 

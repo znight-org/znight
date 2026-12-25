@@ -13,7 +13,7 @@ import { context as otelContext, SpanKind, trace } from '@opentelemetry/api'
 
 import { guard } from '../internal/safe.ts'
 import { elapsedMs, now, startOf } from '../internal/time.ts'
-import { ensureContextManager } from '../tracing/context.ts'
+import { withContext } from '../tracing/context.ts'
 import { SemanticAttributes as Attr } from '../tracing/semconv.ts'
 import { recordSpanError } from '../tracing/tracer.ts'
 
@@ -55,8 +55,7 @@ export function traceEvents(tracer: Tracer, options: EventsInstrumentationOption
       { kind: SpanKind.INTERNAL, attributes, ...startTimeOf(startTime) },
       parent,
     )
-    ensureContextManager()
-    return otelContext.with(trace.setSpan(parent, created), async () => {
+    return withContext(trace.setSpan(parent, created), async () => {
       let thrown: unknown
       let failed = false
       try {

@@ -13,7 +13,9 @@ export const headerGetter: TextMapGetter<HeaderCarrier> = {
     if (exact !== undefined) return exact as string | string[]
     const lower = key.toLowerCase()
     for (const name of Object.keys(carrier)) {
-      if (name.toLowerCase() === lower) return carrier[name] as string | string[] | undefined
+      // the length first: an absent header would lower-case the name of every other one
+      if (name.length === lower.length && name.toLowerCase() === lower)
+        return carrier[name] as string | string[] | undefined
     }
     return undefined
   },

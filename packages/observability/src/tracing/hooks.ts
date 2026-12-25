@@ -6,10 +6,10 @@ import { isSpanContextValid, context as otelContext, SpanKind, SpanStatusCode, t
 
 import { normalizeMethod, OTHER_METHOD } from '../internal/hooks.ts'
 import { guard } from '../internal/safe.ts'
-import { ensureContextManager } from './context.ts'
+import { withContext } from './context.ts'
 import { formatTraceparent } from './propagation.ts'
 import { SemanticAttributes as Attr } from './semconv.ts'
-import { recordSpanError } from './tracer.ts'
+import { recordSpanError, recordsSpans } from './tracer.ts'
 
 /** Default response header carrying the trace context of a request (W3C Trace Context Level 2). */
 export const TRACE_RESPONSE_HEADER = 'traceresponse'
@@ -45,9 +45,20 @@ export function traceHttpRequests(tracer: Tracer, options: HttpTracingOptions = 
   const responseHeader = options.responseHeader ?? TRACE_RESPONSE_HEADER
   const ignore = options.ignore
   const record = guard('Recording an HTTP span')
+  const exposeTrace = (event: HttpRequestEvent, span: Span): void => {
+    if (responseHeader === false) return
+    const spanContext = span.spanContext()
+    if (isSpanContextValid(spanContext)) event.responseHeaders[responseHeader] = formatTraceparent(spanContext)
+  }
   return (event, next) => {
     if (ignore?.(event) === true) return next()
     const parent = tracer.extract(event.headers)
+    if (!recordsSpans(tracer)) {
+      // no SDK: the span only carries the incoming trace context, there is nothing to describe nor end
+      const span = tracer.otel.startSpan(event.method, undefined, parent)
+      exposeTrace(event, span)
+      return withContext(trace.setSpan(parent, span), next)
+    }
     const method = normalizeMethod(event.method)
     const attributes: Attributes = {
       [Attr.HTTP_REQUEST_METHOD]: method,
@@ -63,12 +74,8 @@ export function traceHttpRequests(tracer: Tracer, options: HttpTracingOptions = 
       { kind: SpanKind.SERVER, attributes, ...startTimeOf(event.startTime) },
       parent,
     )
-    if (responseHeader !== false) {
-      const spanContext = span.spanContext()
-      if (isSpanContextValid(spanContext)) event.responseHeaders[responseHeader] = formatTraceparent(spanContext)
-    }
-    ensureContextManager()
-    return otelContext.with(trace.setSpan(parent, span), async () => {
+    exposeTrace(event, span)
+    return withContext(trace.setSpan(parent, span), async () => {
       let failed = false
       let thrown: unknown
       try {
@@ -161,8 +168,7 @@ export function traceMessages(tracer: Tracer, options: MessagingTracingOptions =
       { kind: SpanKind.CONSUMER, attributes, ...startTimeOf(event.startTime) },
       parent,
     )
-    ensureContextManager()
-    return otelContext.with(trace.setSpan(parent, span), async () => {
+    return withContext(trace.setSpan(parent, span), async () => {
       let failed = false
       let thrown: unknown
       try {
@@ -241,8 +247,7 @@ export function traceMessagePublish(tracer: Tracer, options: MessagePublishTraci
     )
     const active = trace.setSpan(parent, span)
     if (typeof event.headers === 'object' && event.headers !== null) record(() => tracer.inject(event.headers, active))
-    ensureContextManager()
-    return otelContext.with(active, async () => {
+    return withContext(active, async () => {
       let thrown: unknown
       let failed = false
       try {

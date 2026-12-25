@@ -63,6 +63,17 @@ interface IndexedExport extends PublicExport {
   readonly entryIndex: number
 }
 
+/**
+ * The public exports of a package by key, indexed one entry at a time, in preference order: an
+ * export of an entry wins over those of the next ones, so they are only read when it has none.
+ */
+interface PackageIndex {
+  readonly exports: Map<string, IndexedExport>
+  readonly entries: readonly PackageEntry[]
+  /** Number of {@link entries} indexed so far. */
+  indexed: number
+}
+
 /** Splits an identity into its owner part and its name part (around the last `#`). */
 export function splitIdentity(identity: string): { readonly owner: string; readonly name: string } | undefined {
   const separator = identity.lastIndexOf('#')
@@ -81,7 +92,7 @@ export function displayNameOf(identity: string): string {
 export class IdentityResolver {
   readonly #host: ProjectHost
   readonly #symbols: SymbolResolver
-  readonly #indexes = new Map<string, ReadonlyMap<string, IndexedExport>>()
+  readonly #indexes = new Map<string, PackageIndex>()
   readonly #entryFiles = new Map<string, string | null>()
   readonly #public = new Map<string, boolean>()
 
@@ -103,7 +114,7 @@ export class IdentityResolver {
       case 'module': {
         // Only the namespace objects a package exports publicly (`export * as ns`) have an identity.
         const owner = this.#host.packages.ownerOf(symbol.file)
-        const found = owner.kind === 'package' ? this.#index(owner.package).get(symbolKey(symbol)) : undefined
+        const found = owner.kind === 'package' ? this.#publicExport(owner.package, symbolKey(symbol)) : undefined
         return found ? publicIdentity(found) : undefined
       }
       case 'external':
@@ -221,7 +232,11 @@ export class IdentityResolver {
    * before `default`; then lexicographic order.
    */
   publicIndex(info: PackageInfo): ReadonlyMap<string, PublicExport> {
-    return this.#index(info)
+    const index = this.#indexOf(info)
+    while (index.indexed < index.entries.length) {
+      this.#indexNextEntry(info, index)
+    }
+    return index.exports
   }
 
   /** File a public entry of a package resolves to with the scan conditions (`undefined` if none). */
@@ -258,7 +273,7 @@ export class IdentityResolver {
       }
     }
     const info = owner.package
-    const found = this.#index(info).get(key)
+    const found = this.#publicExport(info, key)
     if (found) {
       return publicIdentity(found)
     }
@@ -273,21 +288,34 @@ export class IdentityResolver {
     }
   }
 
-  #index(info: PackageInfo): ReadonlyMap<string, IndexedExport> {
-    const cached = this.#indexes.get(info.dir)
-    if (cached) {
-      return cached
+  /** The best public export of a key (see {@link publicIndex}), without indexing more entries than needed. */
+  #publicExport(info: PackageInfo, key: string): IndexedExport | undefined {
+    const index = this.#indexOf(info)
+    let found = index.exports.get(key)
+    while (found === undefined && index.indexed < index.entries.length) {
+      this.#indexNextEntry(info, index)
+      found = index.exports.get(key)
     }
-    const index = new Map<string, IndexedExport>()
-    // Guard against re-entrance (an entry re-exporting a package that re-exports this one).
-    this.#indexes.set(info.dir, index)
-    this.#host.packages.entries(info).forEach((entry, entryIndex) => {
-      const file = this.entryFile(info, entry)
-      if (file !== undefined) {
-        this.#indexNamespace(info, { kind: 'module', file }, [], entry, entryIndex, index, new Set(), 0)
-      }
-    })
+    return found
+  }
+
+  #indexOf(info: PackageInfo): PackageIndex {
+    let index = this.#indexes.get(info.dir)
+    if (index === undefined) {
+      index = { exports: new Map(), entries: this.#host.packages.entries(info), indexed: 0 }
+      this.#indexes.set(info.dir, index)
+    }
     return index
+  }
+
+  #indexNextEntry(info: PackageInfo, index: PackageIndex): void {
+    // counted first: an entry re-exporting a package that re-exports this one must not index it again
+    const entryIndex = index.indexed++
+    const entry = index.entries[entryIndex] as PackageEntry
+    const file = this.entryFile(info, entry)
+    if (file !== undefined) {
+      this.#indexNamespace(info, { kind: 'module', file }, [], entry, entryIndex, index.exports, new Set(), 0)
+    }
   }
 
   #indexNamespace(

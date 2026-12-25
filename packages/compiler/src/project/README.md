@@ -219,6 +219,8 @@ Package identities are computed by the **public export index** of the package
 (`project.identities.publicIndex(pkg)`): every public entry (root, then `exports` subpaths in
 sorted order; patterns are not enumerable) is resolved with the scan conditions and walked through
 re-exports, `export *`, namespaces and tsdown's `declare namespace x_exports { export { ... } }`.
+Looking up one declaration indexes the entries in that order only up to the first one exporting it
+(an entry always wins over the next ones): the declaration files of the others are not read.
 Preference: root entry, shorter path, named before `default`, then lexicographic. The result is the
 same for `src/*.ts` and for tsdown's `dist/*.d.mts` chunks with renamed declarations
 (`Client$1 as V1Client`) — see `test/project/golden.test.ts`.

@@ -64,6 +64,8 @@ export interface CorsPolicy {
   /** Joined `exposeHeaders`, `undefined` when there are none. */
   readonly exposeHeaders: string | undefined
   readonly maxAge: string
+  /** `allows` answers synchronously, without calling code of the application (`origin` is not a function). */
+  readonly fixed: boolean
   /** Whether `origin` (the request `origin` header) is allowed. May throw or reject: the caller denies it then. */
   allows(origin: string): boolean | Promise<boolean>
 }
@@ -140,6 +142,7 @@ export function resolveCors(
     allowHeaders,
     exposeHeaders: expose === '' ? undefined : expose,
     maxAge: String(maxAge),
+    fixed: typeof options.origin !== 'function',
     allows: origin.allows,
   })
 }
