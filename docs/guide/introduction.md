@@ -118,9 +118,9 @@ Know the trade-offs before you start:
 ## Project status
 
 ::: warning Before 1.0
-Every `@znight/*` package is published on npm under one version, and tested on Node.js 24 and Bun.
-Until 1.0, a minor version may still change an API. The [roadmap](/roadmap) lists what each release
-brought and what comes next. Feedback and contributions are welcome on
+Every `@znight/*` package is published on npm under one version, and tested on Node.js 24 and 26
+and on Bun. Until 1.0, a minor version may still change an API. The [roadmap](/roadmap) lists what each
+release brought and what comes next. Feedback and contributions are welcome on
 [GitHub](https://github.com/znight-org/znight).
 :::
 
