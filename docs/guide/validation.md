@@ -13,7 +13,7 @@ create(@Body(CreateUser) input: CreateUser) {}
 ```
 
 Any library that implements [Standard Schema](https://standardschema.dev) works: Zod (3.24+ or 4),
-Valibot 1, ArkType 2, Effect Schema... There is no adapter to install and no global pipe to configure.
+Valibot 1, ArkType 2+, Effect Schema... There is no adapter to install and no global pipe to configure.
 
 ## Validate an HTTP request {#http}
 

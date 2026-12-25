@@ -65,8 +65,16 @@ const HONO_ON_BUN = {
   redirect: ['404 location='], // `/\evil.com/` is `//evil.com/`: no route
 }
 
-/** `@hono/node-server` (2.1.6+) refuses a request target holding a backslash itself, before Znight. */
+/**
+ * `@hono/node-server` refuses some request targets itself, before Znight: a backslash (2.1.6+) or an
+ * encoded dot segment (2.2.0+) in the path.
+ */
 const HONO_ON_NODE = {
+  routing: [
+    '200 {"path":"/echo/a/../b","rest":"a/../b"}',
+    '400 ', // `/echo/%2e%2e/x` is refused upstream
+    '200 {"path":"/echo/./c","rest":"./c"}',
+  ],
   redirect: ['400 location='], // `/\evil.com/` is refused upstream: no redirect at all
 }
 

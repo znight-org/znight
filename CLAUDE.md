@@ -111,7 +111,7 @@ decision changes.
 
 | Area                  | Choice                                                                                                                                                                                   |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace             | Bun 1.4 workspaces + catalogs (`package.json#workspaces`); `bunfig.toml` pins exact versions on install                                                                                  |
+| Workspace             | Bun 1.5 workspaces + catalogs (`package.json#workspaces`); `bunfig.toml` pins exact versions on install                                                                                  |
 | Runtimes              | Node.js >= 24 (`.nvmrc`), Bun >= 1.3; ESM only                                                                                                                                           |
 | Language              | TypeScript 7 (native `tsc`, `--noEmit` only), `experimentalDecorators`                                                                                                                   |
 | Compiler internals    | `oxc-parser`, `oxc-resolver`, `magic-string`, `tinyglobby`, `picocolors`                                                                                                                 |
@@ -120,7 +120,7 @@ decision changes.
 | Lint and format       | Biome 2.6 (`biome.jsonc`); husky + lint-staged run `biome check --write` on staged files                                                                                                 |
 | Tests                 | `bun test` (`bun:test`); Testcontainers for broker integration tests                                                                                                                     |
 | Documentation         | VitePress 1.6 (`docs/`)                                                                                                                                                                  |
-| HTTP (optional peers) | built-in `node:http`, Fastify 5, Express 5, Hono 4 (+ `@hono/node-server` on Node.js)                                                                                                    |
+| HTTP (optional peers) | built-in `node:http`, Fastify 5, Express 5, Hono 5 or 4 (+ `@hono/node-server` on Node.js)                                                                                               |
 | Validation            | any Standard Schema library (Zod 4 in the examples, Valibot, ArkType...)                                                                                                                 |
 | Messaging (peers)     | `amqplib`, `@aws-sdk/client-sqs`, `@platformatic/kafka`, `@google-cloud/pubsub`, `@nats-io/jetstream` + `@nats-io/transport-node`, `@azure/service-bus` (+ `@azure/identity`), `ioredis` |
 | Observability         | `pino`, `@opentelemetry/api`; optional `prom-client`, `pino-pretty`                                                                                                                      |

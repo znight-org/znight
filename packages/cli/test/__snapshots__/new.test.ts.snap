@@ -178,7 +178,7 @@ Vitest uses \`vite.config.ts\`, so the \`znight()\` plugin regenerates the conta
     "@znight/cli": "^0.1.0",
     "@znight/compiler": "^0.1.0",
     "@znight/testing": "^0.1.0",
-    "light-my-request": "^6.8.0",
+    "light-my-request": "^7.0.0",
     "pino-pretty": "^13.2.0",
     "typescript": "^7.0.0",
     "vite": "^8.0.0",
@@ -1156,7 +1156,7 @@ Vitest uses \`vite.config.ts\`, so the \`znight()\` plugin regenerates the conta
     "@znight/cli": "^0.1.0",
     "@znight/compiler": "^0.1.0",
     "@znight/testing": "^0.1.0",
-    "light-my-request": "^6.8.0",
+    "light-my-request": "^7.0.0",
     "typescript": "^7.0.0",
     "vite": "^8.0.0",
     "vitest": "^4.1.0"
@@ -1535,7 +1535,7 @@ Vitest uses \`vite.config.ts\`, so the \`znight()\` plugin regenerates the conta
     "@znight/core": "^0.1.0",
     "@znight/http": "^0.1.0",
     "@znight/messaging": "^0.1.0",
-    "hono": "^4.13.14",
+    "hono": "^5.0.0",
     "zod": "^4.6.0"
   },
   "devDependencies": {
@@ -1971,7 +1971,7 @@ Vitest uses \`vite.config.ts\`, so the \`znight()\` plugin regenerates the conta
     "@znight/cli": "^0.1.0",
     "@znight/compiler": "^0.1.0",
     "@znight/testing": "^0.1.0",
-    "light-my-request": "^6.8.0",
+    "light-my-request": "^7.0.0",
     "typescript": "^7.0.0",
     "vite": "^8.0.0",
     "vitest": "^4.1.0"

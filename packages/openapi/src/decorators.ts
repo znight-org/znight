@@ -32,9 +32,7 @@ export interface SecurityScheme {
 
 /** One scheme, several schemes that all apply (AND), or a scheme with scopes. */
 export type SecurityRequirementInput =
-  | SecurityScheme
-  | readonly SecurityScheme[]
-  | { readonly scheme: SecurityScheme; readonly scopes: readonly string[] }
+  SecurityScheme | readonly SecurityScheme[] | { readonly scheme: SecurityScheme; readonly scopes: readonly string[] }
 
 /** Security of the routes carrying a route decorator (§5.5 of RFC 0002). */
 export interface SecurityDecision {

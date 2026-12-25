@@ -40,12 +40,7 @@ export interface ImportRoute {
 
 /** Why no import route exists. */
 export type ImportRouteFailureReason =
-  | 'not-exported'
-  | 'anonymous-default'
-  | 'internal'
-  | 'global'
-  | 'unresolved'
-  | 'runtime-unresolvable'
+  'not-exported' | 'anonymous-default' | 'internal' | 'global' | 'unresolved' | 'runtime-unresolvable'
 
 /** A failed import route computation (reported as ZNIGHT005 by the caller). */
 export interface ImportRouteFailure {
@@ -56,8 +51,7 @@ export interface ImportRouteFailure {
 
 /** Result of {@link RouteResolver.routeOf}. */
 export type ImportRouteResult =
-  | { readonly ok: true; readonly route: ImportRoute }
-  | { readonly ok: false; readonly error: ImportRouteFailure }
+  { readonly ok: true; readonly route: ImportRoute } | { readonly ok: false; readonly error: ImportRouteFailure }
 
 /**
  * Relative import specifier from `fromFile` to `targetFile`, with the extension mapped:

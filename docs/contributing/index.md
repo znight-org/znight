@@ -17,7 +17,7 @@ Thanks for your interest in Znight! Issues, discussions and pull requests are we
 
 The repository is a [Bun](https://bun.sh) workspace. You need:
 
-- Bun 1.4, the version pinned in `package.json#packageManager`;
+- Bun 1.5, the version pinned in `package.json#packageManager`;
 - Node.js 24+ (`.nvmrc`).
 
 ```sh

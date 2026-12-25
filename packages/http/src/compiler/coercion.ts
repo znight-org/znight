@@ -97,8 +97,7 @@ export function isRaw(type: TypeInfo): boolean {
 }
 
 type ScalarResult =
-  | { readonly plan: CoercionPlan; readonly cast: boolean }
-  | { readonly reason: string; readonly cast?: undefined }
+  { readonly plan: CoercionPlan; readonly cast: boolean } | { readonly reason: string; readonly cast?: undefined }
 
 function scalarPlan(ctx: Context, type: TypeInfo): ScalarResult {
   switch (type.kind) {

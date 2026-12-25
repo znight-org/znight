@@ -27,8 +27,7 @@ interface SyntaxProblem {
 }
 
 type ParseResult =
-  | { readonly ok: true; readonly content: unknown }
-  | { readonly ok: false; readonly problem: SyntaxProblem }
+  { readonly ok: true; readonly content: unknown } | { readonly ok: false; readonly problem: SyntaxProblem }
 
 type Parse = (text: string, path: string) => ParseResult | Promise<ParseResult>
 

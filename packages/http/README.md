@@ -270,7 +270,7 @@ parameter, and inject a type the parameter accepts. Custom parameters are not do
 ## Validation
 
 Any library implementing [Standard Schema v1](https://standardschema.dev) works, without adapter:
-Zod 3.24+/4, Valibot 1, ArkType 2, Effect Schema...
+Zod 3.24+/4, Valibot 1, ArkType 2+, Effect Schema...
 
 ```ts
 const SearchQuery = z.object({ q: z.string(), limit: z.coerce.number().int().max(100).default(10) })
@@ -1934,6 +1934,8 @@ gets the stream). With `adapter.fetch` (your own server), they are streams.
 routing (`/files/%2e%2e/x` is `/x`), unlike the other adapters. On Node.js the raw request target is
 used, unless your `app` has middleware or routes of its own: Hono selects them with the normalised
 URL, so Znight routes that one too, and no request reaches a route without the middleware of its path.
+`@hono/node-server` answers 400 itself, before Znight, when the path holds a backslash (2.1.6+) or an
+encoded dot segment such as `/files/%2e%2e/x` (2.2.0+).
 
 ### Optional peer dependencies
 

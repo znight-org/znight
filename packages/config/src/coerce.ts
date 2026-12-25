@@ -8,8 +8,7 @@ import { SECRET_MASK } from './conventions.ts'
 
 /** Result of {@link coerceConfigValue}. */
 export type CoercionResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly message: string }
+  { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: string }
 
 /** Options of {@link coerceConfigValue}. */
 export interface CoercionOptions {

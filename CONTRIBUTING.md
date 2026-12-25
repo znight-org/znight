@@ -21,7 +21,7 @@ Everyone taking part in the project follows the [code of conduct](./CODE_OF_COND
 
 ## Setup
 
-You need [Bun](https://bun.sh) 1.4 (the version pinned in `package.json#packageManager`) and
+You need [Bun](https://bun.sh) 1.5 (the version pinned in `package.json#packageManager`) and
 Node.js 24 or later (`.nvmrc`).
 
 ```sh

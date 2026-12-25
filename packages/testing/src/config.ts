@@ -20,8 +20,7 @@ export type ConfigProperties = Readonly<Record<string, unknown>>
  * ```
  */
 export type ConfigValues =
-  | Iterable<readonly [ProviderKey, ConfigProperties]>
-  | Readonly<Record<string, ConfigProperties>>
+  Iterable<readonly [ProviderKey, ConfigProperties]> | Readonly<Record<string, ConfigProperties>>
 
 /**
  * Resolves {@link ConfigValues} to per-token values, validating class keys and property names.

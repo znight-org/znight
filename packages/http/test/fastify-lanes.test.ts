@@ -77,22 +77,21 @@ for (const runtime of ['node', 'bun']) {
         responses: RESPONSES.map(response => response.replace(/^(HTTP\/1\.1 [^\r]*\r\n)/, '$1x-hook: 1\r\n')),
         seen: [],
       })
-      // trailers set by an onRequest hook are sent by Fastify (Bun's node:http writes no chunks)
+      // trailers set by an onRequest hook are sent by Fastify
       const trailer = results['onRequestTrailer'] as Results[string]
       expect(trailer.responses.slice(1)).toEqual(RESPONSES.slice(1))
       expect(trailer.responses[0]).toContain('transfer-encoding: chunked\r\ntrailer: x-trailer\r\n')
-      const chunks = runtime === 'node' ? '8\r\n{"id":1}\r\n0\r\nx-trailer: v\r\n\r\n' : '{"id":1}'
-      expect(trailer.responses[0]).toEndWith(`Connection: close\r\n\r\n${chunks}`)
+      expect(trailer.responses[0]).toEndWith('Connection: close\r\n\r\n8\r\n{"id":1}\r\n0\r\nx-trailer: v\r\n\r\n')
       // onRoute hooks wrapping the handler or adding route hooks
       expect(results['onRouteWrapper']).toEqual({ responses: RESPONSES, seen: ROUTE_URLS.map(url => `wrapped ${url}`) })
       expect(results['onRouteOnRequest']).toEqual({
         responses: RESPONSES,
         seen: ROUTE_URLS.map(url => `route onRequest ${url}`),
       })
-      // a tracing subscriber sees the route handlers (Fastify publishes nothing on Bun)
+      // a tracing subscriber sees the route handlers
       expect(results['tracing']).toEqual({
         responses: RESPONSES,
-        seen: runtime === 'node' ? ROUTE_URLS.map(url => `traced ${url}`) : [],
+        seen: ROUTE_URLS.map(url => `traced ${url}`),
       })
     }, 60_000)
   })
