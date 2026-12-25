@@ -36,6 +36,9 @@ The **handshake is an HTTP request**: it goes through the request scope, the `ht
 of [Security](/guide/security). The request scope then lasts as long as the connection: a
 request-scoped provider filled by a guard at the handshake is there for every message.
 
+Express and Hono middleware and Fastify hooks do not see handshakes: those frameworks only route
+ordinary requests. Protect gateways with Znight guards, not with a middleware of your `app`.
+
 ## The chat gateway
 
 ```ts [src/chat/chat.gateway.ts]
@@ -324,6 +327,9 @@ export class TickerGateway {
 | --------------- | ------------------------------------- | --------------------------- | --------------------------- |
 | a handler/guard | reply or `$error` with its code       | code from the status        | `INTERNAL` (logged)         |
 | `@OnConnect`    | closes with its `close` code (`1008`) | closes with `4000 + status` | closes with `1011` (logged) |
+
+A 5xx `HttpException` is a failure of the server: the client gets `Internal error`, without the
+message nor the `details` of the exception, unless `exposeErrors` is set.
 
 A close reason is cut to the 123 bytes a close frame carries (exception messages often hold
 client input), and a close code a server may not send (`1005`, `1006`...) becomes `1011`.

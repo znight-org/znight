@@ -80,8 +80,8 @@ export function toWireError(error: unknown, exposeErrors: boolean): WireError {
   }
   if (error instanceof HttpException) {
     const code = codeOfStatus(error.status)
-    const message = code === WsErrorCode.Internal && !exposeErrors ? 'Internal error' : error.message
-    return { code, message, ...(error.details === undefined ? {} : { details: error.details }) }
+    if (code === WsErrorCode.Internal && !exposeErrors) return { code, message: 'Internal error' }
+    return { code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) }
   }
   if (error instanceof TimeoutError) return { code: WsErrorCode.Timeout, message: 'The handler timed out' }
   const message = exposeErrors && error instanceof Error ? error.message : 'Internal error'
@@ -105,10 +105,15 @@ function isExpected(error: unknown): boolean {
 }
 
 /** The close code of an `@OnConnect` failure (§5.8). */
-export function connectFailureCode(error: unknown): { readonly code: number; readonly reason: string } {
+export function connectFailureCode(
+  error: unknown,
+  exposeErrors: boolean,
+): { readonly code: number; readonly reason: string } {
   if (error instanceof WsValidationException) return { code: 4400, reason: error.message }
   if (error instanceof WsException) return { code: error.close ?? WsCloseCode.PolicyViolation, reason: error.message }
-  if (error instanceof HttpException) return { code: 4000 + error.status, reason: error.message }
+  if (error instanceof HttpException) {
+    return { code: 4000 + error.status, reason: toWireError(error, exposeErrors).message }
+  }
   return { code: WsCloseCode.InternalError, reason: 'Internal error' }
 }
 
@@ -157,7 +162,7 @@ export class GatewayDispatcher implements ConnectionDriver {
   }
 
   connectFailure(error: unknown): { readonly code: number; readonly reason: string } {
-    return connectFailureCode(error)
+    return connectFailureCode(error, this.#options.exposeErrors)
   }
 
   async disconnect(conn: WsConnectionImpl): Promise<void> {

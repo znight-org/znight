@@ -135,8 +135,9 @@ Error codes: `BAD_FRAME`, `UNSUPPORTED_FRAME`, `BAD_REQUEST` (validation, `detai
 message }]`), `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `UNPROCESSABLE`, `RATE_LIMITED`,
 `UNKNOWN_EVENT`, `TIMEOUT`, `INTERNAL` (message hidden unless `exposeErrors`). A `WsException(code,
 message?, details?, { close? })` answers its code; an `HttpException` thrown by a service is mapped
-from its status. In `@OnConnect`, a `WsException` closes with its `close` code (default `1008`), an
-`HttpException` with `4000 + status`, anything else with `1011`.
+from its status (a 5xx is `INTERNAL`: its message and `details` are hidden the same way). In
+`@OnConnect`, a `WsException` closes with its `close` code (default `1008`), an `HttpException` with
+`4000 + status` (the reason of a 5xx is `Internal error`), anything else with `1011`.
 
 Every close frame the server sends carries a code a server may send (`1000`–`1014` except `1004`,
 `1005` and `1006`, or `3000`–`4999`; `1011` replaces any other code) and a reason of at most 123
@@ -256,5 +257,7 @@ ZNIGHT051 (no `HttpPlugin`, no upgrade support, `ws` missing, mismatched transpo
 ## Limitations
 
 - `conn.handshake` keeps the native request of the handshake.
+- Express and Hono middleware and Fastify hooks do not run on handshakes: protect gateways with
+  Znight guards.
 - Rooms are per process: broadcast across instances through `@znight/messaging`.
 - No HTTP/2 or HTTP/3 WebSockets, no Socket.IO protocol.
