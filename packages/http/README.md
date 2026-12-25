@@ -268,7 +268,7 @@ parameter, and inject a type the parameter accepts. Custom parameters are not do
 ## Validation
 
 Any library implementing [Standard Schema v1](https://standardschema.dev) works, without adapter:
-Zod 3.24+/4, Valibot 1, ArkType 2, Effect Schema...
+Zod 3.24+/4, Valibot 1, ArkType 2+, Effect Schema...
 
 ```ts
 const SearchQuery = z.object({ q: z.string(), limit: z.coerce.number().int().max(100).default(10) })

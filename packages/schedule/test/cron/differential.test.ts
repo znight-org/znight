@@ -13,7 +13,7 @@
 import type { TimeZone } from '../../src/cron/zone.ts'
 
 import { Cron } from 'croner'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 import { neverFires } from '../../src/cron/analysis.ts'
 import { parseCronSpec } from '../../src/cron/parse.ts'
@@ -156,11 +156,11 @@ function classify(zone: TimeZone, ours: number | undefined, theirs: number | und
 }
 
 describe('differential test against croner', () => {
-  it(`agrees with croner on ${RUNS} expressions × 20 instants, but for the listed class`, () => {
+  it(`agrees with croner on ${RUNS} expressions × 20 instants, but for the listed class`, async () => {
     const unexplained: Divergence[] = []
     const explained: Record<DivergenceClass, number> = { 'dst-gap': 0 }
     let compared = 0
-    fc.assert(
+    await fc.assert(
       fc.property(
         expression,
         fc.constantFrom(...ZONES),
