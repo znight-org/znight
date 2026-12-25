@@ -49,7 +49,7 @@ import { isBodylessStatus } from './status.ts'
 import { type ContextRunner, captureContext, discardStream, type TrackedStream, trackStream } from './stream.ts'
 import { HttpTokens } from './tokens.ts'
 import { handshakeAborted, PendingUpgradeState } from './upgrade.ts'
-import { emptyRecord, errorMessage, fastRecord, isBun, isThenable } from './utils.ts'
+import { emptyRecord, errorMessage, fastRecord, isBun, isThenable, isWebResponse } from './utils.ts'
 
 /** A dependency of the pipeline: an instance resolved at bootstrap, or a token resolved per request. */
 export type Resolvable<T> = { readonly instance: T } | { readonly token: Token }
@@ -240,19 +240,9 @@ export class Pipeline {
   readonly #securityHeaders: readonly (readonly [string, string])[]
   /** Every request id can be sent: an incoming one matched `REQUEST_ID`, the generated ones are UUIDs. */
   readonly #validIds: boolean
-  /**
-   * The headers of a JSON reply of the fast lane, in their final order (content type and length,
-   * then the framework headers, see {@link #frameworkHeaders}): copied, then completed with the
-   * length and the request id.
-   */
-  readonly #jsonHeaders: Readonly<Record<string, HeaderValue>>
-  /** The request id header of {@link #jsonHeaders}, `undefined` when the reply has none. */
-  readonly #jsonIdHeader: string | undefined
-  /** The headers of a reply without body of the fast lane (the framework headers, see {@link #jsonHeaders}). */
-  readonly #emptyHeaders: Readonly<Record<string, HeaderValue>>
-  /** The request id header of {@link #emptyHeaders}, `undefined` when the reply has none. */
-  readonly #emptyIdHeader: string | undefined
-  /** Whether {@link #jsonHeaders} and {@link #emptyHeaders} hold every framework header (see {@link #fastRoute}). */
+  /** The fast lane templates of the routes without `@Header` (see {@link #templates}). */
+  readonly #plainTemplates: ReplyTemplates
+  /** Whether a plain object can hold every framework header (see {@link #fastRoute}). */
   readonly #fastHeaders: boolean
   /** The `cookies` option (secure defaults, no signing, when not set). */
   readonly #cookies: CookieSettings
@@ -282,21 +272,10 @@ export class Pipeline {
     this.#securityHeaders = Object.entries(options.securityHeaders ?? {}).map(
       ([name, value]) => [name.toLowerCase(), value] as const,
     )
-    // what #complete adds to the headers of serializeResult for a JSON value or no value (no CORS,
-    // not draining), with a placeholder where the request id goes
-    const placeholder = '-' as RequestId
-    const idHeader = options.requestIdHeader
-    // plain objects: a spread copies them several times faster than a record without prototype
-    const json: Record<string, HeaderValue> = { 'content-type': ContentType.json, 'content-length': '0' }
-    this.#frameworkHeaders(json, placeholder, undefined, false)
-    this.#jsonHeaders = json
-    this.#jsonIdHeader = idHeader !== undefined && json[idHeader] === placeholder ? idHeader : undefined
-    const empty: Record<string, HeaderValue> = {}
-    this.#frameworkHeaders(empty, placeholder, undefined, false)
-    this.#emptyHeaders = empty
-    this.#emptyIdHeader = idHeader !== undefined && empty[idHeader] === placeholder ? idHeader : undefined
+    this.#plainTemplates = this.#templates(undefined)
     // a header named like a property of Object.prototype (`__proto__`, `constructor`...) is not an own
-    // property of these plain objects: such options take the general pipeline
+    // property of the plain objects of the templates: such options take the general pipeline
+    const idHeader = options.requestIdHeader
     this.#fastHeaders =
       (idHeader === undefined || !(idHeader in Object.prototype)) &&
       this.#securityHeaders.every(([name]) => !(name in Object.prototype))
@@ -327,9 +306,8 @@ export class Pipeline {
   }
 
   /**
-   * The adapter handler of a route: {@link handle}, or a fast lane for the routes that need no
-   * guard, interceptor, event stream, raw response nor `@Header` when CORS is off (see
-   * {@link #fast}).
+   * The adapter handler of a route: {@link handle}, or a fast lane for the routes whose replies can
+   * be prepared at boot: no event stream, raw response nor redirect (see {@link #fast}).
    */
   handler(plan: RoutePlan): AdapterHandler {
     const route = this.#fastRoute(plan)
@@ -340,16 +318,16 @@ export class Pipeline {
   /** The fast lane of a route, `undefined` when the route needs the general pipeline. */
   #fastRoute(plan: RoutePlan): FastRoute | undefined {
     const definition = plan.definition
+    const headers = definition.headers
     if (
       !this.#fastHeaders ||
-      this.#options.cors !== undefined ||
       plan.redirect === true ||
-      plan.guards.length > 0 ||
-      plan.interceptors.length > 0 ||
       definition.sse !== undefined ||
       definition.rawResponse === true ||
-      definition.headers !== undefined ||
-      definition.method === 'ALL'
+      definition.method === 'ALL' ||
+      // an `@Options` route receives the CORS preflights of its path
+      (this.#options.cors !== undefined && definition.method === 'OPTIONS') ||
+      (headers !== undefined && !this.#fastRouteHeaders(headers))
     ) {
       return undefined
     }
@@ -364,16 +342,63 @@ export class Pipeline {
       jsonStatus: definition.method === 'HEAD' || isBodylessStatus(json) ? undefined : json,
       emptyStatus: definition.status ?? (post ? 201 : 204),
       responses: definition.method !== 'HEAD',
+      templates: headers === undefined ? this.#plainTemplates : this.#templates(headers),
     }
   }
 
   /**
+   * Whether the `@Header`s of a route can be part of its templates: they can be sent, and are none of
+   * the headers a reply computes (its body and framing, its cookies, the request id, CORS).
+   */
+  #fastRouteHeaders(headers: Readonly<Record<string, HeaderValue>>): boolean {
+    if (findInvalidHeader(headers) !== undefined) return false
+    return Object.keys(headers).every(name => {
+      const key = name.toLowerCase()
+      return !(
+        COMPUTED_HEADERS.has(key) ||
+        key === this.#options.requestIdHeader ||
+        key.startsWith('access-control-') ||
+        key in Object.prototype
+      )
+    })
+  }
+
+  /**
+   * The headers of the fast lane replies of a route with these `@Header`s: what `serializeResult` and
+   * {@link #complete} give for a JSON value and for no value (not draining), in their final order,
+   * with placeholders for the length, the request id and the allowed origin.
+   */
+  #templates(route: Readonly<Record<string, HeaderValue>> | undefined): ReplyTemplates {
+    const policy = this.#options.cors
+    const idHeader = this.#options.requestIdHeader
+    const template = (own: Record<string, HeaderValue>, cors: CorsDecision | undefined): ReplyTemplate => {
+      // plain objects: a spread copies them several times faster than a record without prototype
+      const headers: Record<string, HeaderValue> = own
+      if (route !== undefined) assignHeaders(headers, route)
+      this.#frameworkHeaders(headers, PLACEHOLDER as RequestId, cors, false)
+      return { headers, idHeader: idHeader !== undefined && headers[idHeader] === PLACEHOLDER ? idHeader : undefined }
+    }
+    const templates = (cors: CorsDecision | undefined): ReplyTemplates => ({
+      json: template({ 'content-type': ContentType.json, 'content-length': '0' }, cors),
+      empty: template({}, cors),
+      // a wildcard policy gives every reply the same headers
+      allowed:
+        policy === undefined || policy.wildcard || cors !== undefined
+          ? undefined
+          : templates({ policy, origin: PLACEHOLDER, allowed: true }),
+    })
+    return templates(undefined)
+  }
+
+  /**
    * The fast lane: what {@link handle} does for a route of {@link #fastRoute}, decided once instead
-   * of per request, without promises while the route stays synchronous. A request takes it when the
-   * server is not draining and its method is the route's (not a `HEAD` served by a `GET` route); a
-   * plain object or array returned by the handler is serialised as JSON, and `undefined` answered
-   * without body, with the headers in their final order (a template precomputed at boot).
-   * A thenable result is awaited in the lane (see {@link #fastAsync}). Anything else — a malformed
+   * of per request, without promises while the route stays synchronous (its guards included). A
+   * request takes it when the server is not draining, its method is the route's (not a `HEAD` served
+   * by a `GET` route) and no function of the application decides its CORS origin; a plain object or
+   * array returned by the handler is serialised as JSON, and `undefined` answered without body, with
+   * the headers in their final order (a template precomputed at boot).
+   * What a guard or the handler returns as a promise, a body and the interceptors are awaited in the
+   * lane (see {@link #fastAsync}). Anything else — a malformed
    * path (before the request starts), a thrown error or a rejection, an `HttpResponse`, a `Response`
    * or any other result, headers or cookies set through the context — continues in the general
    * pipeline, in the same request scope, with the same outcome.
@@ -383,6 +408,16 @@ export class Pipeline {
   #fast(route: FastRoute, request: AdapterRequest): Promise<AdapterReply> {
     const plan = route.plan
     if (this.draining || request.method !== route.method) return this.handle(plan, request)
+    const policy = this.#options.cors
+    let cors: CorsDecision | undefined
+    if (policy !== undefined) {
+      const origin = request.headers['origin']
+      if (origin !== undefined) {
+        if (!policy.fixed) return this.handle(plan, request)
+        // see #corsDecision
+        cors = { policy, origin, allowed: isHeaderValue(origin) && policy.allows(origin) === true }
+      }
+    }
     const hooks = this.#hooks
     const wrapped = hooks.hasWrappers('http:request')
     // a hooked request starts now (see handle): its event is created with the exchange
@@ -407,11 +442,11 @@ export class Pipeline {
       [HttpTokens.RequestId, ctx.requestId],
     ])
     if (wrapped) {
-      const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime)
+      const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime, cors)
       x.done = scope.run(this.#fastWrapped, x, route)
       return this.#fastExchange(x, scope)
     }
-    const done = scope.run(this.#fastRun, route, request, ctx, startTime)
+    const done = scope.run(this.#fastRun, route, request, ctx, startTime, cors)
     if (done instanceof Exchange) return this.#fastExchange(done, scope)
     const closing = scope.close()
     if (closing === undefined) {
@@ -450,8 +485,8 @@ export class Pipeline {
   }
 
   /**
-   * The fast lane in the request scope: the reply when the handler answered synchronously with a
-   * plain JSON value or `undefined`, otherwise the exchange finishing the request (see {@link #fast}).
+   * The fast lane in the request scope: the reply when the route answered synchronously with a plain
+   * JSON value or `undefined`, otherwise the exchange finishing the request (see {@link #fast}).
    * `startTime`: the request has `http:request` listeners, its event starts with the exchange.
    */
   readonly #fastRun = (
@@ -459,17 +494,21 @@ export class Pipeline {
     request: AdapterRequest,
     ctx: RequestContext,
     startTime: number | undefined,
+    cors: CorsDecision | undefined,
   ): AdapterReply | Exchange => {
     const plan = route.plan
-    if (plan.parseBody) return this.#fastLater(route, request, ctx, NO_RESULT, startTime)
     let result: unknown
     let reply: AdapterReply | undefined
     try {
-      result = plan.invoke(this.#resolve(plan.controller), ctx)
-      if (isThenable(result)) return this.#fastLater(route, request, ctx, result, startTime)
-      reply = this.#fastReply(route, ctx, result)
+      result = this.#run(plan, ctx)
+      if (result instanceof Paused || isThenable(result)) {
+        const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime, cors)
+        x.done = this.#fastAsync(x, route, result)
+        return x
+      }
+      reply = this.#fastReply(route, ctx, result, cors)
     } catch (error) {
-      const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime)
+      const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime, cors)
       x.done = this.#respond(x, () => this.#failed(error, ctx, x.event))
       return x
     }
@@ -478,27 +517,14 @@ export class Pipeline {
       ctx.releaseBody()
       return reply
     }
-    const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime)
+    const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime, cors)
     x.done = this.#respond(x, () => this.#settle(ctx, plan, x.event, result))
     return x
   }
 
-  /** The fast lane of a route with a body to read or a handler that returned a thenable. */
-  #fastLater(
-    route: FastRoute,
-    request: AdapterRequest,
-    ctx: RequestContext,
-    result: unknown,
-    startTime: number | undefined,
-  ): Exchange {
-    const x = new Exchange(request, ctx, ctx.requestId, route.target, startTime)
-    x.done = this.#fastAsync(x, route, result)
-    return x
-  }
-
   /**
-   * The asynchronous part of the fast lane, in the request scope: the body read (`result` is
-   * {@link NO_RESULT}) and the handler run, or the thenable it returned awaited. Never rejects.
+   * The asynchronous part of the fast lane, in the request scope: the rest of a route that paused
+   * (see {@link #run}), or the thenable it returned awaited. Never rejects.
    */
   async #fastAsync(x: Exchange, route: FastRoute, pending: unknown): Promise<void> {
     const ctx = x.ctx
@@ -506,13 +532,13 @@ export class Pipeline {
     let result = pending
     let reply: AdapterReply | undefined
     try {
-      if (result === NO_RESULT) {
-        const controller = this.#resolve(plan.controller)
-        await ctx.parseBody()
-        result = plan.invoke(controller, ctx)
+      if (result instanceof Paused) {
+        if (result.guarding !== undefined) await result.guarding
+        if (plan.parseBody) await ctx.parseBody()
+        result = this.#call(plan, result.controller, ctx)
       }
       if (isThenable(result)) result = await result
-      reply = this.#fastReply(route, ctx, result)
+      reply = this.#fastReply(route, ctx, result, x.cors)
     } catch (error) {
       await this.#respond(x, () => this.#failed(error, ctx, x.event))
       return
@@ -535,7 +561,12 @@ export class Pipeline {
    * produce for it, the headers in their final order. `undefined` when the result or the context
    * needs the general pipeline. Throws like `JSON.stringify`.
    */
-  #fastReply(route: FastRoute, ctx: RequestContext, result: unknown): AdapterReply | undefined {
+  #fastReply(
+    route: FastRoute,
+    ctx: RequestContext,
+    result: unknown,
+    cors: CorsDecision | undefined,
+  ): AdapterReply | undefined {
     let payload = result
     let status = result === undefined ? route.emptyStatus : route.jsonStatus
     let type: string | null = null
@@ -556,39 +587,12 @@ export class Pipeline {
     const requestId = ctx.requestId
     // a custom generator's id that cannot be sent is left out (see #frameworkHeaders)
     if (!this.#validIds && !isHeaderValue(requestId)) return undefined
-    if (payload === undefined) return this.#templateReply(status, null, undefined, requestId, null)
+    if (payload === undefined) return templateReply(route, cors, status, null, undefined, requestId, null)
     if (!isPlainJson(payload)) return undefined
     const json = JSON.stringify(payload)
     if (json === undefined) throw new TypeError(`Cannot serialise a ${typeof payload} as a response body`)
     // encoded once, its length from the bytes (see serialize.ts encodeText)
-    return this.#templateReply(status, utf8(json), json, requestId, type)
-  }
-
-  /**
-   * The reply of a JSON body (`text` set) or of no body, its headers copied from the template of
-   * the fast lane (see {@link #jsonHeaders}), completed with the length and the request id (one that
-   * can be sent). `type` replaces the JSON content type in place (the `HttpResponse`'s own).
-   */
-  #templateReply(
-    status: number,
-    body: Uint8Array | null,
-    text: string | undefined,
-    requestId: RequestId,
-    type: string | null,
-  ): AdapterReply {
-    if (text === undefined) {
-      const headers: Record<string, HeaderValue> = { ...this.#emptyHeaders }
-      const idHeader = this.#emptyIdHeader
-      if (idHeader !== undefined) headers[idHeader] = requestId
-      return { status, headers, body: null }
-    }
-    const headers: Record<string, HeaderValue> = { ...this.#jsonHeaders }
-    // assignHeaders keeps the position of a key: the content type stays in place
-    if (type !== null) headers['content-type'] = type
-    headers['content-length'] = String((body as Uint8Array).byteLength)
-    const idHeader = this.#jsonIdHeader
-    if (idHeader !== undefined) headers[idHeader] = requestId
-    return { status, headers, body, text }
+    return templateReply(route, cors, status, utf8(json), json, requestId, type)
   }
 
   /**
@@ -602,35 +606,33 @@ export class Pipeline {
     this.#hooks
       .run('http:request', x.event, () => this.#fastOperation(x, route))
       .then(
-        () => this.#fastDeliver(x, false, undefined),
-        (error: unknown) => this.#fastDeliver(x, true, error),
+        () => this.#fastDeliver(x, route, false, undefined),
+        (error: unknown) => this.#fastDeliver(x, route, true, error),
       )
 
   /** The operation wrapped by the `http:request` wrappers in the fast lane: the route run, its outcome checked. */
   #fastOperation(x: Exchange, route: FastRoute): Promise<Outcome> {
     const ctx = x.ctx
-    const plan = route.plan
-    if (plan.parseBody) return this.#fastOperationLater(x, route, NO_RESULT)
     let result: unknown
     try {
-      result = plan.invoke(this.#resolve(plan.controller), ctx)
+      result = this.#run(route.plan, ctx)
     } catch (error) {
       return this.#fastChecked(x, this.#failed(error, ctx, x.event))
     }
-    if (isThenable(result)) return this.#fastOperationLater(x, route, result)
+    if (result instanceof Paused || isThenable(result)) return this.#fastOperationLater(x, route, result)
     return this.#fastChecked(x, this.#fastOutcome(x, route, result))
   }
 
-  /** {@link #fastOperation} with a body to read (`pending` is {@link NO_RESULT}) or a thenable result. */
+  /** {@link #fastOperation} of a route that paused (see {@link #run}) or returned a thenable. */
   async #fastOperationLater(x: Exchange, route: FastRoute, pending: unknown): Promise<Outcome> {
     const ctx = x.ctx
     const plan = route.plan
     let result = pending
     try {
-      if (result === NO_RESULT) {
-        const controller = this.#resolve(plan.controller)
-        await ctx.parseBody()
-        result = plan.invoke(controller, ctx)
+      if (result instanceof Paused) {
+        if (result.guarding !== undefined) await result.guarding
+        if (plan.parseBody) await ctx.parseBody()
+        result = this.#call(plan, result.controller, ctx)
       }
       if (isThenable(result)) result = await result
     } catch (error) {
@@ -651,9 +653,12 @@ export class Pipeline {
     if (status === undefined || ctx.hasResponseHeaders || (result !== undefined && !isPlainJson(result))) {
       return this.#settle(ctx, route.plan, event, result)
     }
+    const own = route.plan.definition.headers
     let reply: SerializedReply
     if (result === undefined) {
-      reply = { status, headers: fastRecord<HeaderValue>(), body: null }
+      const headers = fastRecord<HeaderValue>()
+      if (own !== undefined) assignHeaders(headers, own)
+      reply = { status, headers, body: null }
     } else {
       let json: string | undefined
       try {
@@ -666,6 +671,8 @@ export class Pipeline {
       headers['content-type'] = ContentType.json
       const body = utf8(json)
       headers['content-length'] = String(body.byteLength)
+      // valid: checked at boot (see #fastRouteHeaders)
+      if (own !== undefined) assignHeaders(headers, own)
       reply = { status, headers, body, text: json, ownHeaders: true }
     }
     event.status = status
@@ -696,7 +703,7 @@ export class Pipeline {
    * cookie, not draining, a request id that can be sent), which is what {@link #complete} gives;
    * anything else is completed by {@link #deliver}. Never rejects.
    */
-  #fastDeliver(x: Exchange, failed: boolean, hookError: unknown): Promise<void> | undefined {
+  #fastDeliver(x: Exchange, route: FastRoute, failed: boolean, hookError: unknown): Promise<void> | undefined {
     const outcome = x.outcome
     const ctx = x.ctx
     if (outcome === undefined) return this.#fastUnhandled(x, failed ? hookError : NOT_CALLED)
@@ -709,7 +716,9 @@ export class Pipeline {
       !this.draining &&
       (this.#validIds || isHeaderValue(x.requestId))
     ) {
-      const reply = this.#templateReply(
+      const reply = templateReply(
+        route,
+        x.cors,
         outcome.status,
         outcome.body as Uint8Array | null,
         outcome.text,
@@ -1357,27 +1366,70 @@ export class Pipeline {
     return reply
   }
 
+  /**
+   * Runs a route of the fast lane up to its first asynchronous step: returns what the handler
+   * returned (a promise when the route has interceptors), or {@link Paused} when a guard returned a
+   * promise or a body has to be read before the handler runs. Throws what a guard or the handler throws.
+   */
+  #run(plan: RoutePlan, ctx: RequestContext): unknown {
+    const controller = this.#resolve(plan.controller)
+    const guarding = plan.guards.length === 0 ? undefined : this.#guard(plan.guards, ctx)
+    if (guarding !== undefined || plan.parseBody) return new Paused(controller, guarding)
+    return this.#call(plan, controller, ctx)
+  }
+
+  /**
+   * Runs the guards in order, each once the previous one allowed the request. Returns a promise from
+   * the first guard that returned one. Throws (or rejects) with a 403 when a guard does not return `true`.
+   */
+  #guard(guards: readonly Resolvable<CanActivate>[], ctx: RequestContext): Promise<void> | undefined {
+    for (let index = 0; index < guards.length; index++) {
+      const allowed = this.#resolve(guards[index] as Resolvable<CanActivate>).canActivate(ctx)
+      if (isThenable(allowed)) return this.#guardLater(guards, ctx, allowed, index + 1)
+      if (allowed !== true) throw new ForbiddenException('Forbidden resource')
+    }
+    return undefined
+  }
+
+  /** The rest of {@link #guard}: `pending`, then the guards from `next`. */
+  async #guardLater(
+    guards: readonly Resolvable<CanActivate>[],
+    ctx: RequestContext,
+    pending: PromiseLike<boolean>,
+    next: number,
+  ): Promise<void> {
+    if ((await pending) !== true) throw new ForbiddenException('Forbidden resource')
+    for (let index = next; index < guards.length; index++) {
+      const allowed = await this.#resolve(guards[index] as Resolvable<CanActivate>).canActivate(ctx)
+      if (allowed !== true) throw new ForbiddenException('Forbidden resource')
+    }
+  }
+
+  /** Calls the handler of a route, through its interceptors when it has some. */
+  #call(plan: RoutePlan, controller: object, ctx: RequestContext): unknown {
+    const interceptors = plan.interceptors
+    if (interceptors.length === 0) return plan.invoke(controller, ctx)
+    const chain = async (index: number): Promise<unknown> => {
+      if (index === interceptors.length) return await plan.invoke(controller, ctx)
+      const interceptor = this.#resolve(interceptors[index] as Resolvable<HttpInterceptor>)
+      return await interceptor.intercept(ctx, () => chain(index + 1))
+    }
+    return chain(0)
+  }
+
   /** Runs a route: guards, body, interceptors, handler, serialisation. Never rejects (errors are mapped). */
   async #invoke(ctx: RequestContext, plan: RoutePlan, event: HttpRequestEvent): Promise<Outcome> {
     let result: unknown
     try {
       const controller = this.#resolve(plan.controller)
+      // every guard is awaited, unlike in #run: a WebSocket handshake must not reach its handler
+      // before the abort of a client that already left is known
       for (const guard of plan.guards) {
         const allowed = await this.#resolve(guard).canActivate(ctx)
         if (allowed !== true) throw new ForbiddenException('Forbidden resource')
       }
       if (plan.parseBody) await ctx.parseBody()
-      const interceptors = plan.interceptors
-      if (interceptors.length === 0) {
-        result = plan.invoke(controller, ctx)
-      } else {
-        const chain = async (index: number): Promise<unknown> => {
-          if (index === interceptors.length) return await plan.invoke(controller, ctx)
-          const interceptor = this.#resolve(interceptors[index] as Resolvable<HttpInterceptor>)
-          return await interceptor.intercept(ctx, () => chain(index + 1))
-        }
-        result = chain(0)
-      }
+      result = this.#call(plan, controller, ctx)
     } catch (error) {
       return await this.#failed(error, ctx, event)
     }
@@ -1422,7 +1474,7 @@ export class Pipeline {
    */
   #outcome(ctx: RequestContext, plan: RoutePlan, event: HttpRequestEvent, result: unknown): Outcome | Promise<Outcome> {
     const definition = plan.definition
-    if (definition.rawResponse === true && !(result instanceof Response)) return RAW
+    if (definition.rawResponse === true && !isWebResponse(result)) return RAW
     const options: SerializeOptions = {
       method: ctx.method,
       routeMethod: definition.method,
@@ -1431,7 +1483,7 @@ export class Pipeline {
       context: ctx.hasResponseHeaders ? ctx.responseHeaders : undefined,
     }
     const sse = definition.sse
-    if (sse !== undefined && !(result instanceof Response) && !isHttpResponse(result)) {
+    if (sse !== undefined && !isWebResponse(result) && !isHttpResponse(result)) {
       // an @Sse route: the (awaited) result is the event source
       if (!isSseSource(result)) {
         throw new TypeError(
@@ -1524,7 +1576,7 @@ export class Pipeline {
             cookies: (mapped as { cookies?: HttpResponse['cookies'] }).cookies ?? [],
           })
         }
-        if (mapped instanceof Response || isHttpResponse(mapped)) {
+        if (isWebResponse(mapped) || isHttpResponse(mapped)) {
           return await this.#serialize(mapped, ctx, {
             method: ctx.method,
             routeMethod: ctx.method,
@@ -1669,10 +1721,76 @@ interface FastRoute {
   readonly emptyStatus: number
   /** An `HttpResponse` carrying a plain JSON body may be served (not on a `@Head` route: no body). */
   readonly responses: boolean
+  readonly templates: ReplyTemplates
 }
 
-/** `#fastAsync` reads the body and runs the handler. */
-const NO_RESULT: unique symbol = Symbol('no result')
+/** The headers of a reply, in their final order: copied, then completed (see {@link templateReply}). */
+interface ReplyTemplate {
+  readonly headers: Readonly<Record<string, HeaderValue>>
+  /** The header that receives the request id, `undefined` when the reply has none. */
+  readonly idHeader: string | undefined
+}
+
+/** The templates of a route (see `Pipeline.#templates`). */
+interface ReplyTemplates {
+  /** A reply with a JSON body. */
+  readonly json: ReplyTemplate
+  /** A reply without body. */
+  readonly empty: ReplyTemplate
+  /** The same for an allowed CORS origin, when the replies depend on the origin. */
+  readonly allowed: ReplyTemplates | undefined
+}
+
+/** What {@link ReplyTemplate} holds where a reply puts the request id or its CORS origin. */
+const PLACEHOLDER = '-'
+
+/** Headers computed for each reply, never part of a {@link ReplyTemplate} as an `@Header`. */
+const COMPUTED_HEADERS: ReadonlySet<string> = new Set([
+  'connection',
+  'content-length',
+  'content-type',
+  'set-cookie',
+  'transfer-encoding',
+])
+
+/**
+ * A fast lane reply with a JSON body (`text` set) or without body: the template of its route,
+ * completed with the length, the request id (one that can be sent) and the allowed origin. `type`
+ * replaces the JSON content type in place (the `HttpResponse`'s own).
+ */
+function templateReply(
+  route: FastRoute,
+  cors: CorsDecision | undefined,
+  status: number,
+  body: Uint8Array | null,
+  text: string | undefined,
+  requestId: RequestId,
+  type: string | null,
+): AdapterReply {
+  const allowed = cors?.allowed === true ? route.templates.allowed : undefined
+  const templates = allowed ?? route.templates
+  const { headers: template, idHeader } = text === undefined ? templates.empty : templates.json
+  // every key is already there: an assignment keeps its position
+  const headers: Record<string, HeaderValue> = { ...template }
+  if (idHeader !== undefined) headers[idHeader] = requestId
+  if (allowed !== undefined) headers['access-control-allow-origin'] = (cors as CorsDecision).origin
+  if (text === undefined) return { status, headers, body: null }
+  if (type !== null) headers['content-type'] = type
+  headers['content-length'] = String((body as Uint8Array).byteLength)
+  return { status, headers, body, text }
+}
+
+/** A route waiting for its guards or its body before its handler runs (see `Pipeline.#run`). */
+class Paused {
+  readonly controller: object
+  /** The guards still running, `undefined` when they all allowed the request. */
+  readonly guarding: Promise<void> | undefined
+
+  constructor(controller: object, guarding: Promise<void> | undefined) {
+    this.controller = controller
+    this.guarding = guarding
+  }
+}
 
 /** An `http:request` wrapper returned without calling `next()` (see `Pipeline.#unhandled`). */
 const NOT_CALLED: unique symbol = Symbol('next() not called')
@@ -1693,7 +1811,7 @@ class Exchange {
   readonly target: Target
   readonly preflight: boolean
   readonly replied: Promise<AdapterReply>
-  cors: CorsDecision | undefined = undefined
+  cors: CorsDecision | undefined
   answered = false
   /** The `http:request` listeners will see the event (fast lane: keep its status). */
   tracked = false
@@ -1709,8 +1827,19 @@ class Exchange {
   readonly #reject: (error: unknown) => void
   #event: HttpRequestEvent | undefined
 
-  /** `startTime`: the event is created now (general pipeline); otherwise when first needed (fast lane). */
-  constructor(request: AdapterRequest, ctx: RequestContext, requestId: RequestId, target: Target, startTime?: number) {
+  /**
+   * `startTime`: the event is created now (general pipeline); otherwise when first needed (fast lane).
+   * `cors`: the decision of the fast lane (the general pipeline makes it later, see `Pipeline.#respond`).
+   */
+  constructor(
+    request: AdapterRequest,
+    ctx: RequestContext,
+    requestId: RequestId,
+    target: Target,
+    startTime?: number,
+    cors?: CorsDecision,
+  ) {
+    this.cors = cors
     this.request = request
     this.ctx = ctx
     this.requestId = requestId

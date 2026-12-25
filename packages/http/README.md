@@ -1623,10 +1623,11 @@ event stream whose source failed or yielded an invalid event (`The SSE stream fa
 `handler` and `status`, and the `HttpContext`. Client errors (4xx) and the replies of exception
 mappers answering with their own `HttpResponse` are not reported.
 
-When CORS is off, routes (other than `@All`) without guards, interceptors, `@Sse`, `@Res()` or
-`@Header` take a fast lane: the plugin decides at boot what the pipeline would do for them, runs a
-synchronous handler without creating a promise and builds the headers of a JSON reply from a
-template. A plain object or array result is served there, and so is an `HttpResponse` whose body is
+Routes other than `@All`, `@Sse` and `@Res()` ones take a fast lane: the plugin decides at boot what
+the pipeline would do for them, runs synchronous guards and a synchronous handler without creating a
+promise, and builds the headers of a JSON reply (`@Header`, CORS and security headers included) from
+a template. An `@Header` that sets the content type, a cookie or a CORS header, and a `cors.origin`
+function (for the requests with an `origin` header), need the full pipeline. A plain object or array result is served there, and so is an `HttpResponse` whose body is
 one, with no cookie and no header other than a lower-case `content-type` (`HttpResponse.ok(body)`,
 an explicit status, a custom JSON media type), except on `@Head` routes. The replies are the same as
 through the full pipeline (a thrown error, another `HttpResponse` or anything unusual continues
