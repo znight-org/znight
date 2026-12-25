@@ -20,8 +20,8 @@
     "@znight/config": "workspace:*",
     "@znight/observability": "workspace:*",
     "hono": "4.13.18",
-    "@hono/node-server": "2.1.8",
-    "@electric-sql/pglite": "0.5.16",
+    "@hono/node-server": "2.1.13",
+    "@electric-sql/pglite": "0.6.4",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -32,7 +32,7 @@
     "typescript": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "testcontainers": "12.2.1",
-    "@testcontainers/redis": "12.2.1"
+    "testcontainers": "12.2.3",
+    "@testcontainers/redis": "12.2.3"
   }
 }
