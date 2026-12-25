@@ -654,7 +654,8 @@ Which fields are checked?
 - **A field added with `@ResolveField()`** is checked only if it has its own decorator. Otherwise, the decision of the
   query that leads to it is enough.
 
-When a guard returns `false`, the client receives `FORBIDDEN` for this field, and the other fields are still resolved.
+Only `true` lets a field through. For any other value, the client receives `FORBIDDEN` for this field, and the other
+fields are still resolved.
 
 To add a guard to one class or one method, use `@UseGuard(Guard)`.
 

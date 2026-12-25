@@ -122,6 +122,19 @@ describe('resolver pipeline', () => {
     expect(method.errors?.[0]?.extensions).toEqual({ code: 'FORBIDDEN' })
   })
 
+  it('fails a field when a guard gives anything but true, like the HTTP and WebSocket guards', async () => {
+    // a guard answering an object (`{ allowed: false }`), a count, a string: never an authorization
+    for (const answer of [{ allowed: false }, 1, 'no', {}, null, undefined]) {
+      for (const result of [answer, Promise.resolve(answer)]) {
+        const guard = { canResolve: () => result } as unknown as GraphQLGuard
+        await using booted = await boot(guardedMetadata(), { guards: [guard], enforcement: 'warn' })
+        const denied = await booted.plugin.execute({ query: '{ secret }' })
+        expect(denied.data).toEqual({ secret: null })
+        expect(denied.errors?.[0]?.extensions).toEqual({ code: 'FORBIDDEN' })
+      }
+    }
+  })
+
   it('reads guards and resolvers of narrower scopes in the current scope', async () => {
     let created = 0
     class Scoped {

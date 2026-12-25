@@ -166,7 +166,9 @@ message (which quotes the file content). Values loaded from a secret store (`vau
 `awsSecretsManager()`, `gcpSecretManager()`, `azureKeyVault()`, `ociVault()`) are masked like `@Secret` values, in `JSON.stringify`,
 `console.log`, `toString()` and error messages, even when the field is not `@Secret`: their layers
 are flagged `secret: true`, which a custom loader can set too. A field whose value comes from
-another layer (an `env()` override, say) is not masked unless it is `@Secret`.
+another layer (an `env()` override, say) is not masked unless it is `@Secret`. Error messages still
+hide the credentials of its connection strings (`"postgres://[REDACTED]@db:5432/app"`); mark the field
+`@Secret` to hide them on the instance too.
 
 ## ConfigPlugin
 
@@ -423,6 +425,10 @@ ConfigPlugin.configure({
 Kubernetes secret), or `VAULT_TOKEN`. Other auth methods (AppRole, Kubernetes, cloud IAM) are a
 Vault agent writing the token file. `VAULT_*` settings are read from the values loaded by the
 previous loaders first, then from the environment.
+
+**Redirects.** A standby server answers with the address of the active one: the loader follows it
+with the token, at most three times. A redirect from `https:` to `http:` (often a wrong `api_addr` on
+the servers) fails, and the token is not sent there.
 
 **Keys.** Each secret's key/value pairs become values (`{ DB_PASSWORD: '...' }` matches
 `@Secret('DB_PASSWORD')`, nested values match key paths), at the root or under `key`. Origin:

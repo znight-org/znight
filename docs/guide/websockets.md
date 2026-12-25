@@ -61,6 +61,9 @@ it appears in your logs and traces.
 **The request scope lasts as long as the connection.** What a guard stores in a request-scoped provider during
 the handshake, such as the current user, is there for every message.
 
+**The middleware of your `app` does not see handshakes.** Express, Hono and Fastify only route ordinary requests.
+Protect gateways with Znight guards.
+
 ## The chat gateway
 
 This gateway lets users join rooms, send messages and kick each other. Read the comments first; the points
@@ -366,6 +369,9 @@ What the client receives depends on where the error is thrown:
 | `WsException`   | Its code                        | A close with its `close` code (`1008` by default) |
 | `HttpException` | A code that matches its status  | A close with `4000 + status`                      |
 | Anything else   | `INTERNAL`, and a log entry     | A close with `1011`, and a log entry              |
+
+**A 5xx `HttpException` is masked.** The client gets `Internal error`, without the message or the `details` of the
+exception, unless `exposeErrors` is set.
 
 **A browser cannot read why a handshake was refused.** The server answers with an HTTP error (`401`, `403`,
 `429`), but the browser only sees a close with `1006`. If your front-end must tell "unauthorized" from "network

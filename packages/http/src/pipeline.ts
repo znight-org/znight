@@ -30,7 +30,7 @@ import {
 import { isFileBody, resolveFile } from './files.ts'
 import { findInvalidHeader, isHeaderValue } from './headers.ts'
 import { decodePathValue, matchRoutePath, type RoutePath, type RouteSegment, WILDCARD_PARAM } from './path.ts'
-import { type RequestTarget, splitUrl } from './query.ts'
+import { hasFragment, type RequestTarget, splitUrl } from './query.ts'
 import { HttpResponse, isHttpResponse } from './response.ts'
 import {
   addMissingHeaders,
@@ -390,7 +390,7 @@ export class Pipeline {
     const url = request.url
     const mark = url.indexOf('?')
     const path = mark === -1 ? url : url.slice(0, mark)
-    const params = routeParams(plan.path, path)
+    const params = hasFragment(url) ? undefined : routeParams(plan.path, path)
     // an unusual path (see #route): nothing started yet, the general pipeline handles it
     if (params === undefined) return this.handle(plan, request)
     this.#enter()
@@ -769,6 +769,7 @@ export class Pipeline {
   }
 
   #route(plan: RoutePlan, request: AdapterRequest, startTime: number, rerouted = false): Promise<AdapterReply> {
+    if (hasFragment(request.url)) return this.#fallback(request, undefined, startTime)
     const url = splitUrl(request.url)
     const raw = matchRoutePath(plan.path, url.path)
     // the native router matched a path the Znight grammar rejects (e.g. an empty `:param` in Fastify)
@@ -813,7 +814,7 @@ export class Pipeline {
     const startTime = performance.now()
     try {
       const url = splitUrl(request.url)
-      const upgrade = this.upgrades?.find('GET', url.path)
+      const upgrade = hasFragment(request.url) ? undefined : this.upgrades?.find('GET', url.path)
       if (upgrade === undefined) return this.#fallback(request, undefined, startTime)
       const plan = upgrade.plan
       const raw = matchRoutePath(plan.path, url.path) ?? emptyRecord<string>()
@@ -886,8 +887,11 @@ export class Pipeline {
 
   #fallback(request: AdapterRequest, error: unknown, startTime: number, reroute = true): Promise<AdapterReply> {
     const body = this.#options.body
-    if (error !== undefined) {
-      const target: Target = { kind: 'error', error: frameworkError(error) }
+    // refused, never routed: the adapter's router and its middleware saw another path (see hasFragment)
+    const refused = hasFragment(request.url) ? new BadRequestException('Malformed request target') : undefined
+    const failure = error === undefined ? refused : error
+    if (failure !== undefined) {
+      const target: Target = { kind: 'error', error: frameworkError(failure) }
       return this.#serve(request, splitUrl(request.url), undefined, emptyRecord(), target, startTime, body)
     }
     if (this.#isPreflight(request)) return this.#preflight(request, startTime)

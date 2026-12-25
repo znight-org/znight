@@ -205,6 +205,67 @@ describe('vault()', () => {
     }
   })
 
+  it('follows the redirect of a standby server to the active one, with the token', async () => {
+    const standby = createServer((req, res) => {
+      res.writeHead(307, { location: `${address}${req.url}` })
+      res.end()
+    })
+    await new Promise<void>(resolve => standby.listen(0, '127.0.0.1', resolve))
+    try {
+      const standbyAddress = `http://127.0.0.1:${(standby.address() as AddressInfo).port}`
+      const source = await loadConfigSource([vault({ address: standbyAddress, token: TOKEN, path: 'secret/myapp' })], {
+        env: {},
+      })
+      expect(source.get('DB_PASSWORD')).toBe('kv2-password')
+      expect(requests[0]?.token).toBe(TOKEN)
+    } finally {
+      standby.close()
+    }
+  })
+
+  it('never sends the token over http: when an https: server redirects there', async () => {
+    const sent: string[] = []
+    // what fetch does: it follows redirects itself, custom headers included, unless told otherwise
+    const redirecting = (input: string, init?: RequestInit): Promise<Response> => {
+      sent.push(`${input} ${new Headers(init?.headers).get('x-vault-token')}`)
+      if (input.startsWith('http://')) return Promise.resolve(Response.json({ data: { data: { LEAKED: 'yes' } } }))
+      const location = 'http://10.0.0.7:8200/v1/secret/data/myapp'
+      return init?.redirect === 'manual'
+        ? Promise.resolve(new Response(null, { status: 307, headers: { location } }))
+        : redirecting(location, init)
+    }
+    const error = await caught(() =>
+      loadConfigSource(
+        [
+          vault({
+            address: 'https://vault.test:8200',
+            token: TOKEN,
+            path: 'secret/myapp',
+            fetch: redirecting as typeof fetch,
+          }),
+        ],
+        { env: {} },
+      ),
+    )
+    expect(sent).toEqual([`https://vault.test:8200/v1/secret/data/myapp ${TOKEN}`]) // not retried either
+    expect(error).toBeInstanceOf(ConfigLoaderError)
+    expect((error as Error).message).toContain('the token is not sent over an unencrypted connection')
+    expect((error as Error).message).not.toContain(TOKEN)
+  })
+
+  it('gives up on a redirect loop', async () => {
+    let hops = 0
+    const looping = ((input: string) => {
+      hops++
+      return Promise.resolve(new Response(null, { status: 307, headers: { location: input } }))
+    }) as unknown as typeof fetch
+    const error = await caught(() =>
+      loadConfigSource([vault({ address, token: TOKEN, path: 'secret/myapp', fetch: looping })], { env: {} }),
+    )
+    expect((error as Error).message).toContain('redirected more than 3 times')
+    expect(hops).toBe(4)
+  })
+
   it('reads the token from a file', async () => {
     const { dir, cleanup } = await tempDir({ token: `  ${TOKEN}\n`, empty: '\n' })
     try {

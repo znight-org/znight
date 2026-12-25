@@ -62,6 +62,17 @@ describe('fastifyAdapter({ instance })', () => {
   })
 })
 
+describe('fastifyAdapter() timeouts', () => {
+  it('bounds the time a client takes to send its request, like http.createServer()', () => {
+    // Fastify's own default is 0: a body that never ends would hold its connection forever
+    expect(fastifyAdapter().instance.server.requestTimeout).toBe(createServer().requestTimeout)
+    expect(fastifyAdapter({ options: { requestTimeout: 1_000 } }).instance.server.requestTimeout).toBe(1_000)
+    expect(fastifyAdapter({ options: { requestTimeout: 0 } }).instance.server.requestTimeout).toBe(0)
+    // your own instance keeps its settings
+    expect(fastifyAdapter({ instance: Fastify() }).instance.server.requestTimeout).toBe(0)
+  })
+})
+
 describe('expressAdapter({ app })', () => {
   it('runs the application middleware before Znight routes', async () => {
     const native = express()

@@ -301,6 +301,10 @@ ConfigPlugin.configure({
 **Authentication.** A token: `token`, the content of `tokenFile`, or `VAULT_TOKEN`. For the other methods
 (AppRole, Kubernetes, cloud IAM), run a Vault agent that writes the token file.
 
+**Redirects.** A standby server answers with the address of the active one. The loader follows it with the token, at
+most three times. A redirect from `https:` to `http:` fails, and the token is not sent there. The cause is often a
+wrong `api_addr` on the servers.
+
 **Keys.** Each secret's key/value pairs become values (`{ DB_PASSWORD: '...' }` matches
 `@Secret('DB_PASSWORD')`, nested values match key paths), at the root or under `key`. Origin:
 `vault:<mount>/<path>`.

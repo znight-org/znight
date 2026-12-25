@@ -273,9 +273,9 @@ function runGuards(
   for (let index = start; index < guards.length; index++) {
     const result = resolveIn(container, guards[index] as Resolvable<GraphQLGuard>).canResolve(ctx)
     if (isThenable(result)) {
-      return Promise.resolve(result).then(ok => (ok ? runGuards(container, guards, ctx, index + 1) : false))
+      return Promise.resolve(result).then(ok => (ok === true ? runGuards(container, guards, ctx, index + 1) : false))
     }
-    if (!result) return false
+    if (result !== true) return false
   }
   return true
 }

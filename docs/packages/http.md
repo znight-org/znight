@@ -75,8 +75,10 @@ How to write controllers: [Controllers and routes](/guide/http#controllers).
 
 ::: warning Routes match the raw path
 Dot segments are not resolved: `/files/a/../b` gives `ctx.params['*'] = 'a/../b'`. Never build a file
-path from a parameter without the `root` option of `HttpResponse.file()`. One exception: `Bun.serve()`
-gives the Hono adapter a normalised URL.
+path from a parameter without the `root` option of `HttpResponse.file()`. One exception: the Hono adapter
+routes the normalised URL on Bun, and on Node.js when your `app` has middleware or routes of its own.
+
+A request target holding a `#` is answered with a `400`.
 :::
 
 ### What is answered without a route

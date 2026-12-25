@@ -29,6 +29,15 @@ export interface RequestTarget {
   readonly query: string
 }
 
+/**
+ * Whether a request target holds a fragment. It never should (RFC 9112 §3.2) but HTTP parsers let it
+ * through, and the routers of Fastify, Express and Hono end the path at the `#` where the raw path
+ * goes on: `/a#/admin` would be one path for their middleware and another one for the routes.
+ */
+export function hasFragment(url: string): boolean {
+  return url.includes('#')
+}
+
 /** Splits a request target (`/users?page=2`) into its raw path and raw query (without `?`). */
 export function splitUrl(url: string): RequestTarget {
   const index = url.indexOf('?')

@@ -152,6 +152,26 @@ describe('url', () => {
     expect(value('file:///etc/app.conf', 'url')).toBeInstanceOf(URL)
   })
 
+  it('hides the credentials of a connection string that is not a @Secret', () => {
+    // unencoded characters of the password: `new URL()` rejects them
+    expect(failure('postgres://app:p#ss/w@rd@db.internal:5432/orders', 'url')).toBe(
+      `expected an absolute URL but got "postgres://${SECRET_MASK}@db.internal:5432/orders"`,
+    )
+    // masked before the preview is cut, even when the credentials are longer
+    expect(failure(`amqp://app:p#${'x'.repeat(80)}@mq`, 'url')).toBe(
+      `expected an absolute URL but got "amqp://${SECRET_MASK}@mq"`,
+    )
+    expect(failure('app:12/hunter2@db:5432', 'url')).toBe(
+      `expected an absolute URL but got "${SECRET_MASK}@db:5432" (missing scheme, e.g. "http://${SECRET_MASK}@db:5432")`,
+    )
+    expect(failure('redis://:hunter2@cache:6379', 'number')).toBe(
+      `expected a number but got "redis://${SECRET_MASK}@cache:6379"`,
+    )
+    expect(failure(new URL('redis://:hunter2@cache:6379'), 'boolean')).not.toContain('hunter2')
+    // an address is not a credential
+    expect(failure('ops@example.com', 'number')).toBe('expected a number but got "ops@example.com"')
+  })
+
   it('rejects other types', () => {
     expect(failure(42, 'url')).toBe('expected an absolute URL but got 42')
   })

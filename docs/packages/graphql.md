@@ -215,8 +215,8 @@ GraphQLPlugin.configure({
   method. When their group is required, every root field needs one: the build checks it
   ([`ZNIGHT023`](/reference/error-codes#znight023)), and the boot checks that a guard enforces it.
 - **Guards.** Global guards run on root fields, and on field resolvers that carry a decision.
-  `@UseGuard` adds guards to a class or a method. A guard returning `false` gives a `FORBIDDEN` error on
-  that field.
+  `@UseGuard` adds guards to a class or a method. Only `true` lets the field through: any other value gives a
+  `FORBIDDEN` error on that field.
 
 See [Protect fields](/guide/graphql#authorization).
 
@@ -242,7 +242,7 @@ See [Protect fields](/guide/graphql#authorization).
 - `http`: `bodyLimit` is `'100kb'` and `get` is `true` by default.
 - `introspection` and `graphiql` follow `NODE_ENV`: respectively not `production`, and `development`.
 - `limits`: `maxTokens` 2000, `maxDepth` 12, `maxAliases` 30, `maxDirectives` 50. `false` disables one.
-- `documentCache` keeps the most recently used texts of at most 16 KiB, and 8 MiB in all.
+- `documentCache` keeps the most recently used texts of at most 128 KiB, and 8 MiB in all.
 - `subscriptions`: `maxActive` 10 000 and `bufferSize` 100, plus `heartbeat` and `maxDuration`.
 
 The plugin instance exposes `schema`, `printSchema()`, `execute(request)`, `subscribe(request)`,
