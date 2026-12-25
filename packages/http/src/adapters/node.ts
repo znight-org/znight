@@ -2,6 +2,7 @@
  * `@znight/http/node`: the built-in, zero-dependency adapter on `node:http` (default adapter of
  * `HttpPlugin`). Works on Node.js and Bun. `inject()` uses the optional peer `light-my-request`.
  */
+import type { IncomingMessage, Server, ServerOptions, ServerResponse } from 'node:http'
 import type {
   AdapterCloseOptions,
   AdapterHandler,
@@ -15,9 +16,8 @@ import type {
   InjectStreamResponse,
 } from '../adapter.ts'
 
-import { createServer, type IncomingMessage, type Server, type ServerOptions, type ServerResponse } from 'node:http'
-
 import { RouteTable } from '../router.ts'
+import { nodeHttp } from './node-http.ts'
 import { ConnectionTracker, closeServer, nodeAdapterRequest, writeNodeFailure, writeNodeReply } from './node-io.ts'
 import { bufferInjectStream, injectNodeStream, serverAddress } from './shared.ts'
 import { NodeUpgrades } from './upgrade-io.ts'
@@ -104,7 +104,7 @@ class NodeHttpAdapter implements NodeAdapter {
   }
 
   async listen(port: number, host: string): Promise<HttpServerAddress> {
-    const server = this.#server ?? createServer(this.#options.serverOptions ?? {})
+    const server = this.#server ?? nodeHttp().createServer(this.#options.serverOptions ?? {})
     this.#server = server
     // `handler` counts the requests
     this.#tracker ??= new ConnectionTracker(server, { requests: false })

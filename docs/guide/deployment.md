@@ -225,6 +225,9 @@ Make the most of it:
 - **Instantiate only what the function needs** with `init.only`.
 - **Prune** providers unreachable from your entry points with the compiler's `prune` option.
 - **Bundle dependencies** (`ssr.noExternal: true`) to avoid resolving `node_modules` at startup.
+- **Keep V8's compiled code** between starts on Node.js: set
+  [`NODE_COMPILE_CACHE`](https://nodejs.org/api/module.html#module-compile-cache) to a directory that
+  outlives the process, or that you fill by starting the application once while building the image.
 - Disable signal handlers (`shutdown.signals: false`) where the platform manages the process.
 
 A queue-triggered function (AWS Lambda with SQS) using a single service:

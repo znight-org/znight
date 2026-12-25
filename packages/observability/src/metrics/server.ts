@@ -2,7 +2,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { MetricsRegistry } from './registry.ts'
 
-import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 
 import { errorMessage, invalidOption } from '../internal/errors.ts'
 
@@ -83,6 +83,8 @@ export class MetricsServer {
 
   async #start(): Promise<void> {
     await this.#closing
+    // loaded here, not imported: on Node.js an ES import of `node:http` also loads undici (about 20 ms)
+    const { createServer } = createRequire(import.meta.url)('node:http') as typeof import('node:http')
     const server = createServer((request, response) => this.#handle(request, response))
     this.#server = server
     try {

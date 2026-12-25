@@ -19,7 +19,7 @@ import { invalidOption } from '../internal/errors.ts'
 import { guard } from '../internal/safe.ts'
 import { elapsedMs, now, startOf } from '../internal/time.ts'
 import { parseEntryLevel } from '../logging/levels.ts'
-import { ensureContextManager } from '../tracing/context.ts'
+import { withContext } from '../tracing/context.ts'
 import { SemanticAttributes as Attr } from '../tracing/semconv.ts'
 import { recordSpanError } from '../tracing/tracer.ts'
 
@@ -244,8 +244,7 @@ export function traceJobs(tracer: Tracer, options: ScheduleTracingOptions = {}):
       { kind: SpanKind.INTERNAL, attributes, ...startTimeOf(event.startTime) },
       parent,
     )
-    ensureContextManager()
-    return otelContext.with(trace.setSpan(parent, span), async () => {
+    return withContext(trace.setSpan(parent, span), async () => {
       let thrown: unknown
       let failed = false
       try {

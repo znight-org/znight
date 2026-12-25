@@ -13,7 +13,7 @@ import { isHttpResponse } from './response.ts'
 import { isSseBody } from './sse.ts'
 import { isBodylessStatus } from './status.ts'
 import { discardStream, isByteStream, toByteStream } from './stream.ts'
-import { fastRecord, isBun } from './utils.ts'
+import { fastRecord, isBun, isWebResponse } from './utils.ts'
 
 const ENCODER = new TextEncoder()
 
@@ -80,7 +80,7 @@ export interface SerializedReply {
  * `HttpResponse.headers` (a Web `Response` keeps its own headers).
  */
 export function serializeResult(result: unknown, options: SerializeOptions): SerializedReply {
-  if (result instanceof Response) {
+  if (isWebResponse(result)) {
     const reply = fromWebResponse(result, options.method)
     if (options.context !== undefined) addMissingHeaders(reply.headers, options.context)
     return reply

@@ -3,7 +3,7 @@
  * peer dependency `express`). Routes are mounted on a dedicated router, after the middleware of the
  * application you pass. `inject()` uses the optional peer `light-my-request`.
  */
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type {
   AdapterCloseOptions,
   AdapterRoute,
@@ -16,11 +16,11 @@ import type {
   InjectStreamResponse,
 } from '../adapter.ts'
 
-import { createServer, type Server } from 'node:http'
 import express, { type Express, type NextFunction, type Request, type Response, type Router } from 'express'
 
 import { toRegExpSource } from '../path.ts'
 import { trustsEveryAddress } from '../proxy.ts'
+import { nodeHttp } from './node-http.ts'
 import { ConnectionTracker, closeServer, nodeAdapterRequest, writeNodeFailure, writeNodeReply } from './node-io.ts'
 import { bufferInjectStream, injectNodeStream, serverAddress } from './shared.ts'
 import { NodeUpgrades } from './upgrade-io.ts'
@@ -152,7 +152,7 @@ class ExpressHttpAdapter implements ExpressAdapter {
 
   async listen(port: number, host: string): Promise<HttpServerAddress> {
     this.#mount()
-    const server = this.#givenServer ?? createServer()
+    const server = this.#givenServer ?? nodeHttp().createServer()
     if (!server.listeners('request').includes(this.#listener)) server.on('request', this.#listener)
     this.upgrades.attach(server)
     this.#server = server

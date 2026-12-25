@@ -11,7 +11,7 @@ import type { HeaderCarrier } from './propagation.ts'
 import { isSpanContextValid, context as otelContext, propagation, SpanStatusCode, trace } from '@opentelemetry/api'
 
 import { errorMessage, errorType, isThenable } from '../internal/errors.ts'
-import { ensureContextManager } from './context.ts'
+import { withContext } from './context.ts'
 import { headerGetter, headerSetter, W3CTraceContextFallback } from './propagation.ts'
 import { SemanticAttributes } from './semconv.ts'
 
@@ -56,6 +56,17 @@ export interface TraceContextInfo {
 
 const FALLBACK_PROPAGATOR = new W3CTraceContextFallback()
 
+/** The global provider of the OpenTelemetry API, which delegates to the one an SDK registers. */
+interface DelegatingProvider {
+  getDelegateTracer?(name: string, version?: string): unknown
+}
+
+/**
+ * Internal: whether the spans of a tracer can record anything. `false` while its provider is the
+ * global one and no SDK is registered: `startSpan()` then ignores the name and options it is given.
+ */
+export let recordsSpans: (tracer: Tracer) => boolean
+
 /**
  * Thin wrapper over the OpenTelemetry API tracer: injectable, SDK-agnostic, with helpers that
  * handle span lifecycle (end, errors) and context propagation.
@@ -72,12 +83,25 @@ export class Tracer {
   readonly otel: OtelTracer
   readonly #provider: TracerProvider | undefined
   readonly #propagator: TextMapPropagator | undefined
+  /** See {@link recordsSpans}. */
+  readonly #records: () => boolean
+
+  static {
+    recordsSpans = tracer => tracer.#records()
+  }
 
   constructor(options: TracerOptions = {}) {
     const name = options.name ?? TRACER_NAME
     this.#provider = options.tracerProvider
     this.#propagator = options.propagator
-    this.otel = (this.#provider ?? trace.getTracerProvider()).getTracer(name, options.version)
+    const provider: TracerProvider & DelegatingProvider = this.#provider ?? trace.getTracerProvider()
+    this.otel = provider.getTracer(name, options.version)
+    // an SDK may register late, but the global provider never goes back to none
+    let records = typeof provider.getDelegateTracer !== 'function'
+    this.#records = () => {
+      records ||= provider.getDelegateTracer?.(name, options.version) !== undefined
+      return records
+    }
   }
 
   /** Starts a span (not made active, not ended: see {@link withSpan}). */
@@ -95,8 +119,7 @@ export class Tracer {
     const span = this.otel.startSpan(name, spanOptions, parent)
     let result: T
     try {
-      ensureContextManager()
-      result = otelContext.with(trace.setSpan(parent, span), fn, undefined, span)
+      result = withContext(trace.setSpan(parent, span), () => fn(span))
     } catch (error) {
       recordSpanError(span, error)
       span.end()
@@ -138,8 +161,7 @@ export class Tracer {
 
   /** Runs `fn` with `context` active. */
   withContext<T>(context: Context, fn: () => T): T {
-    ensureContextManager()
-    return otelContext.with(context, fn)
+    return withContext(context, fn)
   }
 
   /**

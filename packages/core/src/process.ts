@@ -13,6 +13,8 @@ export interface ProcessLike {
   off(event: string, listener: (signal: string) => void): unknown
   exit(code?: number): unknown
   exitCode?: number | string | null | undefined
+  /** Flags given to the runtime (`bun --watch`, `bun --hot`: see {@link outlivesEventLoop}). */
+  readonly execArgv?: readonly string[]
 }
 
 /** The global `process`, when the runtime has one. */
@@ -23,6 +25,14 @@ export function defaultProcess(): ProcessLike | undefined {
   return typeof proc.on === 'function' && typeof proc.off === 'function' && typeof proc.exit === 'function'
     ? (proc as ProcessLike)
     : undefined
+}
+
+/**
+ * Whether the runtime keeps the process alive once its event loop is empty: `bun --watch` and
+ * `bun --hot` then wait for a file change.
+ */
+export function outlivesEventLoop(proc: ProcessLike): boolean {
+  return proc.execArgv?.some(flag => flag === '--watch' || flag === '--hot') ?? false
 }
 
 /** ZNIGHT021 raised when a lifecycle step exceeds its time budget. */

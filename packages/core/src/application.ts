@@ -8,7 +8,14 @@ import { ErrorCode, ZnightError } from './errors.ts'
 import { Hooks } from './hooks.ts'
 import { callLifecycleHook, hasLifecycleHook, isDisposable } from './lifecycle.ts'
 import { type CoreLogger, createConsoleLogger, DelegatingLogger } from './logger.ts'
-import { defaultProcess, type ProcessLike, runWithTimeout, type ShutdownSignal, StepTimeoutError } from './process.ts'
+import {
+  defaultProcess,
+  outlivesEventLoop,
+  type ProcessLike,
+  runWithTimeout,
+  type ShutdownSignal,
+  StepTimeoutError,
+} from './process.ts'
 import { addSuppressedErrors, lifecycleError, ZnightAggregateError } from './runtime-errors.ts'
 import { type ClassKey, CoreTokens, type ProviderKey, type TypedToken } from './tokens.ts'
 import { errorMessage, now } from './utils.ts'
@@ -582,6 +589,9 @@ export class Application {
     }
     this.#signalReceived = true
     this.#logger.info(`Received ${signal}: shutting down gracefully`)
+    // the process ends by itself once the shutdown emptied the event loop, except under a watcher:
+    // without this, Ctrl+C would stop the application but not give the terminal back
+    if (outlivesEventLoop(proc)) proc.on('beforeExit', () => proc.exit())
     // success is logged by the stop itself ("Application stopped")
     this.stop().catch((error: unknown) => {
       this.#logger.error('The application stopped with errors', { err: error })

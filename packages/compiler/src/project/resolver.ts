@@ -94,6 +94,8 @@ export class ModuleResolver {
   readonly #scan: ModeResolvers
   readonly #runtime: ModeResolvers
   readonly #memo = new Map<string, ModuleResolution>()
+  /** Resolved files by the path oxc-resolver returned: many specifiers lead to the same file. */
+  readonly #files = new Map<string, ResolvedFile>()
 
   constructor(options: ModuleResolverOptions) {
     this.options = options
@@ -147,7 +149,7 @@ export class ModuleResolver {
       return cached
     }
     if (isBunBuiltin(specifier)) return { kind: 'builtin', specifier }
-    const resolution = toResolution(
+    const resolution = this.#toResolution(
       this.#lookup(mode, fromFile, specifier, factory =>
         this.options.tsconfig === 'auto'
           ? factory.resolveFileSync(fromFile, specifier)
@@ -168,7 +170,7 @@ export class ModuleResolver {
     if (cached) {
       return cached
     }
-    const resolution = toResolution(
+    const resolution = this.#toResolution(
       this.#lookup(mode, `${directory}/index.ts`, specifier, factory => factory.sync(directory, specifier)),
     )
     this.#memo.set(key, resolution)
@@ -210,9 +212,28 @@ export class ModuleResolver {
     return declarations.path !== undefined && !isJavaScriptPath(declarations.path) ? declarations : result
   }
 
+  #toResolution(result: ResolveResult): ModuleResolution {
+    if (result.builtin) {
+      return { kind: 'builtin', specifier: result.builtin.resolved }
+    }
+    if (result.path === undefined) {
+      return { kind: 'not-found', message: result.error ?? 'Cannot resolve module' }
+    }
+    let file = this.#files.get(result.path)
+    if (file === undefined) {
+      const requestedPath = toPosixPath(result.path)
+      const path = realPath(result.path) ?? requestedPath
+      const casingMismatch = path !== requestedPath && path.toLowerCase() === requestedPath.toLowerCase()
+      file = { kind: 'file', path, requestedPath, casingMismatch }
+      this.#files.set(result.path, file)
+    }
+    return file
+  }
+
   /** Clears the oxc-resolver cache and the memo (call on file create/unlink and config changes). */
   clearCache(): void {
     this.#memo.clear()
+    this.#files.clear()
     for (const { paths, packages } of [this.#scan, this.#runtime]) {
       paths?.clearCache()
       packages.clearCache()
@@ -236,17 +257,4 @@ function pathsOptions(tsconfig: 'auto' | string): NapiResolveOptions {
  */
 function isBunBuiltin(specifier: string): boolean {
   return specifier === 'bun' || specifier.startsWith('bun:')
-}
-
-function toResolution(result: ResolveResult): ModuleResolution {
-  if (result.builtin) {
-    return { kind: 'builtin', specifier: result.builtin.resolved }
-  }
-  if (result.path === undefined) {
-    return { kind: 'not-found', message: result.error ?? 'Cannot resolve module' }
-  }
-  const requestedPath = toPosixPath(result.path)
-  const path = realPath(result.path) ?? requestedPath
-  const casingMismatch = path !== requestedPath && path.toLowerCase() === requestedPath.toLowerCase()
-  return { kind: 'file', path, requestedPath, casingMismatch }
 }

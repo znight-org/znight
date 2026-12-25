@@ -18,7 +18,7 @@ import { guard } from '../internal/safe.ts'
 import { elapsedMs, now, startOf } from '../internal/time.ts'
 import { parseEntryLevel } from '../logging/levels.ts'
 import { DEFAULT_DURATION_BUCKETS } from '../metrics/hooks.ts'
-import { ensureContextManager } from '../tracing/context.ts'
+import { withContext } from '../tracing/context.ts'
 import { SemanticAttributes as Attr } from '../tracing/semconv.ts'
 import { recordSpanError } from '../tracing/tracer.ts'
 
@@ -87,8 +87,7 @@ export function traceWebSocketMessages(
       { kind: SpanKind.SERVER, attributes, links, root: true, ...startTimeOf(event.startTime) },
       ROOT_CONTEXT,
     )
-    ensureContextManager()
-    return otelContext.with(trace.setSpan(ROOT_CONTEXT, span), async () => {
+    return withContext(trace.setSpan(ROOT_CONTEXT, span), async () => {
       let failed = false
       let thrown: unknown
       try {

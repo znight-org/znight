@@ -24,10 +24,11 @@ import {
   memoryTracing,
   messageEvent,
   PARENT_SPAN_ID,
+  sleep,
   TRACE_ID,
   TRACEPARENT,
 } from './helpers.ts'
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 
 const { provider, exporter } = memoryTracing()
 
@@ -377,6 +378,46 @@ describe('traceHttpRequests', () => {
       [Attr.SERVER_ADDRESS]: '[::1]',
       [Attr.SERVER_PORT]: 3000,
     })
+  })
+
+  it('without SDK, keeps the incoming trace context active and describes no span', async () => {
+    const tracer = new Tracer()
+    const started = spyOn(tracer.otel, 'startSpan')
+    const hooks = new Hooks({ logger: silentLogger })
+    hooks.wrap('http:request', traceHttpRequests(tracer))
+    const traced = httpEvent({ headers: { traceparent: TRACEPARENT } })
+    const active = await hooks.run('http:request', traced, async () => {
+      await sleep(1)
+      return tracer.traceContext()
+    })
+    expect(active).toMatchObject({ traceId: TRACE_ID, spanId: PARENT_SPAN_ID, sampled: true })
+    expect(traced.responseHeaders['traceresponse']).toBe(TRACEPARENT)
+
+    const untraced = httpEvent()
+    // the active span exists (it records nothing), so that code decorating it needs no SDK
+    expect(await hooks.run('http:request', untraced, async () => tracer.activeSpan()?.isRecording())).toBe(false)
+    expect(untraced.responseHeaders).toEqual({})
+    expect(started.mock.calls.map(([, options]) => options)).toEqual([undefined, undefined])
+    await expect(hooks.run('http:request', httpEvent(), () => Promise.reject(new Error('boom')))).rejects.toThrow(
+      'boom',
+    )
+  })
+
+  it('records the requests handled after an SDK registered, even with a tracer created before', async () => {
+    const tracer = new Tracer()
+    const hooks = new Hooks({ logger: silentLogger })
+    hooks.wrap('http:request', traceHttpRequests(tracer))
+    await hooks.run('http:request', httpEvent(), async () => undefined)
+    trace.setGlobalTracerProvider(provider)
+    try {
+      const event = httpEvent({ status: 200 })
+      await hooks.run('http:request', event, async () => undefined)
+      expect(exporter.getFinishedSpans().map(span => span.name)).toEqual(['GET /users/:id'])
+      expect(exporter.getFinishedSpans()[0]?.attributes['http.route']).toBe('/users/:id')
+      expect(event.responseHeaders['traceresponse']).toBeDefined()
+    } finally {
+      trace.disable()
+    }
   })
 })
 
