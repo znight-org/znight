@@ -20,7 +20,7 @@ import { guard } from '../internal/safe.ts'
 import { elapsedMs, now, startOf } from '../internal/time.ts'
 import { parseEntryLevel } from '../logging/levels.ts'
 import { DEFAULT_DURATION_BUCKETS } from '../metrics/hooks.ts'
-import { ensureContextManager } from '../tracing/context.ts'
+import { withContext } from '../tracing/context.ts'
 import { SemanticAttributes as Attr } from '../tracing/semconv.ts'
 import { recordSpanError } from '../tracing/tracer.ts'
 
@@ -108,8 +108,7 @@ export function traceGraphQLOperations(
       { kind: SpanKind.INTERNAL, attributes, ...startTimeOf(event.startTime) },
       parent,
     )
-    ensureContextManager()
-    return otelContext.with(trace.setSpan(parent, span), async () => {
+    return withContext(trace.setSpan(parent, span), async () => {
       let failed = false
       let thrown: unknown
       try {
