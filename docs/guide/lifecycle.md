@@ -187,6 +187,8 @@ Once `start()` has been called (the handlers are installed when the start begins
   after an explicit `app.stop()`);
 - when the signal-triggered shutdown fails, `process.exitCode` is set to `1`;
 - a **second** signal forces `process.exit(130)`;
+- under `bun --watch` and `bun --hot`, which keep a finished process alive to wait for a file change,
+  the process exits once the shutdown is complete: one `Ctrl+C` is enough;
 - an explicit `app.stop()` never touches the exit code: your code decides.
 
 ::: tip Containers and Kubernetes
