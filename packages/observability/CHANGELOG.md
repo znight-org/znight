@@ -1,5 +1,14 @@
 # @znight/observability
 
+## 0.9.3
+
+### Patch Changes
+
+- 1e493a5: Start about 15 ms faster on Node.js: `node:http` and the `Response` check no longer load undici before an application needs it.
+- 1e493a5: Trace requests with less overhead: a context is activated once instead of twice per request, and nothing is computed for the no-op spans of an application without OpenTelemetry SDK.
+- Updated dependencies [afadd62]
+  - @znight/core@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes

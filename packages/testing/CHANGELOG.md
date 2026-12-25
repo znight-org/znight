@@ -1,5 +1,12 @@
 # @znight/testing
 
+## 0.9.3
+
+### Patch Changes
+
+- Updated dependencies [afadd62]
+  - @znight/core@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes

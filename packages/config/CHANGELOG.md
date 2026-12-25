@@ -1,5 +1,17 @@
 # @znight/config
 
+## 0.9.3
+
+### Patch Changes
+
+- d085849: `vault()` refuses a redirect from `https:` to `http:` instead of sending the token over an unencrypted connection, and follows at most three redirects. Error messages about an invalid connection string hide its credentials, even when the field is not `@Secret`.
+- Updated dependencies [1e493a5]
+- Updated dependencies [afadd62]
+- Updated dependencies [49e8700]
+- Updated dependencies [49e8700]
+  - @znight/compiler@0.9.3
+  - @znight/core@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes

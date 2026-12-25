@@ -1,5 +1,18 @@
 # @znight/cli
 
+## 0.9.3
+
+### Patch Changes
+
+- 49e8700: Accept Hono 5 and light-my-request 7 as peer dependencies, next to Hono 4 and light-my-request 6. `znight new` installs the new majors.
+- Updated dependencies [1e493a5]
+- Updated dependencies [afadd62]
+- Updated dependencies [49e8700]
+- Updated dependencies [49e8700]
+  - @znight/compiler@0.9.3
+  - @znight/core@0.9.3
+  - @znight/openapi@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes

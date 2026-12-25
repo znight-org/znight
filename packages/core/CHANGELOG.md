@@ -1,5 +1,11 @@
 # @znight/core
 
+## 0.9.3
+
+### Patch Changes
+
+- afadd62: A single Ctrl+C (or SIGTERM) ends an application run with `bun --watch` or `bun --hot`: Bun kept the process alive after the graceful shutdown, until a second signal.
+
 ## 0.9.2
 
 No changes in this release.

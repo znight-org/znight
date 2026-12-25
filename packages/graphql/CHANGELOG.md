@@ -1,5 +1,23 @@
 # @znight/graphql
 
+## 0.9.3
+
+### Patch Changes
+
+- d085849: A GraphQL guard lets a field through only when it gives `true`, like HTTP and message guards: any other value is `FORBIDDEN`. The error of a subscription resolver that gives no event stream is masked and logged instead of showing the value it returned.
+- Updated dependencies [1e493a5]
+- Updated dependencies [afadd62]
+- Updated dependencies [49e8700]
+- Updated dependencies [49e8700]
+- Updated dependencies [1e493a5]
+- Updated dependencies [1e493a5]
+- Updated dependencies [d085849]
+- Updated dependencies [49e8700]
+  - @znight/compiler@0.9.3
+  - @znight/core@0.9.3
+  - @znight/http@0.9.3
+  - @znight/testing@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes

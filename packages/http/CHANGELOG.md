@@ -1,5 +1,20 @@
 # @znight/http
 
+## 0.9.3
+
+### Patch Changes
+
+- 49e8700: Accept Hono 5 and light-my-request 7 as peer dependencies, next to Hono 4 and light-my-request 6. `znight new` installs the new majors.
+- 1e493a5: Serve routes with guards, interceptors, `@Header` or CORS through the fast lane of the pipeline: same replies, with a third to a half less framework overhead per request.
+- 1e493a5: Start about 15 ms faster on Node.js: `node:http` and the `Response` check no longer load undici before an application needs it.
+- d085849: Requests cannot skip the path-scoped middleware or hooks of your own `app` or `instance` any more. A request target holding a `#` is answered `400` on every adapter, and the Hono adapter on Node.js routes the normalised URL, like on Bun, as soon as `app` has middleware or routes of its own. The Fastify instance created by `fastifyAdapter()` now has the `requestTimeout` of the other adapters (5 minutes) instead of none; set another one in `options`.
+- Updated dependencies [1e493a5]
+- Updated dependencies [afadd62]
+- Updated dependencies [49e8700]
+- Updated dependencies [49e8700]
+  - @znight/compiler@0.9.3
+  - @znight/core@0.9.3
+
 ## 0.9.2
 
 ### Patch Changes
