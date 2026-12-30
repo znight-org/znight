@@ -1,5 +1,5 @@
 ---
-description: What is planned for Znight without a date (a cache package, a Cloudflare Workers package, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
+description: What is planned for Znight without a date (a cache package, a build-time check of Cron Triggers, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
 ---
 
 # Roadmap

@@ -1,10 +1,11 @@
 import type { HeadConfig } from 'vitepress'
 
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type DefaultTheme, defineConfig } from 'vitepress'
 
+import { HOME_PAGE, type LlmsSection, llmsFiles } from './llms.ts'
 import { repositoryLinks } from './repository-links.ts'
 
 const GITHUB_URL = 'https://github.com/znight-org/znight'
@@ -75,7 +76,32 @@ export default defineConfig({
       // one URL per page for search engines (cleanUrls also serves `page.html`)
       head.push(['link', { rel: 'canonical', href: url }], ['meta', { property: 'og:url', content: url }])
     }
+    // for AI agents (https://llmstxt.org): the index of the site and the Markdown version of the page
+    head.push(['link', { rel: 'describedby', type: 'text/plain', href: absoluteUrl('llms.txt') }])
+    if (pageData.relativePath !== HOME_PAGE && pageData.isNotFound !== true) {
+      head.push(['link', { rel: 'alternate', type: 'text/markdown', href: absoluteUrl(pageData.relativePath) }])
+    }
     return head
+  },
+
+  buildEnd({ outDir, pages, rewrites }) {
+    const files = llmsFiles({
+      docsDir,
+      repoRoot,
+      githubUrl: GITHUB_URL,
+      site: absoluteUrl(''),
+      title: TITLE,
+      summary: DESCRIPTION,
+      notes: llmsNotes(),
+      sections: llmsSections(),
+      pages,
+      rewrites: rewrites.map,
+    })
+    for (const [path, content] of files) {
+      const file = join(outDir, path)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, content)
+    }
   },
 
   markdown: {
@@ -267,6 +293,43 @@ function sidebarReference(): DefaultTheme.SidebarItem[] {
       ],
     },
   ]
+}
+
+/** The sections of `llms.txt`: the sidebars, each page once. */
+function llmsSections(): LlmsSection[] {
+  const guide = sidebarGuide()
+  const project = guide.find(group => group.text === 'Project')?.items ?? []
+  const isProject = (link: string | undefined): boolean => project.some(page => page.link === link)
+  return [
+    ...guide
+      .filter(group => group.text !== 'Project')
+      .map(({ text = '', items = [] }) => ({ title: text, pages: items })),
+    { title: 'Packages', pages: sidebarPackages().flatMap(group => group.items ?? []) },
+    {
+      title: 'Reference',
+      pages: sidebarReference()
+        .flatMap(group => group.items ?? [])
+        .filter(page => !isProject(page.link)),
+    },
+    {
+      title: 'Project',
+      summary:
+        'About Znight itself: not needed to build an application, and left out of `llms-full.txt`. The architecture page is the specification of the framework (over 400 kB).',
+      pages: project,
+      full: false,
+    },
+  ]
+}
+
+/** What an agent gets wrong about Znight when it only knows NestJS. */
+function llmsNotes(): string {
+  return `This documentation describes version ${version}. The links below are Markdown pages; [llms-full.txt](${absoluteUrl('llms-full.txt')}) holds the guides, the package pages and the reference in one file.
+
+- Znight looks like NestJS but has **no modules**: a class with \`@Injectable()\` that is exported is found by the compiler and injected by its type, or by the interface it implements. Do not write \`@Module()\`, \`providers\` arrays or injection tokens for classes and interfaces.
+- Decorators are markers read at build time. There is no \`reflect-metadata\` and no \`emitDecoratorMetadata\`.
+- The compiler writes \`src/.znight/container.generated.ts\`, which exports \`createApplication()\`. Never edit or commit it: \`znight dev\`, \`znight build\` and \`znight generate\` rebuild it.
+- A wiring mistake fails the build with a \`ZNIGHTxxx\` code, a location and a hint: the [error codes](${absoluteUrl('reference/error-codes.md')}) page explains each one.
+- Packages are ESM only and run on Node.js 24+ or Bun 1.3+.`
 }
 
 function normalizeBase(value: string | undefined): string {
