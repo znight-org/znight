@@ -1,5 +1,9 @@
 # @znight/core
 
+## 0.9.7
+
+No changes in this release.
+
 ## 0.9.6
 
 No changes in this release.

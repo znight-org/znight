@@ -1,5 +1,11 @@
 # @znight/testing
 
+## 0.9.7
+
+### Patch Changes
+
+- @znight/core@0.9.7
+
 ## 0.9.6
 
 ### Patch Changes

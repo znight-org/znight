@@ -1,6 +1,6 @@
 {
   "name": "@znight/cloudflare",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Znight on Cloudflare Workers: the Worker entry, injectable bindings and waitUntil(), @Cron jobs run by Cron Triggers",
   "license": "MIT",
   "author": "Ugho STEPHAN",
