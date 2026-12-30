@@ -1,5 +1,5 @@
 ---
-description: "@znight/graphql - GraphQL on graphql-js 17 whose schema is derived from TypeScript types at build time, or read from SDL files and checked against the resolvers: loaders, subscriptions over SSE, route decisions and guards, and drivers such as GraphQL Yoga."
+description: "@znight/graphql - GraphQL on graphql-js 17 whose schema is derived from TypeScript types at build time, or read from SDL files and checked against the resolvers: loaders, subscriptions over SSE, route decisions and guards, and drivers for GraphQL Yoga and Apollo Server."
 ---
 
 # @znight/graphql <Badge type="tip" text="available" />
@@ -231,7 +231,7 @@ See [Protect fields](/guide/graphql#authorization).
 | `resultMappers` | `[]`                   | `GraphQLResultMapper`s ([errors as data](/guide/graphql#errors-as-data))    |
 | `exposeErrors`  | `false`                | Sends the messages of unexpected errors                                     |
 | `introspection` | off in production      | Off: introspection is rejected and suggestions are hidden                   |
-| `graphiql`      | on in development      | GraphiQL on `GET path`, for browsers                                        |
+| `graphiql`      | on in development      | GraphiQL, or the IDE of the driver, on `GET path`, for browsers             |
 | `limits`        | below                  | Request limits                                                              |
 | `documentCache` | `1000`                 | Parsed and validated documents kept                                         |
 | `subscriptions` | below                  | Caps and buffers, or `false`                                                |
@@ -263,14 +263,16 @@ import { yogaDriver } from '@znight/graphql/yoga'
 GraphQLPlugin.configure({ driver: yogaDriver({ plugins: [] }) }) // Envelop and Yoga plugins
 ```
 
-| Entry                  | Driver                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------- |
-| `@znight/graphql`      | The built-in transport; `GraphQLDriver` and `GraphQLEngine` to write your own       |
-| `@znight/graphql/yoga` | `yogaDriver()` and `yogaContext()`, for GraphQL Yoga 6 (`npm install graphql-yoga`) |
+| Entry                    | Driver                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `@znight/graphql`        | The built-in transport; `GraphQLDriver` and `GraphQLEngine` to write your own              |
+| `@znight/graphql/yoga`   | `yogaDriver()` and `yogaContext()`, for GraphQL Yoga 6 (`npm install graphql-yoga`)        |
+| `@znight/graphql/apollo` | `apolloDriver()` and `apolloContext()`, for Apollo Server 6 (`npm install @apollo/server`) |
 
-An Apollo Server driver will follow once Apollo accepts graphql-js 17.
+The Apollo driver has no subscriptions, because Apollo Server does not serve them over HTTP.
 `describeDriverConformance()` of `@znight/graphql/testing` runs the scenarios every driver passes. See
-[Choose a driver](/guide/graphql#drivers) and [Serve the schema with GraphQL Yoga](/guide/graphql#yoga).
+[Choose a driver](/guide/graphql#drivers), then serve the schema with [GraphQL Yoga](/guide/graphql#yoga) or
+[Apollo Server](/guide/graphql#apollo).
 
 ## Errors
 

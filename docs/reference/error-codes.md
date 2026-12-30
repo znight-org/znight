@@ -1504,6 +1504,8 @@ schema.
 | `yogaDriver()` given an option Znight owns                          | `yogaDriver(): the maskedErrors option of Yoga is not available with Znight`                                                                |
 | A Yoga plugin executing an operation instead of the engine          | `GraphQLPlugin: a Yoga plugin executed the operation instead of the Znight engine (useGraphQlJit?)` (runtime, an error result, logged once) |
 | `yogaContext(ctx)` for an operation the Yoga driver did not receive | `yogaContext(): the operation was not received by the Yoga driver` (runtime)                                                                |
+| `apolloDriver()` given an option Znight owns                        | `apolloDriver(): the introspection option of Apollo Server is not available with Znight`                                                    |
+| `apolloContext(ctx)` for an operation Apollo Server did not receive | `apolloContext(): the operation was not received by the Apollo driver` (runtime)                                                            |
 
 Metadata problems are collected and reported together, one per line (version, roots, type names
 and kinds, type references and positions, resolver bindings, union discriminators, scalars,

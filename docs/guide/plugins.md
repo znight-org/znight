@@ -341,7 +341,7 @@ interface GraphQLOperationEvent {
   readonly operationName: string | undefined // undefined: anonymous
   readonly documentId: string | undefined // SHA-256 (hex) of the query text
   readonly transport: 'http' | 'sse' | 'ws' | 'direct' // 'ws': reserved for graphql-ws
-  readonly driver: string // the GraphQL driver: 'builtin' (built-in transport, direct calls), 'yoga'...
+  readonly driver: string // the GraphQL driver: 'builtin' (built-in transport, direct calls), 'yoga', 'apollo'...
   readonly requestId: string
   readonly context: unknown // GraphQLContext
   readonly startTime: number

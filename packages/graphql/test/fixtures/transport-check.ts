@@ -4,8 +4,8 @@
  * a fixed list of requests (CSRF, negotiation, GET rules), and what GraphQL over SSE does with the
  * graphql-sse client (results, client disconnect) and on the wire (framing, heartbeats, shutdown).
  * Then the same audits against drivers (RFC 0009): `graphql-http`'s own handler on top of
- * `GraphQLEngine`, mounted as the driver's routes, and the Yoga driver, with operations and (Yoga)
- * GraphQL over SSE through them.
+ * `GraphQLEngine`, mounted as the driver's routes, the Yoga driver and the Apollo driver, with
+ * operations and (Yoga) GraphQL over SSE through them.
  */
 import type { HttpAdapter } from '@znight/http'
 import type { GraphQLDriver } from '../../src/index.ts'
@@ -18,6 +18,7 @@ import { nodeAdapter } from '@znight/http/node'
 import { auditServer } from 'graphql-http'
 import { createClient } from 'graphql-sse'
 
+import { apolloDriver } from '../../src/apollo.ts'
 import { yogaDriver } from '../../src/yoga.ts'
 import { graphqlHttpDriver } from '../support/graphql-http-driver.ts'
 import { observed, startLibrary } from '../support/library.ts'
@@ -173,7 +174,7 @@ async function audit(url: string): Promise<{ audits: number; notOk: string[] }> 
   }
 }
 
-/** The graphql-http driver on the engine: the audits, a query, and a resolver error (masked by the engine). */
+/** A driver (graphql-http's by default) on the engine: the audits, a query, and a resolver error (masked by the engine). */
 async function driver(
   adapter: () => HttpAdapter,
   create: () => GraphQLDriver = graphqlHttpDriver,
@@ -193,7 +194,7 @@ async function driver(
       hello: await post('{ hello }'),
       fail: await post('{ fail }'),
     }
-    if (app.graphql.engine.settings.subscriptions !== false && create !== graphqlHttpDriver) {
+    if (create === yogaDriver) {
       // the driver's own GraphQL over SSE, on the engine's streams
       result['framing'] = await readUntil(
         await sseRequest(app.url, 'subscription { countdown(from: 2) }'),
@@ -229,6 +230,8 @@ for (const [name, adapter] of ADAPTERS) {
       sse: await sse(adapter),
       driver: await driver(adapter),
       yoga: await driver(adapter, yogaDriver),
+      // the audits send no header for the CSRF prevention of Apollo Server, which refuses their GET
+      apollo: await driver(adapter, () => apolloDriver({ csrfPrevention: false })),
     }
   } finally {
     await app.stop()

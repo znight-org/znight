@@ -97,7 +97,7 @@ This page has three parts:
 | `@nestjs/graphql` (code first)                       | [`@znight/graphql`](/packages/graphql): the TypeScript types are the schema ([guide](/guide/graphql#nestjs))                             |
 | `@nestjs/graphql` (schema first, `typePaths`)        | [`@znight/graphql`](/packages/graphql) schema-first: the same `.graphql` files, resolvers bound by name ([below](#graphql-schema-first)) |
 | A Yoga/Envelop plugin turning exceptions into data   | `resultMappers` of `GraphQLPlugin`, per field ([errors as data](/guide/graphql#errors-as-data))                                          |
-| `driver: YogaDriver`, `ApolloDriver`                 | `GraphQLPlugin.configure({ driver: yogaDriver() })`; the built-in transport otherwise ([below](#graphql-drivers))                        |
+| `driver: YogaDriver`, `ApolloDriver`                 | `GraphQLPlugin.configure({ driver: yogaDriver() })` or `apolloDriver()` ([below](#graphql-drivers))                                      |
 | `express-session`, `@Session()`                      | Not included: signed cookies, and cookie sessions in the [Security guide](./security#csrf)                                               |
 
 ## Modules → flat DI {#modules-to-flat-di}
@@ -405,23 +405,25 @@ ignored with a warning, and `__resolveType`, which you replace by a `__typename`
 ## GraphQL drivers {#graphql-drivers}
 
 In NestJS, the driver owns the server and the execution. In Znight, it only owns the transport. You get a built-in
-one, over HTTP and SSE, or GraphQL Yoga with [`yogaDriver()`](./graphql#yoga).
+one, over HTTP and SSE, GraphQL Yoga with [`yogaDriver()`](./graphql#yoga), or Apollo Server with
+[`apolloDriver()`](./graphql#apollo).
 
-| NestJS (`@nestjs/graphql`)                                        | Znight                                                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GraphQLModule.forRoot<YogaDriverConfig>({ driver: YogaDriver })` | `GraphQLPlugin.configure({ driver: yogaDriver() })` (`@znight/graphql/yoga`)               |
-| `driver: ApolloDriver`                                            | The built-in transport. An Apollo driver is [planned](/roadmap)                            |
-| `driver: MercuriusDriver`                                         | The built-in transport on `fastifyAdapter()` (no Mercurius driver is planned)              |
-| `ApolloFederationDriver`, `YogaFederationDriver`                  | Not supported, [considered](/roadmap#considered)                                           |
-| `ApolloGatewayDriver`                                             | Not planned: run Apollo Router or Hive Gateway in front of Znight subgraphs                |
-| `plugins: [...]` (Envelop plugins of Yoga)                        | `yogaDriver({ plugins: [...] })`                                                           |
-| `graphiql: true`, `playground`                                    | `graphiql: true` on `GraphQLPlugin` (the driver's IDE)                                     |
-| `context: ({ req }) => ({ user: req.user })`                      | Request-scoped providers; `GraphQLContext.http`; Yoga's context through `yogaContext(ctx)` |
-| `formatError`, `maskedErrors`                                     | `errorMappers` and `exposeErrors`: the engine masks once, Yoga's masking is off            |
-| `subscriptions: { 'graphql-ws': true }`                           | SSE only. `graphql-ws` is [considered](/roadmap#considered)                                |
-| `transformSchema`, `buildSchemaOptions`                           | Not supported: the engine owns the schema                                                  |
-| `path`, `useGlobalPrefix`                                         | `path`; the `HttpPlugin` prefix always applies                                             |
-| Mercurius `jit`, `loaders`                                        | No JIT (a Yoga plugin replacing the execution is refused); `@Loader()`                     |
+| NestJS (`@nestjs/graphql`)                                        | Znight                                                                                    |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GraphQLModule.forRoot<YogaDriverConfig>({ driver: YogaDriver })` | `GraphQLPlugin.configure({ driver: yogaDriver() })` (`@znight/graphql/yoga`)              |
+| `driver: ApolloDriver`                                            | `GraphQLPlugin.configure({ driver: apolloDriver() })` (`@znight/graphql/apollo`)          |
+| `driver: MercuriusDriver`                                         | The built-in transport on `fastifyAdapter()` (no Mercurius driver is planned)             |
+| `ApolloFederationDriver`, `YogaFederationDriver`                  | Not supported, [considered](/roadmap#considered)                                          |
+| `ApolloGatewayDriver`                                             | Not planned: run Apollo Router or Hive Gateway in front of Znight subgraphs               |
+| `plugins: [...]` (Apollo Server, Envelop)                         | `apolloDriver({ plugins: [...] })`, `yogaDriver({ plugins: [...] })`                      |
+| `@Plugin()` classes (`ApolloServerPlugin`)                        | Plain Apollo Server plugins, given to `apolloDriver()`                                    |
+| `graphiql: true`, `playground`                                    | `graphiql: true` on `GraphQLPlugin` (the driver's IDE)                                    |
+| `context: ({ req }) => ({ user: req.user })`                      | Request-scoped providers; `GraphQLContext.http`; `yogaContext(ctx)`, `apolloContext(ctx)` |
+| `formatError`, `maskedErrors`                                     | `errorMappers` and `exposeErrors`; Apollo's `formatError` still runs, on masked errors    |
+| `subscriptions: { 'graphql-ws': true }`                           | SSE only, and not with Apollo. `graphql-ws` is [considered](/roadmap#considered)          |
+| `transformSchema`, `buildSchemaOptions`                           | Not supported: the engine owns the schema                                                 |
+| `path`, `useGlobalPrefix`                                         | `path`; the `HttpPlugin` prefix always applies                                            |
+| Mercurius `jit`, `loaders`                                        | No JIT (a Yoga plugin replacing the execution is refused); `@Loader()`                    |
 
 ## Application events {#application-events}
 

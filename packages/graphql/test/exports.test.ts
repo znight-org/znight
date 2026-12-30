@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import * as apollo from '../src/apollo.ts'
 import * as compiler from '../src/compiler/index.ts'
 import * as entry from '../src/index.ts'
 import * as testing from '../src/testing.ts'
@@ -135,23 +136,29 @@ it('exports the compiler extension and the testing helpers', () => {
   })
 })
 
-it('exports the Yoga driver from @znight/graphql/yoga (RFC 0009 §4.15)', () => {
-  expect(Object.keys(yoga).sort()).toEqual(['yogaContext', 'yogaDriver'])
-  const manifest = JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')) as {
-    exports: Record<string, unknown>
-    peerDependencies: Record<string, string>
-    peerDependenciesMeta: Record<string, { optional?: boolean }>
-    devDependencies: Record<string, string>
-  }
-  expect(manifest.exports['./yoga']).toEqual({
-    '@znight/source': './src/yoga.ts',
-    types: './dist/yoga.d.mts',
-    default: './dist/yoga.mjs',
+for (const [name, subpath, exported, peer, range] of [
+  ['Yoga', './yoga', yoga, 'graphql-yoga', /^\^6\./],
+  ['Apollo', './apollo', apollo, '@apollo/server', /^\^6\./],
+] as const) {
+  const entryName = subpath.slice(2)
+  it(`exports the ${name} driver from @znight/graphql/${entryName} (RFC 0009 §4.15)`, () => {
+    expect(Object.keys(exported).sort()).toEqual([`${entryName}Context`, `${entryName}Driver`])
+    const manifest = JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')) as {
+      exports: Record<string, unknown>
+      peerDependencies: Record<string, string>
+      peerDependenciesMeta: Record<string, { optional?: boolean }>
+      devDependencies: Record<string, string>
+    }
+    expect(manifest.exports[subpath]).toEqual({
+      '@znight/source': `./src/${entryName}.ts`,
+      types: `./dist/${entryName}.d.mts`,
+      default: `./dist/${entryName}.mjs`,
+    })
+    expect(manifest.peerDependencies[peer]).toMatch(range)
+    expect(manifest.peerDependenciesMeta[peer]).toEqual({ optional: true })
+    expect(manifest.devDependencies[peer]).toMatch(/^\d+\.\d+\.\d+$/)
   })
-  expect(manifest.peerDependencies['graphql-yoga']).toMatch(/^\^6\./)
-  expect(manifest.peerDependenciesMeta['graphql-yoga']).toEqual({ optional: true })
-  expect(manifest.devDependencies['graphql-yoga']).toMatch(/^\d+\.\d+\.\d+$/)
-})
+}
 
 it('names every decorator after the export the compiler resolves', () => {
   for (const identity of Object.keys(compiler.default.decorators)) {

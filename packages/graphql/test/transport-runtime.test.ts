@@ -2,8 +2,9 @@
  * Runs `fixtures/transport-check.ts` in a Node.js 24 process and a Bun process: the GraphQL
  * endpoint passes the graphql-http audits (GraphQL-over-HTTP draft) and serves GraphQL over SSE to
  * the graphql-sse client the same way on every adapter (node, fastify, express, hono, bun on Bun), over a real
- * socket, on both runtimes. The graphql-http handler mounted as a driver on the engine and the Yoga
- * driver (RFC 0009) pass the same audits; Yoga serves the engine's subscriptions over its own SSE.
+ * socket, on both runtimes. The graphql-http handler mounted as a driver on the engine, the Yoga
+ * driver and the Apollo driver (RFC 0009) pass the same audits; Yoga serves the engine's subscriptions
+ * over its own SSE.
  */
 import { fileURLToPath } from 'node:url'
 
@@ -18,6 +19,7 @@ interface AdapterResult {
   readonly sse: Record<string, unknown>
   readonly driver: { readonly audits: number; readonly notOk: readonly string[] } & Record<string, unknown>
   readonly yoga: { readonly audits: number; readonly notOk: readonly string[] } & Record<string, unknown>
+  readonly apollo: { readonly audits: number; readonly notOk: readonly string[] } & Record<string, unknown>
 }
 
 type Results = Record<string, AdapterResult>
@@ -111,6 +113,16 @@ for (const runtime of ['node', 'bun']) {
         { data: { countdown: 1 } },
       ])
       expect(reference.yoga['shutdown']).toEqual({ next: true, complete: true })
+      // the Apollo driver: no audit fails; Apollo Server answers 400 to request errors in
+      // application/json too, where the draft recommends 200
+      expect(reference.apollo.audits).toBeGreaterThanOrEqual(60)
+      expect(reference.apollo.notOk.map(audit => audit.split(':')[0])).toEqual([
+        '572B warn SHOULD use 200 status code on document parsing failure when accepting application/json',
+        'FDE2 warn SHOULD use 200 status code on document validation failure when accepting application/json',
+        '7B9B warn SHOULD use a status code of 200 on variable coercion failure when accepting application/json',
+      ])
+      expect(reference.apollo['hello']).toEqual(reference.driver['hello'])
+      expect(reference.apollo['fail']).toEqual(reference.driver['fail'])
       for (const [adapter, observed] of Object.entries(results)) {
         expect({ adapter, observed }).toEqual({ adapter, observed: reference })
       }

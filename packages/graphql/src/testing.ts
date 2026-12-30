@@ -5,7 +5,7 @@
  *   (`app.inject()`: guards, hooks, every adapter) or, without HTTP transport, through
  *   `GraphQLPlugin.execute()`;
  * - `subscribeOperation()` streams an operation over GraphQL over SSE in memory, or through
- *   `GraphQLPlugin.subscribe()` without HTTP transport;
+ *   `GraphQLPlugin.subscribe()` without HTTP transport or with a driver that has no event stream;
  * - `describeDriverConformance()` describes the conformance scenarios of a GraphQL driver (RFC 0009);
  * - `fakeLoader()` builds a `Loader<L>` whose `load` / `loadMany` are spies of the running test
  *   framework (`bun:test`, Vitest, Jest, or the built-in spy of `@znight/testing`).
@@ -21,6 +21,7 @@ import type { BatchLoad, BatchLoader, LoaderKey, LoaderValue } from './types.ts'
 
 import { parseSseStream } from '@znight/http'
 import { resolveMockFn } from '@znight/testing'
+import { getOperationAST, parse } from 'graphql'
 
 import { endpointOf, executorOf, type GraphQLPlugin } from './plugin.ts'
 
@@ -132,8 +133,9 @@ export async function executeOperation<TData = Record<string, unknown>>(
 
 /**
  * Starts an operation as a stream: GraphQL over SSE in memory (`app.injectStream()`: `POST` with
- * `accept: text/event-stream`), or `GraphQLPlugin.subscribe()` without HTTP transport (no HTTP
- * guards then). Resolves once the subscription is established: its source has started (a resolver
+ * `accept: text/event-stream`), or `GraphQLPlugin.subscribe()` without HTTP transport, or when the
+ * driver has no event stream (Apollo Server answers 406): no `HttpContext` nor headers then. Resolves
+ * once the subscription is established: its source has started (a resolver
  * written as an async generator has subscribed to the PubSub, when it subscribes before its first
  * `await`), so events published from then on
  * are received, even before the first `next()`.
@@ -152,11 +154,12 @@ export async function subscribeOperation<TData = Record<string, unknown>>(
   const body = operationBody(request, 'subscribeOperation()')
   const endpoint = endpointOf(plugin)
   const label = describeOperation(body.query)
-  if (endpoint === undefined) {
+  const direct = async (): Promise<OperationStream<TData>> => {
     const outcome = await executorOf(plugin).subscribe(body)
     if ('status' in outcome) return new SingleResult(outcome.status, {}, pick<TData>(outcome.result))
     return new Results<TData>(200, {}, directSource(outcome), label)
   }
+  if (endpoint === undefined) return direct()
   const response = await app.injectStream({
     method: 'POST',
     url: endpoint,
@@ -165,6 +168,10 @@ export async function subscribeOperation<TData = Record<string, unknown>>(
   })
   const type = response.headers['content-type']
   if (typeof type !== 'string' || !type.startsWith('text/event-stream')) {
+    if (response.status === 406 && plugin.engine.settings.subscriptions !== false && isSubscription(body)) {
+      await response.body.cancel()
+      return direct()
+    }
     const text = await new Response(response.body).text()
     return new SingleResult(response.status, response.headers, parseResult<TData>(text))
   }
@@ -286,6 +293,15 @@ function parseResult<TData>(body: string): OperationResult<TData> {
   const result = parsed as FormattedExecutionResult
   if (!('data' in result) && !Array.isArray(result.errors)) return {}
   return pick<TData>(result)
+}
+
+/** Whether the operation is a subscription: a query or a mutation may have run before a 406. */
+function isSubscription(request: GraphQLRequest): boolean {
+  try {
+    return getOperationAST(parse(request.query), request.operationName)?.operation === 'subscription'
+  } catch {
+    return false
+  }
 }
 
 function describeOperation(query: string): string {

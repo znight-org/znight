@@ -11,7 +11,7 @@
     "directory": "packages/graphql"
   },
   "bugs": "https://github.com/znight-org/znight/issues",
-  "keywords": ["znight", "graphql", "code-first", "dataloader", "subscriptions", "sse", "yoga"],
+  "keywords": ["znight", "graphql", "code-first", "dataloader", "subscriptions", "sse", "yoga", "apollo"],
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -38,6 +38,11 @@
       "types": "./dist/yoga.d.mts",
       "default": "./dist/yoga.mjs"
     },
+    "./apollo": {
+      "@znight/source": "./src/apollo.ts",
+      "types": "./dist/apollo.d.mts",
+      "default": "./dist/apollo.mjs"
+    },
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.mts",
@@ -59,10 +64,14 @@
     "@znight/http": "workspace:^",
     "@znight/compiler": "workspace:^",
     "@znight/testing": "workspace:^",
+    "@apollo/server": "^6.0.1",
     "graphql": "^17.0.2",
     "graphql-yoga": "^6.0.1"
   },
   "peerDependenciesMeta": {
+    "@apollo/server": {
+      "optional": true
+    },
     "@znight/compiler": {
       "optional": true
     },
@@ -74,6 +83,7 @@
     }
   },
   "devDependencies": {
+    "@apollo/server": "6.0.1",
     "@graphql-yoga/plugin-response-cache": "4.2.1",
     "@testcontainers/redis": "12.2.4",
     "@znight/compiler": "workspace:*",

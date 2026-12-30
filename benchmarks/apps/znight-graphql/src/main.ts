@@ -18,13 +18,15 @@ async function adapter(name = 'node'): Promise<HttpAdapter> {
   }
 }
 
-/** The GraphQL server named by `GRAPHQL_DRIVER`: the built-in transport (`undefined`) or GraphQL Yoga. */
+/** The GraphQL server named by `GRAPHQL_DRIVER`: the built-in transport (`undefined`), GraphQL Yoga or Apollo Server. */
 async function driver(name = 'builtin'): Promise<GraphQLDriver | undefined> {
   switch (name) {
     case 'builtin':
       return undefined
     case 'yoga':
       return (await import('@znight/graphql/yoga')).yogaDriver()
+    case 'apollo':
+      return (await import('@znight/graphql/apollo')).apolloDriver()
     default:
       throw new Error(`Unknown GraphQL driver '${name}'`)
   }

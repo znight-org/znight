@@ -1,5 +1,5 @@
 ---
-description: What is planned for Znight without a date (a cache package, the Apollo Server driver, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
+description: What is planned for Znight without a date (a cache package, a Cloudflare Workers package, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
 ---
 
 # Roadmap
@@ -16,11 +16,6 @@ they are implemented.
 
 A cache package: method results cached in shared stores, built on the interceptors. Its design is not written yet.
 Until then, use the [cache recipe](/guide/aop#cache). Its `CacheStore` interface lets you plug Redis in.
-
-### Apollo Server driver
-
-`@znight/graphql/apollo` will serve your GraphQL schema with Apollo Server, once Apollo accepts graphql-js 17. The
-engine and the GraphQL Yoga driver are already there ([RFC 0009](../rfcs/0009-graphql-drivers.md), milestone 3).
 
 ### `@znight/cloudflare`
 
@@ -86,6 +81,9 @@ to your tests.
 
 0.9.1 adds the `ignoredDirectives` option of schema-first GraphQL, and accepts the types of Bun's own modules
 (`SQL` from `bun`) as injection tokens.
+
+0.9.4 adds the [Apollo Server driver](/guide/graphql#apollo): `@znight/graphql/apollo` serves your GraphQL schema with
+Apollo Server 6, on every adapter ([RFC 0009](../rfcs/0009-graphql-drivers.md)).
 
 ### 0.8: more brokers, more secret stores {#v0-8}
 
@@ -173,7 +171,7 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0006](../rfcs/0006-http-cookies-sse.md)            | HTTP cookies and Server-Sent Events       | Implemented (0.1.0)                               |
 | [0007](../rfcs/0007-graphql-schema-first.md)        | Schema-first GraphQL                      | Implemented (0.2.1)                               |
 | [0008](../rfcs/0008-graphql-errors-as-data.md)      | Errors as data in `@znight/graphql`       | Implemented (0.2.1)                               |
-| [0009](../rfcs/0009-graphql-drivers.md)             | GraphQL drivers                           | Milestones 1 and 2 implemented (0.3.0), 3 planned |
+| [0009](../rfcs/0009-graphql-drivers.md)             | GraphQL drivers                           | Implemented (0.3.0), Apollo Server driver (0.9.4) |
 | [0010](../rfcs/0010-custom-parameter-decorators.md) | Custom parameter decorators               | Implemented (0.4.0)                               |
 | [0011](../rfcs/0011-application-events.md)          | Application events (`@znight/events`)     | Implemented (0.5.0)                               |
 | [0012](../rfcs/0012-messaging-pubsub.md)            | Pub/Sub driver (`@znight/messaging`)      | Implemented (0.7.3)                               |

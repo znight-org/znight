@@ -446,7 +446,8 @@ Two informative targets of [RFC 0005](../rfcs/0005-graphql.md), measured without
   `AbortController` per execution. It costs a few microseconds per operation on Node.js, much less on Bun.
   `@graphql-tools/executor` creates none. So Yoga against Znight + Yoga, or NestJS against Znight, also compares
   two executors, and the graphql-js application is not a floor for Yoga.
-- **Apollo Server is not measured**: it does not support graphql-js 17.
+- **Apollo Server is not in these results.** They were measured before Apollo Server supported graphql-js 17. The
+  benchmarks now include Znight with [`apolloDriver()`](/guide/graphql#apollo), for the next run.
 - **"n/a" cells.** The application cannot run on that runtime. The reason is given under the tables.
 - **Dependency injection projects are compiled with `tsc`.** A Znight application is normally built by Vite,
   which bundles the modules and strips the decorators. The dependency injection suite does not use that advantage.

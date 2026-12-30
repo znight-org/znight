@@ -619,7 +619,8 @@ function describeOperations(
       method: 'GET',
       url: '/graphql',
       query: { query: 'mutation { addBook(title: "Fetched") { id } }' },
-      headers: { 'x-user': 'editor' },
+      // past the CSRF prevention of Apollo Server, which refuses a GET without such a header (400)
+      headers: { 'x-user': 'editor', 'apollo-require-preflight': 'true' },
     })
     strictEqual(response.status, 405)
     strictEqual(response.headers['allow'], 'POST')
