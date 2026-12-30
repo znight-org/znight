@@ -297,6 +297,8 @@ Affects, Decision) and a row in `rfcs/README.md`. Implement it only once it is a
 ### Documentation site
 
 - Every page has a frontmatter `description` and appears in a sidebar of `docs/.vitepress/config.ts`.
+  The build makes `llms.txt`, `llms-full.txt` and a Markdown version of each page from them
+  (`docs/.vitepress/llms.ts`).
 - Link pages with absolute paths without extension (`/guide/scopes#rules-between-scopes`) and
   repository files with relative paths (`../../packages/core/src/errors.ts`, rewritten to GitHub).
 - A section documenting an API that is not implemented yet is marked
