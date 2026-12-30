@@ -302,7 +302,9 @@ export { Injectable as Service } from '@znight/core'
 - an interceptor without an `intercept()` method, or one that returns a promise for a synchronous method
   (in development);
 - a negative or `NaN` shutdown budget: use `Infinity` for no limit;
-- invalid options of the observability interceptors and metrics.
+- invalid options of the observability interceptors and metrics;
+- a route injecting `@Res()` with `bunAdapter()`: `Bun.serve()` has no response object. Return a `Response` or an
+  `HttpResponse`.
 
 ## ZNIGHT006: Missing required configuration value {#znight006}
 

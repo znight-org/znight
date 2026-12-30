@@ -40,7 +40,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 5. **Composable.** Each feature is a package made of marker decorators, a compiler extension
    (`@znight/<pkg>/compiler`, discovered through `package.json#znight`) and a runtime plugin
    (`XxxPlugin.configure()`). Install only what you use.
-6. **Adapter-agnostic.** HTTP on the built-in `node:http` server, Fastify, Express or Hono;
+6. **Adapter-agnostic.** HTTP on the built-in `node:http` server, `Bun.serve()`, Fastify, Express or Hono;
    messaging on RabbitMQ, SQS, Kafka, Pub/Sub, NATS JetStream, Azure Service Bus, Redis Streams or in
    memory. Same behaviour on every adapter, on Node.js and Bun. Integrations are optional peer
    dependencies behind subpath exports.
@@ -60,7 +60,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@znight/core`          | Container, application lifecycle, plugins, hooks, AOP (method interceptors), scopes, marker decorators, error catalogue                                                                                                  |
 | `@znight/compiler`      | Analysis, binding, validation, code generation; programmatic API, Vite plugin (`znight()`), Bun preload (`@znight/compiler/bun`)                                                                                         |
-| `@znight/http`          | Controllers, Standard Schema validation, guards, interceptors, uploads, streams, cookies, SSE, route decisions, CORS, security headers; `/node`, `/fastify`, `/express`, `/hono`                                         |
+| `@znight/http`          | Controllers, Standard Schema validation, guards, interceptors, uploads, streams, cookies, SSE, route decisions, CORS, security headers; `/node`, `/bun`, `/fastify`, `/express`, `/hono`                                 |
 | `@znight/openapi`       | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI, emitted by `znight openapi` (RFC 0002)                                                                                                     |
 | `@znight/messaging`     | Consumers, retries, dead letters; `/memory`, `/rabbitmq`, `/sqs`, `/kafka`, `/pubsub`, `/nats`, `/azure-service-bus`, `/redis` drivers, `/testing` conformance kit                                                       |
 | `@znight/schedule`      | `@Cron`, `@Interval`, `@Timeout`, `SchedulerRegistry`, lock stores, virtual clock for tests (RFC 0004)                                                                                                                   |
@@ -121,7 +121,7 @@ decision changes.
 | Lint and format       | Biome 2.6 (`biome.jsonc`); husky + lint-staged run `biome check --write` on staged files                                                                                                 |
 | Tests                 | `bun test` (`bun:test`); Testcontainers for broker integration tests                                                                                                                     |
 | Documentation         | VitePress 1.6 (`docs/`)                                                                                                                                                                  |
-| HTTP (optional peers) | built-in `node:http`, Fastify 5, Express 5, Hono 5 or 4 (+ `@hono/node-server` on Node.js)                                                                                               |
+| HTTP (optional peers) | built-in `node:http` and `Bun.serve()`, Fastify 5, Express 5, Hono 5 or 4 (+ `@hono/node-server` on Node.js)                                                                             |
 | Validation            | any Standard Schema library (Zod 4 in the examples, Valibot, ArkType...)                                                                                                                 |
 | Messaging (peers)     | `amqplib`, `@aws-sdk/client-sqs`, `@platformatic/kafka`, `@google-cloud/pubsub`, `@nats-io/jetstream` + `@nats-io/transport-node`, `@azure/service-bus` (+ `@azure/identity`), `ioredis` |
 | Observability         | `pino`, `@opentelemetry/api`; optional `prom-client`, `pino-pretty`                                                                                                                      |

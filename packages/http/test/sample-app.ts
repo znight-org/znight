@@ -686,7 +686,16 @@ export class MiscController {
   }
 }
 
-const misc = controller(t('MiscController'), '/misc', [
+/** A `@Res()` route (refused at boot by `bunAdapter()`, which has no native response). */
+const raw = route('raw', '/raw', (c: MiscController, ctx) => c.raw(ctx, ctx.response), {
+  rawResponse: true,
+  params: [
+    { index: 0, source: 'context' },
+    { index: 1, source: 'response' },
+  ],
+})
+
+const miscRoutes = [
   route('rest', '/files/*', (c: MiscController, ctx) => c.rest(ctx), { params: [{ index: 0, source: 'context' }] }),
   route('method', '/any', (c: MiscController, ctx) => c.method(ctx), {
     method: 'ALL',
@@ -697,13 +706,6 @@ const misc = controller(t('MiscController'), '/misc', [
   route('head', '/head', (c: MiscController, ctx) => c.head(ctx), {
     method: 'HEAD',
     params: [{ index: 0, source: 'context' }],
-  }),
-  route('raw', '/raw', (c: MiscController, ctx) => c.raw(ctx, ctx.response), {
-    rawResponse: true,
-    params: [
-      { index: 0, source: 'context' },
-      { index: 1, source: 'response' },
-    ],
   }),
   route('requestId', '/request-id', (c: MiscController, ctx) => c.requestId(ctx), {
     params: [{ index: 0, source: 'context' }],
@@ -734,7 +736,7 @@ const misc = controller(t('MiscController'), '/misc', [
     },
   ),
   route('me', '/items/me/static', (c: MiscController) => c.me()),
-])
+]
 
 // -------------------------------------------------------------------------------------------------
 // Metadata
@@ -743,8 +745,9 @@ const misc = controller(t('MiscController'), '/misc', [
 const HTTP_CONTEXT = '@znight/http#HttpContext'
 const REQUEST_ID = '@znight/http#RequestId'
 
-/** The sample application metadata. */
-export function sampleMetadata(): ZnightMetadata {
+/** The sample application metadata, for an adapter (by name). */
+export function sampleMetadata(adapter: string): ZnightMetadata {
+  const misc = controller(t('MiscController'), '/misc', adapter === 'bun' ? miscRoutes : [...miscRoutes, raw])
   return metadata(
     {
       [t('UsersController')]: provider(UsersController),

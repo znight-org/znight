@@ -17,7 +17,7 @@ batching per execution and subscriptions over Server-Sent Events. The design is
 - **DI everywhere.** Resolvers, guards, loaders and error mappers are providers, bound and
   scope-checked by the compiler. Request-scoped providers work in resolvers as in controllers.
 - **One transport for every adapter.** The endpoint is a route of `HttpPlugin`: built-in server,
-  Fastify, Express and Hono, on Node.js and Bun, through the same pipeline as controllers.
+  Fastify, Express, Hono and `Bun.serve()`, on Node.js and Bun, through the same pipeline as controllers.
 - **One access-control vocabulary.** The route decorators of `@znight/http` (`createRouteDecorator`,
   with required groups) apply to resolvers, and one guard class can protect routes and fields.
 
@@ -892,7 +892,7 @@ only, and queries and mutations get one JSON body. The stream is RFC 0006's `Htt
 ends the source, a stream closed by the shutdown ends without `complete`, and past
 `subscriptions.maxActive` a new subscription is 503. An asynchronous query whose client leaves is
 aborted (graphql-js `abortSignal`). The endpoint passes the `serverAudits()` of `graphql-http` on
-the four adapters, on Node.js and Bun.
+every adapter, on Node.js and Bun.
 
 Adapters need nothing specific. With Express, do not mount `express.json()` before Znight routes
 (the body would be consumed). In tests, `TestApp.inject()` runs queries and mutations through every
@@ -1007,7 +1007,7 @@ export function graphqlHttpDriver(): GraphQLDriver {
 
 `executeOperation()` and `subscribeOperation()` of `@znight/graphql/testing` send their requests to
 the driver's routes like to the built-in endpoint. The repository's tests run the `graphql-http`
-audits against the driver above and the Yoga driver on the four adapters, on Node.js and Bun.
+audits against the driver above and the Yoga driver on every adapter, on Node.js and Bun.
 
 ### GraphQL Yoga
 
@@ -1061,7 +1061,7 @@ GraphQLPlugin.configure({ driver: yogaDriver({ plugins: [usePersistedOperations(
   (an Envelop plugin's hook, Yoga itself) is logged once by Znight and masked like the engine masks
   one: `Unexpected error.` with code `INTERNAL_SERVER_ERROR` (its message with `exposeErrors`), a
   500 for a request error.
-- **The Fetch bridge.** On `honoAdapter()` the native Web `Request` is handed to Yoga as is (a `GET`,
+- **The Fetch bridge.** On `honoAdapter()` and `bunAdapter()` the native Web `Request` is handed to Yoga as is (a `GET`,
   or a body with a `content-length` within the limit); otherwise a `Request` of Yoga's own Fetch API
   (`yoga.fetchAPI.Request`) is built from `HttpContext` with the body read by `ctx.rawBody()`, so
   a body past `http.bodyLimit` is `HttpPlugin`'s 413 on every adapter. Yoga's `Response` is

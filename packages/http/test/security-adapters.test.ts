@@ -37,7 +37,7 @@ for (const adapter of ADAPTERS) {
     beforeAll(async () => {
       status = new StatusPlugin()
       app = await createApp(
-        securityMetadata(),
+        securityMetadata(adapter.name),
         { ...securityOptions(), adapter: adapter.create() },
         { plugins: [status] },
       )
@@ -201,7 +201,7 @@ for (const adapter of ADAPTERS) {
             expect(hooked.headers['referrer-policy']).toBe('same-origin')
           })
 
-          it('are not added to @Res() raw replies', async () => {
+          it.skipIf(adapter.name === 'bun')('are not added to @Res() raw replies', async () => {
             const res = await send({ method: 'GET', url: '/api/site/raw', headers: { origin: APP } })
             expect(res.status).toBe(299)
             expect(res.body).toBe('raw')

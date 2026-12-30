@@ -193,7 +193,7 @@ export function wsTransport(options: WsTransportOptions = {}): WebSocketTranspor
         throw new ZnightError(
           ErrorCode.WebSocketTransportUnavailable,
           `wsTransport() completes node:http upgrades, not ${native.kind} upgrades`,
-          { hints: ['Use bunTransport() with honoAdapter() on Bun'] },
+          { hints: ['Use bunTransport() with bunAdapter(), or honoAdapter() on Bun'] },
         )
       }
       const wss = await serverOf()

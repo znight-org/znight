@@ -16,7 +16,7 @@ import {
   lazyState,
   streamLog,
 } from './files-app.ts'
-import { ADAPTERS, createApp, type Send, sleep, type TestApp, TRANSPORTS } from './helpers.ts'
+import { ADAPTERS, createApp, ON_BUN, type Send, sleep, type TestApp, TRANSPORTS } from './helpers.ts'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 
 function form(entries: Record<string, string | File | readonly (string | File)[]>): FormData {
@@ -38,8 +38,8 @@ function rawMultipart(boundary: string, parts: readonly string[]): string {
 
 let dir: FilesDir
 
-/** Whether the Hono adapter serves with `Bun.serve()` (tests running on Bun). */
-const BUN_SERVE = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
+/** The adapters serving with `Bun.serve()` (tests running on Bun). */
+const BUN_SERVE: ReadonlySet<string> = new Set(ON_BUN ? ['hono', 'bun'] : [])
 
 beforeAll(() => {
   dir = createFilesDir()
@@ -69,7 +69,7 @@ for (const adapter of ADAPTERS) {
           send = transport.create(app.http)
         })
         /** Whether streamed bodies reach the client chunked: `Bun.serve()` ignores their `Content-Length`. */
-        const chunkedStreams = adapter.name === 'hono' && transport.name === 'fetch' && BUN_SERVE
+        const chunkedStreams = BUN_SERVE.has(adapter.name) && transport.name === 'fetch'
 
         describe('uploads', () => {
           it('injects the file and the validated text fields', async () => {
@@ -552,7 +552,7 @@ for (const adapter of ADAPTERS) {
       const port = app.http.address?.port as number
       let received = false
       const request = http.get({ host: '127.0.0.1', port, path: '/lazy/endless' }, response => {
-        const length = adapter.name === 'hono' && BUN_SERVE ? undefined : String(1024 * 1024 * 1024)
+        const length = BUN_SERVE.has(adapter.name) ? undefined : String(1024 * 1024 * 1024)
         expect(response.headers['content-length']).toBe(length as string)
         response.once('data', () => {
           received = true

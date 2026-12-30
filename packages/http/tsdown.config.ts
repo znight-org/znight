@@ -5,6 +5,7 @@ export default defineConfig({
     index: 'src/index.ts',
     path: 'src/path.ts',
     node: 'src/adapters/node.ts',
+    bun: 'src/adapters/bun.ts',
     fastify: 'src/adapters/fastify.ts',
     express: 'src/adapters/express.ts',
     hono: 'src/adapters/hono.ts',

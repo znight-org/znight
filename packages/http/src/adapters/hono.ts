@@ -23,22 +23,24 @@ import type { AdapterUpgrades, UpgradeHandlerOptions } from '../upgrade.ts'
 
 import { type Context, type ExecutionContext, Hono, type Next } from 'hono'
 
-import { BadRequestException } from '../exceptions.ts'
 import { toHonoPath } from '../path.ts'
 import { discardStream } from '../stream.ts'
-import { isWebSocketUpgrade } from '../upgrade.ts'
 import { isBun, isWorkers } from '../utils.ts'
-import { ConnectionTracker, closeServer, nodeBodyStream, onResponseAbort, readNodeBody } from './node-io.ts'
 import {
-  bufferInjectStream,
-  exceedsDeclaredLength,
-  injectFetchStream,
-  payloadTooLarge,
-  readWebStream,
-  serverAddress,
-  webBodyStream,
-} from './shared.ts'
-import { bunWebSocketOption, FetchUpgradeRequest, NodeUpgrades, refusalResponse } from './upgrade-io.ts'
+  BunListener,
+  type BunServeOptions,
+  type BunServer,
+  bunRuntime,
+  fetchHeaders,
+  isFramed,
+  observedStream,
+  pathAndQuery,
+  pathOf,
+  readFramedBody,
+} from './bun-io.ts'
+import { ConnectionTracker, closeServer, nodeBodyStream, onResponseAbort, readNodeBody } from './node-io.ts'
+import { bufferInjectStream, injectFetchStream, readWebStream, serverAddress, webBodyStream } from './shared.ts'
+import { NodeUpgrades } from './upgrade-io.ts'
 
 /** Options of {@link honoAdapter}. */
 export interface HonoAdapterOptions {
@@ -54,21 +56,8 @@ export interface HonoAdapterOptions {
   readonly serveOptions?: HonoServeOptions
 }
 
-/**
- * Options of `Bun.serve()` (see the Bun documentation; Bun types are not required). Defaults set by
- * the adapter: `maxRequestBodySize` unlimited (Znight enforces `bodyLimit` / `@BodyLimit` itself)
- * and Bun's `idleTimeout` (10 s), lifted while a streamed response is sent.
- */
-export interface HonoServeOptions {
-  /** Seconds a connection may stay idle (`0`: never closed). Default: 10. */
-  readonly idleTimeout?: number
-  /** Request bodies above this size are refused by Bun (413). Default: unlimited. */
-  readonly maxRequestBodySize?: number
-  /** TLS options (`{ key, cert }`). */
-  readonly tls?: unknown
-  /** Any other `Bun.serve()` option. */
-  readonly [option: string]: unknown
-}
+/** Options of `Bun.serve()` (see {@link BunServeOptions}). */
+export type HonoServeOptions = BunServeOptions
 
 /** The Hono adapter. */
 export interface HonoAdapter extends HttpAdapter {
@@ -118,27 +107,6 @@ export function honoAdapter(options: HonoAdapterOptions = {}): HonoAdapter {
   return new HonoHttpAdapter(options)
 }
 
-/** The parts of a Bun server used here (Bun types are not available to the package sources). */
-interface BunServer {
-  readonly port: number
-  readonly hostname: string
-  stop(closeActiveConnections?: boolean): Promise<void> | void
-  requestIP?(request: Request): { readonly address: string } | null
-  /** Idle timeout of one request, in seconds (`0`: none). */
-  timeout?(request: Request, seconds: number): void
-}
-
-interface BunRuntime {
-  serve(
-    options: HonoServeOptions & {
-      port: number
-      hostname: string
-      fetch: (request: Request, server: BunServer) => Response | undefined | Promise<Response | undefined>
-      websocket?: unknown
-    },
-  ): BunServer
-}
-
 /**
  * The upgrade capability of the Hono adapter (RFC 0003): `Bun.serve()` upgrades on Bun (checked in
  * the fetch handler before Hono routing), `node:http` upgrades of `@hono/node-server` on Node.js.
@@ -153,9 +121,6 @@ class HonoUpgrades implements AdapterUpgrades {
     this.node.enable(options)
   }
 }
-
-/** Default `idleTimeout` of `Bun.serve()`, in seconds. */
-const BUN_IDLE_TIMEOUT = 10
 
 /**
  * A streamed response body built for a request of `Bun.serve()` (see `#bunStream`); with middleware,
@@ -238,15 +203,13 @@ class HonoHttpAdapter implements HonoAdapter {
   #contexts = false
   /** The client addresses given to {@link fetch}, by request. */
   #addresses: WeakMap<Request, string> | undefined
-  #bun: BunServer | undefined
+  #bun: BunListener | undefined
   /**
    * Streamed bodies of `Bun.serve()` replies (with middleware) neither taken by `#bunFetch` nor ended
    * (see {@link BunBody}): while there is none, `#bunFetch` returns responses untouched (reading
    * `response.body` would turn a text body into a stream that Bun then sends as one).
    */
   #pendingBodies = 0
-  /** Idle timeout of the `Bun.serve()` server, in seconds (`0`: none). */
-  #idleTimeout = BUN_IDLE_TIMEOUT
   #node: Server | undefined
   #tracker: ConnectionTracker | undefined
   #closing: Promise<void> | undefined
@@ -346,7 +309,7 @@ class HonoHttpAdapter implements HonoAdapter {
 
   /** Whether the request of `c` was received by the `Bun.serve()` server of the adapter. */
   #servedByBun(c: Context): boolean {
-    return this.#bun !== undefined && c.env === this.#bun
+    return this.#bun !== undefined && c.env === this.#bun.server
   }
 
   /**
@@ -391,7 +354,11 @@ class HonoHttpAdapter implements HonoAdapter {
    * (idle timeout, native blob: see {@link #bunSend}).
    */
   #bunStream(c: Context, reply: AdapterReply, middleware: boolean): Response {
-    const reader = (reply.body as ReadableStream<Uint8Array>).getReader()
+    if (c.req.raw.signal.aborted) {
+      // the client left before the reply was ready: Bun 1.3 would neither read nor cancel the stream
+      discardStream(reply.body as ReadableStream<Uint8Array>)
+      return toResponse(c, { ...reply, body: null }, middleware)
+    }
     const served = new BunBody(
       reply.blob,
       middleware
@@ -400,30 +367,7 @@ class HonoHttpAdapter implements HonoAdapter {
           }
         : undefined,
     )
-    const body = new ReadableStream<Uint8Array>(
-      {
-        async pull(controller) {
-          let result: Awaited<ReturnType<typeof reader.read>>
-          try {
-            result = await reader.read()
-          } catch (error) {
-            served.end()
-            throw error
-          }
-          if (result.done) {
-            served.end() // before closing: Bun ignores timeout() once the response is complete
-            controller.close()
-            return
-          }
-          controller.enqueue(result.value)
-        },
-        cancel(reason) {
-          served.end()
-          return reader.cancel(reason)
-        },
-      },
-      { highWaterMark: 0 },
-    )
+    const body = observedStream(reply.body as ReadableStream<Uint8Array>, () => served.end())
     const response = toResponse(c, { ...reply, body }, middleware)
     if (!middleware) {
       // nothing else handles the request (see the fetch handler given to Bun.serve()): Bun sends this
@@ -466,43 +410,10 @@ class HonoHttpAdapter implements HonoAdapter {
       setImmediate(() => discardStream(body))
       return native
     }
-    const server = this.#bun
-    const idleTimeout = this.#idleTimeout
-    if (idleTimeout > 0 && !served.ended && typeof server?.timeout === 'function') {
-      // the idle timeout of Bun.serve() also cuts a response whose stream pauses (SSE, slow producers):
-      // lift it while the stream is sent, then restore it for the keep-alive connection (a body that
-      // already ended would never restore it)
-      server.timeout(request, 0)
-      served.onEnd(() => {
-        try {
-          server.timeout?.(request, idleTimeout)
-        } catch {
-          // the connection is gone
-        }
-      })
-    }
+    // a body that already ended would never restore the idle timeout
+    const restore = served.ended ? undefined : this.#bun?.liftIdleTimeout(request)
+    if (restore !== undefined) served.onEnd(restore)
     return response
-  }
-
-  /**
-   * A WebSocket upgrade of a gateway path received by `Bun.serve()`, run before Hono routing:
-   * `undefined` for any other request; otherwise the refusal, or `undefined` once upgraded.
-   */
-  #bunUpgrade(
-    options: UpgradeHandlerOptions,
-    request: Request,
-    server: BunServer,
-  ): Promise<Response | undefined> | undefined {
-    const upgrade = request.headers.get('upgrade')
-    if (upgrade === null || !isWebSocketUpgrade({ upgrade })) return undefined
-    const url = pathAndQuery(request.url)
-    if (!options.match(pathOf(url))) return undefined
-    const address = server.requestIP?.(request)?.address ?? undefined
-    const adapterRequest = new FetchUpgradeRequest(request, url, fetchHeaders(request.headers), address)
-    return options.handle(adapterRequest, { kind: 'bun', request, server }).then(
-      reply => (reply === undefined ? undefined : refusalResponse(reply)),
-      () => new Response(null, { status: 500 }),
-    )
   }
 
   async listen(port: number, host: string): Promise<HttpServerAddress> {
@@ -514,25 +425,13 @@ class HonoHttpAdapter implements HonoAdapter {
     }
     this.#prepare()
     this.#closing = undefined
-    const bun = (globalThis as { Bun?: BunRuntime }).Bun
-    if (isBun() && bun !== undefined) {
-      const options = this.#serveOptions
-      this.#idleTimeout = typeof options.idleTimeout === 'number' ? options.idleTimeout : BUN_IDLE_TIMEOUT
-      const upgrades = this.upgrades.options
-      const server = bun.serve({
-        // Znight enforces the body limits (route @BodyLimit, plugin bodyLimit): not Bun's 128 MiB default
-        maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-        ...options,
-        ...(upgrades === undefined ? {} : { websocket: bunWebSocketOption(upgrades.bunWebSocket) }),
-        port,
-        hostname: host,
+    const bun = bunRuntime()
+    if (bun !== undefined) {
+      this.#bun = new BunListener(bun, this.#serveOptions, this.upgrades.options, port, host, (request, server) =>
         // without middleware, the response of a Znight route is the one Bun sends (no wrapper needed)
-        fetch: (request, server) =>
-          (upgrades === undefined ? undefined : this.#bunUpgrade(upgrades, request, server)) ??
-          (this.#middleware() ? this.#bunFetch(request, server) : this.app.fetch(request, server)),
-      })
-      this.#bun = server
-      return serverAddress(server.hostname, server.port)
+        this.#middleware() ? this.#bunFetch(request, server) : this.app.fetch(request, server),
+      )
+      return serverAddress(this.#bun.server.hostname, this.#bun.server.port)
     }
     let nodeServer: typeof import('@hono/node-server')
     try {
@@ -561,15 +460,7 @@ class HonoHttpAdapter implements HonoAdapter {
   }
 
   close(options: AdapterCloseOptions = {}): Promise<void> {
-    const bun = this.#bun
-    if (bun !== undefined) {
-      if (options.force === true) {
-        this.#closing = Promise.resolve(bun.stop(true))
-      } else {
-        this.#closing ??= Promise.resolve(bun.stop(false))
-      }
-      return this.#closing
-    }
+    if (this.#bun !== undefined) return this.#bun.close(options.force === true)
     const server = this.#node
     const tracker = this.#tracker
     if (server === undefined || tracker === undefined) return Promise.resolve()
@@ -622,7 +513,7 @@ class HonoAdapterRequest implements AdapterRequest {
    */
   constructor(
     c: Context,
-    bun: BunServer | undefined,
+    bun: BunListener | undefined,
     middleware: boolean,
     executionContext: FetchExecutionContext | undefined,
     givenAddress: string | undefined,
@@ -637,7 +528,7 @@ class HonoAdapterRequest implements AdapterRequest {
       // Bun.serve(): only the normalised URL is known; the address is asked now (Bun no longer knows
       // it once the response is sent)
       const url = request.url
-      const address = bun.requestIP?.(request)?.address ?? undefined
+      const address = bun.addressOf(request)
       this.url = pathAndQuery(url)
       this.rawTarget = false
       this.headers = fetchHeaders(request.headers)
@@ -667,19 +558,11 @@ class HonoAdapterRequest implements AdapterRequest {
     if (this.#body === undefined) {
       const http1 = this.#http1
       if (http1 !== undefined) this.#body = readNodeBody(http1, limit)
-      else if (this.#bun && this.#framed()) this.#body = readFramedBody(this.raw, limit, this.headers['content-length'])
+      else if (this.#bun && isFramed(this.raw, this.headers))
+        this.#body = readFramedBody(this.raw, limit, this.headers['content-length'])
       else this.#body = readWebStream(() => this.raw.body, limit, this.headers['content-length'])
     }
     return this.#body
-  }
-
-  /**
-   * Whether the whole body can be read at once from `Bun.serve()`: its length is declared (the
-   * HTTP parser then reads no more) and nothing read it yet.
-   */
-  #framed(): boolean {
-    const headers = this.headers
-    return headers['content-length'] !== undefined && headers['transfer-encoding'] === undefined && !this.raw.bodyUsed
   }
 
   streamBody(limit: number): ReadableStream<Uint8Array> {
@@ -724,34 +607,6 @@ function executionContext(c: Context): FetchExecutionContext | undefined {
   }
 }
 
-/** The headers of a Fetch request: lower-case names, repeated headers joined (`Headers` semantics). */
-function fetchHeaders(source: Headers): Record<string, string> {
-  const headers: Record<string, string> = {}
-  // forEach: no iterator nor entry array per header
-  source.forEach((value, name) => {
-    headers[name] = value
-  })
-  return headers
-}
-
-/**
- * Reads at once (`request.bytes()`, no stream) the body of a request received by `Bun.serve()`
- * whose `content-length` is declared: Bun reads exactly that many bytes, so checking the declared
- * length enforces `limit`. Failures are those of {@link readWebStream}: 413 above `limit`, 400 when
- * the client aborts.
- */
-async function readFramedBody(request: Request, limit: number, contentLength: string | undefined): Promise<Uint8Array> {
-  if (exceedsDeclaredLength(contentLength, limit)) throw payloadTooLarge(limit)
-  let bytes: Uint8Array
-  try {
-    bytes = await request.bytes()
-  } catch (error) {
-    throw new BadRequestException('Failed to read the request body', undefined, { cause: error })
-  }
-  if (bytes.byteLength > limit) throw payloadTooLarge(limit)
-  return bytes
-}
-
 /**
  * The headers of a Node.js request when none is repeated: then they hold the values of its Fetch
  * `Headers` (Node.js keeps the first of some repeated headers where `Headers` join them all).
@@ -784,18 +639,6 @@ function nodeOutgoing(c: Context): NodeOutgoing | undefined {
 function nodeIncoming(c: Context): NodeIncoming | undefined {
   const incoming = (c.env as { incoming?: Partial<NodeIncoming> } | undefined)?.incoming
   return typeof incoming?.httpVersionMajor === 'number' ? (incoming as NodeIncoming) : undefined
-}
-
-function pathAndQuery(url: string): string {
-  if (url.startsWith('/')) return url
-  const scheme = url.indexOf('://')
-  const start = url.indexOf('/', scheme === -1 ? 0 : scheme + 3)
-  return start === -1 ? '/' : url.slice(start)
-}
-
-function pathOf(url: string): string {
-  const query = url.indexOf('?')
-  return query === -1 ? url : url.slice(0, query)
 }
 
 function remoteAddress(c: Context): string | undefined {

@@ -8,6 +8,7 @@ import type { InjectRequest, InjectResponse } from '../../src/index.ts'
 
 import { Application, silentLogger } from '@znight/core'
 
+import { bunAdapter } from '../../src/adapters/bun.ts'
 import { expressAdapter } from '../../src/adapters/express.ts'
 import { fastifyAdapter } from '../../src/adapters/fastify.ts'
 import { honoAdapter } from '../../src/adapters/hono.ts'
@@ -78,13 +79,19 @@ function observe(response: InjectResponse): Observed {
   return { status: response.status, body: response.body, headers }
 }
 
-const ADAPTERS = { node: nodeAdapter, fastify: fastifyAdapter, express: expressAdapter, hono: honoAdapter }
+const ADAPTERS = {
+  node: nodeAdapter,
+  fastify: fastifyAdapter,
+  express: expressAdapter,
+  hono: honoAdapter,
+  ...('Bun' in globalThis ? { bun: bunAdapter } : {}),
+}
 
 const results: Record<string, { network: Observed[]; inject: Observed[] }> = {}
 for (const [name, create] of Object.entries(ADAPTERS)) {
   const http = HttpPlugin.configure({ ...securityOptions(), adapter: create(), port: 0, host: '127.0.0.1' })
   const app = await Application.create({
-    metadata: securityMetadata(),
+    metadata: securityMetadata(name),
     plugins: [http, new StatusPlugin()],
     logger: silentLogger,
     shutdown: { signals: false },

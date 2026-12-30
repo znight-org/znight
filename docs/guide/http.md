@@ -50,6 +50,8 @@ Your routes behave the same on every adapter, so you can change your mind later.
 - **Built-in `node:http`**, the default: no dependency, and enough for most APIs.
 - **Fastify, Express**: when you have middleware, plugins or an instance to reuse.
 - **Hono**: the same, and it runs on `Bun.serve()` on Bun.
+- **Bun**: `bunAdapter()` serves with `Bun.serve()` directly, without dependency. The fastest choice when you only
+  run on Bun.
 
 The [adapters table](/packages/http#adapters) lists what each one adds.
 

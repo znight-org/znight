@@ -6,6 +6,7 @@
  */
 import { fileURLToPath } from 'node:url'
 
+import { adapterNames } from './helpers.ts'
 import { describe, expect, it } from 'bun:test'
 
 const SCRIPT = fileURLToPath(new URL('./fixtures/upgrade-abort-check.ts', import.meta.url))
@@ -43,7 +44,7 @@ for (const runtime of ['node', 'bun']) {
   describe(`${runtime} runtime`, () => {
     it('aborts ctx.signal when the client leaves during a WebSocket handshake, never after', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
-      expect(results).toEqual({ node: EXPECTED, fastify: EXPECTED, express: EXPECTED, hono: EXPECTED })
+      expect(results).toEqual(Object.fromEntries(adapterNames(runtime).map(name => [name, EXPECTED])))
     }, 60_000)
   })
 }

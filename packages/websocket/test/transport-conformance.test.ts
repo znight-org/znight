@@ -9,6 +9,7 @@ import type { SocketEvents, TransportSocket, WebSocketTransport } from '../src/i
 
 import { Application, silentLogger } from '@znight/core'
 import { HttpPlugin } from '@znight/http'
+import { bunAdapter } from '@znight/http/bun'
 import { honoAdapter } from '@znight/http/hono'
 import { nodeAdapter } from '@znight/http/node'
 
@@ -179,7 +180,8 @@ const metadata: ZnightMetadata = {
 const transports: [string, () => Promise<Harness>][] = [
   ['memory', () => Promise.resolve(memoryHarness())],
   ['ws', () => networkHarness(wsTransport(), nodeAdapter())],
-  ['bun', () => networkHarness(bunTransport(), honoAdapter())],
+  ['bun, on honoAdapter()', () => networkHarness(bunTransport(), honoAdapter())],
+  ['bun, on bunAdapter()', () => networkHarness(bunTransport(), bunAdapter())],
 ]
 
 describe.each(transports)('transport conformance: %s', (_name, create) => {

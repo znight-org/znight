@@ -7,6 +7,7 @@ import type { HttpAdapter } from '../../src/index.ts'
 
 import { Application, silentLogger } from '@znight/core'
 
+import { bunAdapter } from '../../src/adapters/bun.ts'
 import { expressAdapter } from '../../src/adapters/express.ts'
 import { fastifyAdapter } from '../../src/adapters/fastify.ts'
 import { honoAdapter } from '../../src/adapters/hono.ts'
@@ -31,11 +32,12 @@ async function check(adapter: HttpAdapter): Promise<unknown> {
   }
 }
 
-const adapters = [
+const adapters: readonly (readonly [string, () => HttpAdapter])[] = [
   ['node', () => nodeAdapter()],
   ['fastify', () => fastifyAdapter()],
   ['express', () => expressAdapter()],
   ['hono', () => honoAdapter()],
-] as const
+  ...('Bun' in globalThis ? [['bun', () => bunAdapter()] as const] : []),
+]
 const outcomes = await Promise.all(adapters.map(([, create]) => check(create())))
 process.stdout.write(JSON.stringify(Object.fromEntries(adapters.map(([name], index) => [name, outcomes[index]]))))

@@ -15,7 +15,7 @@ for (const adapter of ADAPTERS) {
     const events: HttpRequestEvent[] = []
 
     beforeAll(async () => {
-      app = await createApp(sampleMetadata(), { ...sampleOptions(), adapter: adapter.create() })
+      app = await createApp(sampleMetadata(adapter.name), { ...sampleOptions(), adapter: adapter.create() })
       app.app.hooks.wrap('http:request', async (event, next) => {
         event.responseHeaders['x-hooked'] = '1'
         await next()
@@ -397,7 +397,7 @@ for (const adapter of ADAPTERS) {
             expect(res.json()).toEqual({ statusCode: 500, error: 'Internal Server Error' })
           })
 
-          it('lets handlers write the native response with @Res()', async () => {
+          it.skipIf(adapter.name === 'bun')('lets handlers write the native response with @Res()', async () => {
             const res = await send({ method: 'GET', url: '/misc/raw' })
             expect(res.status).toBe(299)
             expect(res.body).toBe(`raw ${adapter.name}`)

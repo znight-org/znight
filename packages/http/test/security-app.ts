@@ -80,8 +80,17 @@ export class SiteController {
 
 const context = [{ index: 0, source: 'context' as const }]
 
-/** The application metadata (every route decides the required `access` group). */
-export function securityMetadata(): ZnightMetadata {
+/** A `@Res()` route (refused at boot by `bunAdapter()`, which has no native response). */
+const raw = route('raw', '/raw', (c: SiteController, ctx) => c.raw(ctx, ctx.response), {
+  rawResponse: true,
+  params: [
+    { index: 0, source: 'context' },
+    { index: 1, source: 'response' },
+  ],
+})
+
+/** The application metadata, for an adapter by name (every route decides the required `access` group). */
+export function securityMetadata(adapter: string): ZnightMetadata {
   const meta = metadata({ [t('SiteController')]: provider(SiteController), [t('KeyGuard')]: provider(KeyGuard) }, [
     controller(
       t('SiteController'),
@@ -103,13 +112,7 @@ export function securityMetadata(): ZnightMetadata {
         route('client', '/client', (c: SiteController, ctx) => c.client(ctx), { params: context }),
         route('redirect', '/redirect', (c: SiteController) => c.redirect()),
         route('exposed', '/exposed', (c: SiteController) => c.exposed()),
-        route('raw', '/raw', (c: SiteController, ctx) => c.raw(ctx, ctx.response), {
-          rawResponse: true,
-          params: [
-            { index: 0, source: 'context' },
-            { index: 1, source: 'response' },
-          ],
-        }),
+        ...(adapter === 'bun' ? [] : [raw]),
       ],
       { meta: { open: true } },
     ),

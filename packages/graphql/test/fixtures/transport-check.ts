@@ -10,6 +10,7 @@
 import type { HttpAdapter } from '@znight/http'
 import type { GraphQLDriver } from '../../src/index.ts'
 
+import { bunAdapter } from '@znight/http/bun'
 import { expressAdapter } from '@znight/http/express'
 import { fastifyAdapter } from '@znight/http/fastify'
 import { honoAdapter } from '@znight/http/hono'
@@ -26,6 +27,7 @@ const ADAPTERS: readonly [string, () => HttpAdapter][] = [
   ['fastify', () => fastifyAdapter()],
   ['express', () => expressAdapter()],
   ['hono', () => honoAdapter()],
+  ...('Bun' in globalThis ? [['bun', () => bunAdapter()] as [string, () => HttpAdapter]] : []),
 ]
 
 const QUERY = JSON.stringify({ query: '{ hello }' })
