@@ -1,12 +1,12 @@
 ---
-description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS and error handling on Node.js, Fastify, Express or Hono."
+description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS and error handling on Node.js, Bun, Fastify, Express or Hono."
 ---
 
 # @znight/http <Badge type="tip" text="available" />
 
 HTTP controllers for Znight. The compiler analyses your routes, and the adapter of your choice serves
-them: the built-in `node:http` server, Fastify, Express or Hono. Every adapter behaves the same, on
-Node.js 24+ and Bun 1.3+.
+them: the built-in `node:http` server, `Bun.serve()`, Fastify, Express or Hono. Every adapter behaves the
+same, on Node.js 24+ and Bun 1.3+.
 
 ```sh
 npm install @znight/core @znight/http zod
@@ -48,6 +48,7 @@ of `HttpContext`, how to write an adapter.
 | Import                 | What it provides                                                                        |
 | ---------------------- | --------------------------------------------------------------------------------------- |
 | `@znight/http`         | Decorators, `HttpPlugin`, `HttpResponse`, exceptions, `nodeAdapter()` (built-in server) |
+| `@znight/http/bun`     | `bunAdapter()` (Bun only, no dependency)                                                |
 | `@znight/http/fastify` | `fastifyAdapter()` (peer: `fastify`)                                                    |
 | `@znight/http/express` | `expressAdapter()` (peer: `express`)                                                    |
 | `@znight/http/hono`    | `honoAdapter()` (peers: `hono`, `@hono/node-server` on Node.js)                         |
@@ -75,8 +76,9 @@ How to write controllers: [Controllers and routes](/guide/http#controllers).
 
 ::: warning Routes match the raw path
 Dot segments are not resolved: `/files/a/../b` gives `ctx.params['*'] = 'a/../b'`. Never build a file
-path from a parameter without the `root` option of `HttpResponse.file()`. One exception: the Hono adapter
-routes the normalised URL on Bun, and on Node.js when your `app` has middleware or routes of its own.
+path from a parameter without the `root` option of `HttpResponse.file()`. Two exceptions route the
+normalised URL: the Bun and Hono adapters on Bun, and the Hono adapter on Node.js when your `app` has
+middleware or routes of its own.
 
 A request target holding a `#` is answered with a `400`.
 :::
@@ -507,7 +509,7 @@ See [The request pipeline](/guide/http#pipeline): what runs before and after you
 
 | Option              | Default               | Description                                                                                 |
 | ------------------- | --------------------- | ------------------------------------------------------------------------------------------- |
-| `adapter`           | `nodeAdapter()`       | `fastifyAdapter()`, `expressAdapter()`, `honoAdapter()`...                                  |
+| `adapter`           | `nodeAdapter()`       | `bunAdapter()`, `fastifyAdapter()`, `expressAdapter()`, `honoAdapter()`...                  |
 | `port`, `host`      | `3000`, `0.0.0.0`     | Listening address (`port: 0`: a free port)                                                  |
 | `prefix`            | —                     | Path prefix for every route (`/api`)                                                        |
 | `guards`            | `[]`                  | Global guards (classes or instances)                                                        |
@@ -551,6 +553,7 @@ implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns
 | Adapter                                     | Peer dependencies           | Notes                                                |
 | ------------------------------------------- | --------------------------- | ---------------------------------------------------- |
 | `nodeAdapter()` (`@znight/http`)            | none                        | The built-in `node:http` server; also works on Bun   |
+| `bunAdapter()` (`@znight/http/bun`)         | none                        | `Bun.serve()` directly; Bun only, no `@Res()`        |
 | `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | Takes [your own instance](#fastify-instance)         |
 | `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes        |
 | `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun, `@hono/node-server` on Node.js |

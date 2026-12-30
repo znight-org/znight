@@ -16,9 +16,9 @@ backpressure, heartbeats and a graceful shutdown. Like every Znight feature, gat
   (`kind: 'client'`, so a guard calling an auth service with it stops, and may let the
   `AbortError` propagate without an error log) and the handshake is not completed; once the connection is open, its close no longer touches that signal (use
   `conn.signal`).
-- One server, every adapter: `node`, `fastify`, `express` and `hono` on Node.js and Bun. The `ws`
+- One server, every adapter: `node`, `fastify`, `express` and `hono` on Node.js and Bun, `bun` on Bun. The `ws`
   transport serves `node:http` servers (Bun ships its own `ws`); Bun's native WebSocket serves
-  `honoAdapter()` on `Bun.serve()`.
+  `bunAdapter()`, and `honoAdapter()` on Bun.
 - A tiny wire protocol for `events` gateways (JSON `{ event, data?, id? }`), and `raw` gateways for
   anything else.
 

@@ -422,7 +422,7 @@ export class HttpPlugin implements Plugin {
   /**
    * Sends a request in memory and resolves at the response headers, the body being read as it is
    * produced (`body`). Cancelling `body` (or aborting `signal`) disconnects the client. Requires an
-   * adapter implementing `injectStream()` (the four built-in ones do).
+   * adapter implementing `injectStream()` (the built-in ones do).
    */
   injectStream(request: InjectStreamOptions): Promise<InjectStreamResponse> {
     try {
@@ -434,7 +434,11 @@ export class HttpPlugin implements Plugin {
         throw new ZnightError(
           ErrorCode.LifecycleFailed,
           `HttpPlugin: the ${adapter.name} adapter does not implement injectStream()`,
-          { hints: ['Use a built-in adapter (node, fastify, express, hono) or implement HttpAdapter.injectStream()'] },
+          {
+            hints: [
+              'Use a built-in adapter (node, fastify, express, hono, bun) or implement HttpAdapter.injectStream()',
+            ],
+          },
         )
       }
       const sent = { ...request, method: request.method ?? 'GET' }
@@ -603,7 +607,7 @@ export class HttpPlugin implements Plugin {
         throw new ZnightError(
           ErrorCode.WebSocketTransportUnavailable,
           `HttpPlugin: the ${adapter.name} adapter cannot serve WebSocket upgrade routes`,
-          { hints: ['Use a built-in adapter (node, fastify, express, hono) or implement HttpAdapter.upgrades'] },
+          { hints: ['Use a built-in adapter (node, fastify, express, hono, bun) or implement HttpAdapter.upgrades'] },
         )
       }
       const found = upgradeTable
@@ -1028,6 +1032,13 @@ function buildRegistrations(
             },
           )
         }
+      }
+      if (options.adapter.nativeResponse === false && route.params.some(param => param?.source === 'response')) {
+        throw new ZnightError(
+          ErrorCode.InvalidDecorator,
+          `HttpPlugin: ${where} injects the native response with @Res(), which the ${options.adapter.name} adapter does not have`,
+          { hints: ['Return a Response or an HttpResponse from the handler, or set headers with @Ctx()'] },
+        )
       }
       let path: RoutePath
       try {

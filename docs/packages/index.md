@@ -27,12 +27,12 @@ Every application needs these. `znight new` installs them for you.
 
 ## APIs
 
-| Package                            | What it gives you                                                        | Guide                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| [`@znight/http`](./http)           | Controllers on `node:http`, Fastify, Express or Hono; guards, files, SSE | [Controllers and routes](/guide/http), [Security](/guide/security) |
-| [`@znight/openapi`](./openapi)     | OpenAPI 3.1 documents generated at build time; Scalar or Swagger UI      | [OpenAPI](/guide/openapi)                                          |
-| [`@znight/graphql`](./graphql)     | GraphQL from TypeScript types or SDL files, checked at build time        | [GraphQL](/guide/graphql)                                          |
-| [`@znight/websocket`](./websocket) | WebSocket gateways on the HTTP server: validated events, rooms           | [WebSockets](/guide/websockets)                                    |
+| Package                            | What it gives you                                                             | Guide                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`@znight/http`](./http)           | Controllers on `node:http`, Bun, Fastify, Express or Hono; guards, files, SSE | [Controllers and routes](/guide/http), [Security](/guide/security) |
+| [`@znight/openapi`](./openapi)     | OpenAPI 3.1 documents generated at build time; Scalar or Swagger UI           | [OpenAPI](/guide/openapi)                                          |
+| [`@znight/graphql`](./graphql)     | GraphQL from TypeScript types or SDL files, checked at build time             | [GraphQL](/guide/graphql)                                          |
+| [`@znight/websocket`](./websocket) | WebSocket gateways on the HTTP server: validated events, rooms                | [WebSockets](/guide/websockets)                                    |
 
 ## Messages and background work
 

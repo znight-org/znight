@@ -37,7 +37,7 @@ function callSoon(listener: () => void): () => void {
  * Calls `listener` once when `signal` aborts (on the next microtask when it already did); returns
  * the function removing it.
  */
-function onSignalAbort(signal: AbortSignal | undefined, listener: () => void): () => void {
+export function onSignalAbort(signal: AbortSignal | undefined, listener: () => void): () => void {
   if (signal === undefined) return NOTHING
   if (signal.aborted) return callSoon(listener)
   const aborted = (): void => listener()

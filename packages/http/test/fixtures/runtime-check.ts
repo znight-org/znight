@@ -8,6 +8,7 @@ import type { HttpAdapter, HttpContext, HttpRouteDefinition, InjectRequest } fro
 import { Application, silentLogger, type ZnightMetadata } from '@znight/core'
 import { z } from 'zod'
 
+import { bunAdapter } from '../../src/adapters/bun.ts'
 import { expressAdapter } from '../../src/adapters/express.ts'
 import { fastifyAdapter } from '../../src/adapters/fastify.ts'
 import { honoAdapter } from '../../src/adapters/hono.ts'
@@ -127,7 +128,13 @@ const REQUESTS: readonly InjectRequest[] = [
   { method: 'GET', url: '/nope' },
 ]
 
-const ADAPTERS = { node: nodeAdapter, fastify: fastifyAdapter, express: expressAdapter, hono: honoAdapter }
+const ADAPTERS = {
+  node: nodeAdapter,
+  fastify: fastifyAdapter,
+  express: expressAdapter,
+  hono: honoAdapter,
+  ...('Bun' in globalThis ? { bun: bunAdapter } : {}),
+}
 
 interface Observed {
   readonly status: number

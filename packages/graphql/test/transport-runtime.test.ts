@@ -1,7 +1,7 @@
 /**
  * Runs `fixtures/transport-check.ts` in a Node.js 24 process and a Bun process: the GraphQL
  * endpoint passes the graphql-http audits (GraphQL-over-HTTP draft) and serves GraphQL over SSE to
- * the graphql-sse client the same way on every adapter (node, fastify, express, hono), over a real
+ * the graphql-sse client the same way on every adapter (node, fastify, express, hono, bun on Bun), over a real
  * socket, on both runtimes. The graphql-http handler mounted as a driver on the engine, the Yoga
  * driver and the Apollo driver (RFC 0009) pass the same audits; Yoga serves the engine's subscriptions
  * over its own SSE.
@@ -50,7 +50,13 @@ for (const runtime of ['node', 'bun']) {
     it('passes the GraphQL-over-HTTP audits and serves GraphQL over SSE on every adapter', async () => {
       const results = await started(runtime)
       outcomes[runtime] = results
-      expect(Object.keys(results)).toEqual(['node', 'fastify', 'express', 'hono'])
+      expect(Object.keys(results)).toEqual([
+        'node',
+        'fastify',
+        'express',
+        'hono',
+        ...(runtime === 'bun' ? ['bun'] : []),
+      ])
       const reference = results['node'] as AdapterResult
       expect(reference.audits).toBeGreaterThanOrEqual(60)
       expect(reference.notOk).toEqual([])
@@ -127,6 +133,7 @@ for (const runtime of ['node', 'bun']) {
 describe('Node.js and Bun', () => {
   it('give the same results', () => {
     if (outcomes['node'] === undefined || outcomes['bun'] === undefined) return
-    expect(outcomes['bun']).toEqual(outcomes['node'])
+    const { bun: _bun, ...bun } = outcomes['bun'] // the Bun adapter only listens on Bun
+    expect(bun).toEqual(outcomes['node'])
   })
 })
