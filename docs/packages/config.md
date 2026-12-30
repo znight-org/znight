@@ -2,7 +2,7 @@
 description: "@znight/config - typed configuration classes loaded from environment variables, .env files, JSON/YAML files, Vault, AWS Secrets Manager, Google Cloud Secret Manager, Azure Key Vault or OCI Vault, validated at boot."
 ---
 
-# @znight/config <Badge type="tip" text="available" />
+# @znight/config <Badge type="tip" text="since 0.1.0" />
 
 Typed configuration for Znight. You declare configuration **classes**, and the compiler records their
 fields, types and defaults. At boot, `ConfigPlugin` loads the values from your sources, validates

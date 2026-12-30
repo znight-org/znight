@@ -2,7 +2,7 @@
 description: "@znight/events - in-process application events: listeners found and checked at build time, inline in the publisher's scope or detached, with ordering, error reporting and graceful shutdown."
 ---
 
-# @znight/events <Badge type="tip" text="available" />
+# @znight/events <Badge type="tip" text="since 0.5.0" />
 
 In-process application events. An event is an instance of a class, and the compiler finds its listeners from the
 type of their parameter.

@@ -63,7 +63,8 @@ If `znight` reports that `dist/cli.mjs` is missing, run `bun run build` again fr
 
 ```txt
 packages/   the published packages: core, compiler, http, openapi, messaging, schedule, graphql,
-            websocket, events, cache, config, observability, testing, cli (sources in src/, tests in test/)
+            websocket, events, cache, config, observability, cloudflare, testing, cli
+            (sources in src/, tests in test/)
 examples/   runnable example applications, with their tests
 benchmarks/ performance benchmarks against NestJS and others, run by hand (not in CI)
 tests/      repository-wide tests: package boundaries, golden test of the examples, release scripts

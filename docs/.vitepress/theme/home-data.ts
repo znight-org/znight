@@ -78,13 +78,13 @@ export const PACKAGES: readonly HomePackage[] = [
   {
     name: 'http',
     text: 'Controllers, Standard Schema validation, guards, access decisions, files and streams',
-    tags: ['node:http · Fastify · Express · Hono', 'cookies · SSE · uploads · CORS'],
+    tags: ['node:http · Bun · Fastify · Express · Hono', 'cookies · SSE · uploads · CORS'],
     icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   },
   {
     name: 'graphql',
     text: 'A schema derived from your types or SDL files checked against your resolvers',
-    tags: ['code-first · schema-first', 'loaders · SSE subscriptions', 'Yoga driver'],
+    tags: ['code-first · schema-first', 'loaders · SSE subscriptions', 'Yoga · Apollo drivers'],
     icon: '<path d="M12 2.5 20.5 7.25v9.5L12 21.5l-8.5-4.75v-9.5z"/><path d="M12 2.5 3.5 16.75h17z"/>',
   },
   {
@@ -112,6 +112,12 @@ export const PACKAGES: readonly HomePackage[] = [
     icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   },
   {
+    name: 'cache',
+    text: 'Results of methods kept in typed caches, their keys checked at build time',
+    tags: ['@Cacheable · @CacheEvict', 'memory store'],
+    icon: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.66 3.58 3 8 3s8-1.34 8-3v-13"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>',
+  },
+  {
     name: 'openapi',
     text: 'An OpenAPI 3.1 document built from your controllers at compile time',
     tags: ['Scalar · Swagger UI', 'znight openapi'],
@@ -128,6 +134,12 @@ export const PACKAGES: readonly HomePackage[] = [
     text: 'Logs, metrics and traces on every request, message and job',
     tags: ['Pino', 'Prometheus', 'OpenTelemetry'],
     icon: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  },
+  {
+    name: 'cloudflare',
+    text: 'The same application on Cloudflare Workers, with its bindings and scheduled jobs',
+    tags: ['bindings · waitUntil()', 'Cron Triggers'],
+    icon: '<path d="M17.5 19H7a5 5 0 1 1 1.3-9.83A6 6 0 0 1 19.9 11 4 4 0 0 1 17.5 19z"/>',
   },
   {
     name: 'testing',

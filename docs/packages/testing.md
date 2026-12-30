@@ -2,7 +2,7 @@
 description: "@znight/testing - TestBed with auto-mocked dependencies for unit tests and TestApp for in-memory end-to-end tests, with Vitest, Jest or bun:test."
 ---
 
-# @znight/testing <Badge type="tip" text="available" />
+# @znight/testing <Badge type="tip" text="since 0.1.0" />
 
 Two tools to test a Znight application:
 

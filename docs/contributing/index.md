@@ -67,12 +67,13 @@ znight/
 │  ├─ openapi/        # decorators, compiler extension, OpenApiPlugin (Scalar, Swagger UI), build-time emit
 │  ├─ messaging/      # decorators, compiler extension, MessagingPlugin, drivers
 │  ├─ schedule/       # decorators, compiler extension, SchedulePlugin, distributed locks
-│  ├─ graphql/        # decorators, compiler extension (code-first, schema-first), GraphQLPlugin, engine, Yoga driver
+│  ├─ graphql/        # decorators, compiler extension (code-first, schema-first), GraphQLPlugin, engine, Yoga and Apollo drivers
 │  ├─ websocket/      # decorators, compiler extension, WebSocketPlugin, ws and Bun transports
 │  ├─ events/         # @OnEvent, compiler extension, EventsPlugin, EventPublisher
 │  ├─ cache/          # createCache, @Cacheable, @CacheEvict, compiler extension, CachePlugin, memory store
 │  ├─ config/         # decorators, compiler extension, ConfigPlugin, loaders
 │  ├─ observability/  # logger (pino), metrics (prom-client), tracing (OpenTelemetry)
+│  ├─ cloudflare/     # createWorker(), CloudflarePlugin, WorkerContext (no compiler extension)
 │  ├─ testing/        # TestBed, TestApp, mock helpers
 │  └─ cli/            # the znight binary
 ├─ examples/          # runnable applications with their tests: rest-api, secure-api, storefront-api,

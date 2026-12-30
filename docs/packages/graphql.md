@@ -2,7 +2,7 @@
 description: "@znight/graphql - GraphQL on graphql-js 17 whose schema is derived from TypeScript types at build time, or read from SDL files and checked against the resolvers: loaders, subscriptions over SSE, route decisions and guards, and drivers for GraphQL Yoga and Apollo Server."
 ---
 
-# @znight/graphql <Badge type="tip" text="available" />
+# @znight/graphql <Badge type="tip" text="since 0.2.0" />
 
 GraphQL where **your TypeScript types are the schema**. You write resolvers as providers. The compiler
 follows the types of their signatures and derives the schema at build time, with descriptions from your

@@ -2,7 +2,7 @@
 description: "@znight/cloudflare - run a Znight application on Cloudflare Workers: createWorker for requests and Cron Triggers, CloudflarePlugin and WorkerContext for the bindings and waitUntil."
 ---
 
-# @znight/cloudflare <Badge type="tip" text="available" />
+# @znight/cloudflare <Badge type="tip" text="since 0.9.4" />
 
 Runs a Znight application on [Cloudflare Workers](https://developers.cloudflare.com/workers/): the entry of the Worker,
 its bindings in your providers, and your `@Cron()` jobs run by Cron Triggers.

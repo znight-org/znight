@@ -58,12 +58,12 @@ It then writes the `createApplication()` function that your `main.ts` calls.
 
 ![Build time: @znight/compiler (Vite plugin, CLI or Bun preload) reads your decorated classes and generates the metadata module src/.znight/container.generated.ts; ZNIGHT errors fail the build. Run time: main.ts calls its createApplication({ plugins }), where the @znight/core container runs the generated factories in order and plugins such as HttpPlugin add the runtime features](/diagrams/overview.svg)
 
-| Piece                                                                     | Role                                                                                     |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [`@znight/compiler`](/packages/compiler)                                  | Reads your code and generates the container. Build time only.                            |
-| [`@znight/core`](/packages/core)                                          | Runs the generated container: scopes, lifecycle, plugins, hooks.                         |
-| [Feature packages](/packages/)                                            | HTTP, OpenAPI, GraphQL, WebSocket, messaging, events, scheduling, config, observability. |
-| [`@znight/testing`](/packages/testing) and [`@znight/cli`](/packages/cli) | Tests, scaffolding and the development loop.                                             |
+| Piece                                                                     | Role                                                                                                                  |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [`@znight/compiler`](/packages/compiler)                                  | Reads your code and generates the container. Build time only.                                                         |
+| [`@znight/core`](/packages/core)                                          | Runs the generated container: scopes, lifecycle, plugins, hooks.                                                      |
+| [Feature packages](/packages/)                                            | HTTP, OpenAPI, GraphQL, WebSocket, messaging, events, scheduling, caching, config, observability, Cloudflare Workers. |
+| [`@znight/testing`](/packages/testing) and [`@znight/cli`](/packages/cli) | Tests, scaffolding and the development loop.                                                                          |
 
 Install only the feature packages you use. Each one brings its decorators, the compiler support that
 checks them, and a plugin that you list in `createApplication({ plugins })`.

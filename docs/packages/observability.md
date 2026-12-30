@@ -2,7 +2,7 @@
 description: "@znight/observability - structured logging with Pino, Prometheus metrics and OpenTelemetry tracing, wired into HTTP requests, message deliveries, scheduled runs, GraphQL operations, WebSocket messages and application events."
 ---
 
-# @znight/observability <Badge type="tip" text="available" />
+# @znight/observability <Badge type="tip" text="since 0.1.0" />
 
 Logs, metrics and traces for everything your application does: HTTP requests, message deliveries,
 scheduled runs, GraphQL operations, WebSocket messages and application events. Add the plugin, and they

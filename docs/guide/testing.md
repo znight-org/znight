@@ -391,13 +391,27 @@ job with `app.get(SchedulerRegistry).trigger(name)`.
 
 The [Scheduling guide](/guide/scheduling#testing) has more, including jobs that never settle.
 
-### WebSockets, GraphQL and events
+### Cached methods
 
-| To test            | Use                                                                                     | Guide                                   |
-| ------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
-| WebSockets         | `app.connect(path)`                                                                     | [WebSockets](/guide/websockets#testing) |
-| GraphQL            | `executeOperation(app, { query })`, `subscribeOperation()` of `@znight/graphql/testing` | [GraphQL](/guide/graphql#testing)       |
-| Application events | `recordEvents(app)` of `@znight/events/testing`                                         | [Events](/guide/events#testing)         |
+`TestBed` creates a class without its interceptors, so a [`@Cacheable()` method](./caching) runs each time.
+
+With `TestApp`, the cache works as in production. A test can then receive a value that another one has cached. Clear
+the cache between the two:
+
+```ts
+import { CacheManager } from '@znight/cache'
+
+afterEach(() => app.get(CacheManager).clear(UserById))
+```
+
+### WebSockets, GraphQL, events and Workers {#websockets-graphql-and-events}
+
+| To test            | Use                                                                                     | Guide                                                 |
+| ------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| WebSockets         | `app.connect(path)`                                                                     | [WebSockets](/guide/websockets#testing)               |
+| GraphQL            | `executeOperation(app, { query })`, `subscribeOperation()` of `@znight/graphql/testing` | [GraphQL](/guide/graphql#testing)                     |
+| Application events | `recordEvents(app)` of `@znight/events/testing`                                         | [Events](/guide/events#testing)                       |
+| Cloudflare Workers | `CloudflarePlugin.configure({ env })`, with your own bindings                           | [Cloudflare Workers](/guide/cloudflare-workers#tests) |
 
 ## Testing interceptors and plugins
 

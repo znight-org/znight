@@ -2,25 +2,25 @@
 
 Design documents for significant changes. Each RFC is discussed before implementation.
 
-| RFC                                           | Title                                     | Status                                                                                             |
-| --------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [0001](./0001-security.md)                    | Security (route decisions, CORS, headers) | Implemented (0.1.0)                                                                                |
-| [0002](./0002-openapi.md)                     | `@znight/openapi`                         | Implemented (0.1.0)                                                                                |
-| [0003](./0003-websocket.md)                   | `@znight/websocket`                       | Implemented (0.6.0)                                                                                |
-| [0004](./0004-schedule.md)                    | `@znight/schedule`                        | Implemented (0.1.0)                                                                                |
-| [0005](./0005-graphql.md)                     | `@znight/graphql`                         | Implemented (0.2.0)                                                                                |
-| [0006](./0006-http-cookies-sse.md)            | HTTP cookies and Server-Sent Events       | Implemented (0.1.0)                                                                                |
-| [0007](./0007-graphql-schema-first.md)        | Schema-first GraphQL (`@znight/graphql`)  | Implemented (0.2.1)                                                                                |
-| [0008](./0008-graphql-errors-as-data.md)      | Errors as data in `@znight/graphql`       | Implemented (0.2.1)                                                                                |
-| [0009](./0009-graphql-drivers.md)             | GraphQL drivers (`@znight/graphql`)       | Implemented (M1–M2 in 0.3.0, M3 in 0.9.4)                                                          |
-| [0010](./0010-custom-parameter-decorators.md) | Custom parameter decorators               | Implemented (0.4.0)                                                                                |
-| [0011](./0011-application-events.md)          | Application events (`@znight/events`)     | Implemented (0.5.0)                                                                                |
-| [0012](./0012-messaging-pubsub.md)            | Pub/Sub driver (`@znight/messaging`)      | Implemented (0.7.3) |
-| [0013](./0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0) |
+| RFC                                           | Title                                     | Status                                                  |
+| --------------------------------------------- | ----------------------------------------- | ------------------------------------------------------- |
+| [0001](./0001-security.md)                    | Security (route decisions, CORS, headers) | Implemented (0.1.0)                                     |
+| [0002](./0002-openapi.md)                     | `@znight/openapi`                         | Implemented (0.1.0)                                     |
+| [0003](./0003-websocket.md)                   | `@znight/websocket`                       | Implemented (0.6.0)                                     |
+| [0004](./0004-schedule.md)                    | `@znight/schedule`                        | Implemented (0.1.0)                                     |
+| [0005](./0005-graphql.md)                     | `@znight/graphql`                         | Implemented (0.2.0)                                     |
+| [0006](./0006-http-cookies-sse.md)            | HTTP cookies and Server-Sent Events       | Implemented (0.1.0)                                     |
+| [0007](./0007-graphql-schema-first.md)        | Schema-first GraphQL (`@znight/graphql`)  | Implemented (0.2.1)                                     |
+| [0008](./0008-graphql-errors-as-data.md)      | Errors as data in `@znight/graphql`       | Implemented (0.2.1)                                     |
+| [0009](./0009-graphql-drivers.md)             | GraphQL drivers (`@znight/graphql`)       | Implemented (M1–M2 in 0.3.0, M3 in 0.9.4)               |
+| [0010](./0010-custom-parameter-decorators.md) | Custom parameter decorators               | Implemented (0.4.0)                                     |
+| [0011](./0011-application-events.md)          | Application events (`@znight/events`)     | Implemented (0.5.0)                                     |
+| [0012](./0012-messaging-pubsub.md)            | Pub/Sub driver (`@znight/messaging`)      | Implemented (0.7.3)                                     |
+| [0013](./0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0)                                     |
 | [0014](./0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Azure Service Bus sessions planned |
-| [0015](./0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0) |
-| [0016](./0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | M1–M2 implemented, M3 planned |
-| [0017](./0017-cache.md)                       | Method caching (`@znight/cache`)          | M1 implemented, M2 planned |
+| [0015](./0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                                     |
+| [0016](./0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Implemented (M1–M2 in 0.9.4), M3 planned                |
+| [0017](./0017-cache.md)                       | Method caching (`@znight/cache`)          | Implemented (M1 in 0.9.5), M2 planned                   |
 
 ## Error code allocation
 

@@ -2,7 +2,7 @@
 description: "@znight/compiler - the Vite plugin, CLI and Bun integration that analyses your code at build time and generates the dependency injection container."
 ---
 
-# @znight/compiler <Badge type="tip" text="available" />
+# @znight/compiler <Badge type="tip" text="since 0.1.0" />
 
 The compiler analyses your sources at build time and generates the module that your application runs:
 its `metadata` and `createApplication()`.

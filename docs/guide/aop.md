@@ -151,7 +151,8 @@ export class TrimInterceptor implements MethodInterceptor {
 
 ## Built-in interceptor decorators
 
-[`@znight/cache`](./caching) has `@Cacheable()` and `@CacheEvict()`. `@znight/observability` has three decorators that work as interceptors:
+[`@znight/cache`](./caching) has `@Cacheable()` and `@CacheEvict()`. `@znight/observability` has three decorators that
+work as interceptors:
 
 ```ts
 import { Logged, Metric, Traced } from '@znight/observability'

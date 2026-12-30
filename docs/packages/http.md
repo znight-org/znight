@@ -2,7 +2,7 @@
 description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS and error handling on Node.js, Bun, Fastify, Express or Hono."
 ---
 
-# @znight/http <Badge type="tip" text="available" />
+# @znight/http <Badge type="tip" text="since 0.1.0" />
 
 HTTP controllers for Znight. The compiler analyses your routes, and the adapter of your choice serves
 them: the built-in `node:http` server, `Bun.serve()`, Fastify, Express or Hono. Every adapter behaves the
@@ -550,19 +550,21 @@ implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns
 
 ## Adapters
 
-| Adapter                                     | Peer dependencies           | Notes                                                |
-| ------------------------------------------- | --------------------------- | ---------------------------------------------------- |
-| `nodeAdapter()` (`@znight/http`)            | none                        | The built-in `node:http` server; also works on Bun   |
-| `bunAdapter()` (`@znight/http/bun`)         | none                        | `Bun.serve()` directly; Bun only, no `@Res()`        |
-| `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | Takes [your own instance](#fastify-instance)         |
-| `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes        |
-| `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun, `@hono/node-server` on Node.js |
+| Adapter                                     | Peer dependencies           | Notes                                                       |
+| ------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
+| `nodeAdapter()` (`@znight/http`)            | none                        | The built-in `node:http` server; also works on Bun          |
+| `bunAdapter()` (`@znight/http/bun`)         | none                        | `Bun.serve()` directly; Bun only, no `@Res()` (since 0.9.4) |
+| `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | Takes [your own instance](#fastify-instance)                |
+| `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes               |
+| `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun, `@hono/node-server` on Node.js        |
 
 - **One application per adapter.** To create several applications from the same options, use the function
   form: `HttpPlugin.configure(() => ({ adapter: fastifyAdapter() }))`. A reused adapter is
   [`ZNIGHT021`](/reference/error-codes#znight021).
 - **One running application per plugin.** Tests of a file can share a `HttpPlugin.configure()` one after
   the other. Two running applications cannot ([`ZNIGHT004`](/reference/error-codes#znight004)).
+- **Options of `Bun.serve()`.** `bunAdapter({ serveOptions })` passes them on: `tls`, `idleTimeout`... Znight sets the
+  port, the hostname and the handler itself.
 - **Fetch platforms.** `honoAdapter().fetch` serves the application without a server, on
   [Cloudflare Workers](/guide/cloudflare-workers) for example.
 - **In-memory requests.** Every adapter implements `inject(request)`, which

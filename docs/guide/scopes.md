@@ -87,6 +87,7 @@ Plugins open the scopes, and seed them with values that your providers can injec
 | Run of a job                                           | `@znight/schedule`  | `JobContext`                  |
 | GraphQL operation outside an HTTP request              | `@znight/graphql`   | `GraphQLContext`              |
 | [Detached event listener](./events#inline-or-detached) | `@znight/events`    | None                          |
+| Run of a [cached method](./caching#scope)              | `@znight/cache`     | None                          |
 
 A GraphQL operation inside an HTTP request uses the scope of the request. Events published outside any
 scope get one for their inline listeners.

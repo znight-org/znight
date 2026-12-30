@@ -2,7 +2,7 @@
 description: "@znight/messaging - message consumers with typed handlers, retries with backoff and dead-letter queues on RabbitMQ, SQS, Kafka, Google Cloud Pub/Sub, NATS JetStream, Azure Service Bus, Redis Streams or in memory."
 ---
 
-# @znight/messaging <Badge type="tip" text="available" />
+# @znight/messaging <Badge type="tip" text="since 0.1.0" />
 
 Message consumers for Znight: typed handlers, retries with backoff and dead letters. The same code runs on
 RabbitMQ, Amazon SQS, Kafka, Google Cloud Pub/Sub, NATS JetStream, Azure Service Bus or Redis Streams, and

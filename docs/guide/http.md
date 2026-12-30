@@ -347,8 +347,8 @@ export class TimingInterceptor implements HttpInterceptor {
 Apply it with `@UseInterceptor(TimingInterceptor)`, or to every route with the `interceptors` option.
 
 HTTP interceptors see the request: one can run
-[a whole request in a transaction](./data-access#transactions). For caching, retries or logging on any
-method of a provider, use a [method interceptor](./aop) instead.
+[a whole request in a transaction](./data-access#transactions). For retries or logging on any method of a
+provider, use a [method interceptor](./aop) instead. To keep the results of a method, see [Caching](./caching).
 
 ## Cookies {#cookies}
 

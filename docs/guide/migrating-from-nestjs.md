@@ -432,7 +432,7 @@ classes. The type of the handler's parameter replaces the argument of the decora
 
 | NestJS                                                             | Znight                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `CqrsModule.forRoot()`, `EventEmitterModule.forRoot()`             | `EventsPlugin.configure()` in `Application.create({ plugins })`             |
+| `CqrsModule.forRoot()`, `EventEmitterModule.forRoot()`             | `EventsPlugin.configure()` in `createApplication({ plugins })`              |
 | `@EventsHandler(UserCreated)` + `implements IEventHandler<...>`    | Remove both; `@OnEvent({ detached: true })` on `handle(event: UserCreated)` |
 | `@EventsHandler(A, B)` + `handle(event: A \| B)`                   | `@OnEvent({ detached: true }) handle(event: A \| B)`                        |
 | `eventBus.publish(e)`                                              | `await events.publish(e)` (inject `EventPublisher`)                         |

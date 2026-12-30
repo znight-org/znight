@@ -232,6 +232,7 @@ cron expressions: every diagnostic has a stable `ZNIGHTxxx` code, explained in t
 | [Scheduling](./docs/guide/scheduling.md)                     | Cron, interval and timeout jobs, with one runner across instances                                          |
 | [Configuration](./docs/guide/configuration.md)               | Typed classes from the environment, files, Vault and cloud secret managers                                 |
 | [Caching](./docs/guide/caching.md)                           | `@Cacheable` and `@CacheEvict` on any provider method, with typed keys checked at build time               |
+| [Cloudflare Workers](./docs/guide/cloudflare-workers.md)     | The same application on Workers, with its bindings, one database client per request and Cron Triggers      |
 | [Observability](./docs/guide/observability.md)               | Logs, metrics and traces for every request, message and job                                                |
 | [Method interceptors](./docs/guide/aop.md)                   | Transactions, retries or timing around any provider method                                                 |
 | [Testing](./docs/guide/testing.md)                           | `TestBed` mocks the dependencies of a class, `TestApp` runs the application in memory                      |
@@ -335,8 +336,10 @@ start:
 
 ## Roadmap
 
-Planned, without a date: a Redis store for the cache. Not planned: an ORM or SQL decorators, server-side sessions, MVC views. The
-[roadmap](./docs/roadmap.md) has the details, and [`rfcs/`](./rfcs/README.md) the design documents.
+Planned, without a date: a Redis store for the cache, Cron Triggers checked at build time, sessions for the Azure
+Service Bus driver. Not planned: an ORM or SQL decorators, server-side sessions, MVC views.
+
+The [roadmap](./docs/roadmap.md) has the details, and [`rfcs/`](./rfcs/README.md) the design documents.
 
 ## Runtime support
 

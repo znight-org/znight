@@ -2,7 +2,7 @@
 description: "@znight/core - the runtime of Znight: container, application lifecycle, plugins, hooks, request scopes, method interceptors, marker decorators and errors."
 ---
 
-# @znight/core <Badge type="tip" text="available" />
+# @znight/core <Badge type="tip" text="since 0.1.0" />
 
 The runtime of Znight: the container, the application lifecycle, the plugins and the decorators. It
 executes what the compiler generated, without reflection or type lookups. Resolving a singleton is one
