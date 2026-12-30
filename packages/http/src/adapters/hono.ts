@@ -21,13 +21,13 @@ import type {
 import type { HeaderValue } from '../exceptions.ts'
 import type { AdapterUpgrades, UpgradeHandlerOptions } from '../upgrade.ts'
 
-import { type Context, Hono, type Next } from 'hono'
+import { type Context, type ExecutionContext, Hono, type Next } from 'hono'
 
 import { BadRequestException } from '../exceptions.ts'
 import { toHonoPath } from '../path.ts'
 import { discardStream } from '../stream.ts'
 import { isWebSocketUpgrade } from '../upgrade.ts'
-import { isBun } from '../utils.ts'
+import { isBun, isWorkers } from '../utils.ts'
 import { ConnectionTracker, closeServer, nodeBodyStream, onResponseAbort, readNodeBody } from './node-io.ts'
 import {
   bufferInjectStream,
@@ -75,8 +75,34 @@ export interface HonoAdapter extends HttpAdapter {
   readonly name: 'hono'
   /** The Hono application. */
   readonly app: Hono
-  /** Fetch handler of the application (`export default { fetch: adapter.fetch }` on edge runtimes). */
-  readonly fetch: (request: Request, env?: unknown) => Response | Promise<Response>
+  /**
+   * Fetch handler of the application (`export default { fetch: adapter.fetch }` on edge runtimes).
+   *
+   * `env` and `executionContext` are the second and third arguments of a Cloudflare Worker, given to
+   * Hono (`c.env`, `c.executionCtx`). With an execution context, the end of the request (its scope
+   * disposed of) is passed to its `waitUntil()`: the runtime does not cut it once the response is sent.
+   */
+  readonly fetch: (
+    request: Request,
+    env?: unknown,
+    executionContext?: FetchExecutionContext,
+    connection?: FetchConnection,
+  ) => Response | Promise<Response>
+}
+
+/** The part of the execution context of a Worker that {@link HonoAdapter.fetch} uses. */
+export interface FetchExecutionContext {
+  waitUntil(promise: Promise<unknown>): void
+}
+
+/** What the caller of {@link HonoAdapter.fetch} knows about the connection of the request. */
+export interface FetchConnection {
+  /**
+   * Address of the client: `ctx.ip`, and where `trustProxy` starts walking `x-forwarded-for`. Give an
+   * address that the client cannot choose: the one of the socket, or a header that your platform always
+   * overwrites (`cf-connecting-ip` on Cloudflare).
+   */
+  readonly remoteAddress?: string | undefined
 }
 
 /**
@@ -208,6 +234,10 @@ class HonoHttpAdapter implements HonoAdapter {
   readonly #reads = new Map<string, ReadHandlers>()
   #fallback: FallbackHandler | undefined
   #prepared = false
+  /** {@link fetch} was called with an execution context: `c.executionCtx` throws without one. */
+  #contexts = false
+  /** The client addresses given to {@link fetch}, by request. */
+  #addresses: WeakMap<Request, string> | undefined
   #bun: BunServer | undefined
   /**
    * Streamed bodies of `Bun.serve()` replies (with middleware) neither taken by `#bunFetch` nor ended
@@ -226,9 +256,19 @@ class HonoHttpAdapter implements HonoAdapter {
     this.#serveOptions = options.serveOptions ?? {}
   }
 
-  readonly fetch = (request: Request, env?: unknown): Response | Promise<Response> => {
+  readonly fetch = (
+    request: Request,
+    env?: unknown,
+    executionContext?: FetchExecutionContext,
+    connection?: FetchConnection,
+  ): Response | Promise<Response> => {
     this.#prepare()
-    return this.app.fetch(request, env)
+    if (typeof executionContext?.waitUntil === 'function') this.#contexts = true
+    if (connection?.remoteAddress !== undefined) {
+      this.#addresses ??= new WeakMap()
+      this.#addresses.set(request, connection.remoteAddress)
+    }
+    return this.app.fetch(request, env, executionContext as ExecutionContext | undefined)
   }
 
   registerRoute(route: AdapterRoute): void {
@@ -295,7 +335,13 @@ class HonoHttpAdapter implements HonoAdapter {
   }
 
   #request(c: Context): HonoAdapterRequest {
-    return new HonoAdapterRequest(c, this.#servedByBun(c) ? this.#bun : undefined, this.#middleware())
+    return new HonoAdapterRequest(
+      c,
+      this.#servedByBun(c) ? this.#bun : undefined,
+      this.#middleware(),
+      this.#contexts ? executionContext(c) : undefined,
+      this.#addresses?.get(c.req.raw),
+    )
   }
 
   /** Whether the request of `c` was received by the `Bun.serve()` server of the adapter. */
@@ -460,6 +506,12 @@ class HonoHttpAdapter implements HonoAdapter {
   }
 
   async listen(port: number, host: string): Promise<HttpServerAddress> {
+    if (isWorkers()) {
+      throw new Error(
+        'honoAdapter cannot listen on Cloudflare Workers, where nothing listens on a port: export its Fetch handler ' +
+          '(export default { fetch: adapter.fetch }) and do not call app.start()',
+      )
+    }
     this.#prepare()
     this.#closing = undefined
     const bun = (globalThis as { Bun?: BunRuntime }).Bun
@@ -561,11 +613,22 @@ class HonoAdapterRequest implements AdapterRequest {
   readonly #http1: IncomingMessage | undefined
   /** Received by the `Bun.serve()` server of the adapter: its body is framed by the HTTP parser. */
   readonly #bun: boolean
+  readonly #executionContext: FetchExecutionContext | undefined
   #body: Promise<Uint8Array> | undefined
 
-  /** `middleware`: `app` has middleware or routes of its own (see {@link rawTarget}). */
-  constructor(c: Context, bun: BunServer | undefined, middleware: boolean) {
+  /**
+   * `middleware`: `app` has middleware or routes of its own (see {@link rawTarget}). `givenAddress`:
+   * the client address given to {@link HonoAdapter.fetch}.
+   */
+  constructor(
+    c: Context,
+    bun: BunServer | undefined,
+    middleware: boolean,
+    executionContext: FetchExecutionContext | undefined,
+    givenAddress: string | undefined,
+  ) {
     const request = c.req.raw
+    this.#executionContext = executionContext
     this.method = request.method
     this.raw = request
     this.rawResponse = c
@@ -587,7 +650,7 @@ class HonoAdapterRequest implements AdapterRequest {
     }
     const incoming = nodeIncoming(c)
     const http1 = incoming !== undefined && incoming.httpVersionMajor < 2 ? (incoming as IncomingMessage) : undefined
-    const address = remoteAddress(c)
+    const address = givenAddress ?? remoteAddress(c)
     const target = incoming?.url
     // for a Web request (inject, a Fetch server) only the normalised URL is known
     this.rawTarget = !middleware && typeof target === 'string' && target !== ''
@@ -645,6 +708,19 @@ class HonoAdapterRequest implements AdapterRequest {
     const signal = this.raw.signal
     if (signal.aborted) queueMicrotask(listener)
     else signal.addEventListener('abort', listener, { once: true })
+  }
+
+  waitUntil(promise: Promise<void>): void {
+    this.#executionContext?.waitUntil(promise)
+  }
+}
+
+/** The execution context given to {@link HonoAdapter.fetch}, when there is one. */
+function executionContext(c: Context): FetchExecutionContext | undefined {
+  try {
+    return c.executionCtx
+  } catch {
+    return undefined
   }
 }
 

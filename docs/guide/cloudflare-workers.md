@@ -13,8 +13,8 @@ change:
 - the Worker may stop as soon as the response is sent.
 
 ::: warning Young support
-The samples of this page were run with Znight 0.9.3 in `workerd`, the runtime of Workers, on a local machine. The test
-suite of Znight does not cover this platform yet. Try your application there before you rely on it.
+The samples of this page were run in `workerd`, the runtime of Workers, on a local machine. The test suite of Znight
+does not start this runtime yet. Try your application there before you rely on it. The page needs Znight 0.9.4.
 :::
 
 ## Set up the project {#setup}
@@ -94,7 +94,11 @@ await createApplication({
   providers: [[WorkerContext, { env, waitUntil }]],
 })
 
-export default { fetch: adapter.fetch } satisfies ExportedHandler<Cloudflare.Env>
+export default {
+  // Cloudflare always sets cf-connecting-ip: it becomes ctx.ip
+  fetch: (request, env, context) =>
+    adapter.fetch(request, env, context, { remoteAddress: request.headers.get('cf-connecting-ip') ?? undefined }),
+} satisfies ExportedHandler<Cloudflare.Env>
 ```
 
 ```ts [src/worker-context.ts]
@@ -109,6 +113,9 @@ export abstract class WorkerContext {
 
 `WorkerContext` is an [external](./plugins#supplying-values-to-the-container): the compiler knows its type from the
 `externals` option, and the entry supplies its value.
+
+Pass the three arguments of the Worker to `adapter.fetch`. The third one, the execution context, lets Znight finish a
+request [after its response](#wait-until).
 
 **Create the application at the top level of the module**, as above. It is created once, when Cloudflare loads the
 Worker, and it does not use the CPU time of a request. In return, Cloudflare forbids I/O, timers and random values at
@@ -140,13 +147,10 @@ import { Factory, Provides } from '@znight/core'
 import postgres, { type Sql } from 'postgres'
 
 export class Database {
-  constructor(
-    readonly sql: Sql,
-    private readonly worker: WorkerContext,
-  ) {}
+  constructor(readonly sql: Sql) {}
 
-  close(): void {
-    this.worker.waitUntil(this.sql.end()) // the response does not wait for it
+  close(): Promise<void> {
+    return this.sql.end() // after the response, which does not wait for it
   }
 }
 
@@ -156,7 +160,7 @@ export class DatabaseFactory {
 
   @Provides({ scope: 'request', dispose: 'close' })
   database(): Database {
-    return new Database(postgres(this.worker.env.HYPERDRIVE.connectionString), this.worker)
+    return new Database(postgres(this.worker.env.HYPERDRIVE.connectionString))
   }
 }
 ```
@@ -189,11 +193,11 @@ The bindings of Cloudflare, such as an R2 bucket, are not connections: a singlet
 
 ## Work after the response {#wait-until}
 
-Once the response is sent, Cloudflare may cancel what is still running. Pass this work to `waitUntil()`, which keeps
-the Worker alive for up to 30 seconds.
+Once the response is sent, Cloudflare may cancel what is still running. Pass this work to the `waitUntil()` of
+`WorkerContext`, which keeps the Worker alive for up to 30 seconds.
 
-This also applies to the **disposal of the request-scoped providers**, which Znight runs without delaying the response.
-Without the `waitUntil()` of `close()` above, a client that is slow to close is cut.
+Znight does it for you for the **disposal of the request-scoped providers**, such as the client above. It runs after
+the response, and Cloudflare waits for it because `adapter.fetch` received the execution context.
 
 ## Cron Triggers {#cron-triggers}
 
@@ -214,7 +218,7 @@ await createApplication({
 })
 
 export default {
-  fetch: adapter.fetch,
+  fetch: (request, env, context) => adapter.fetch(request, env, context),
   async scheduled() {
     const run = await schedule.registry.trigger('closing') // the name given to @Cron()
     if (run.outcome === 'failed') throw run.error // Cloudflare reports the failure
@@ -292,9 +296,6 @@ export default defineConfig({
 - **`HttpResponse.file()`**: a Worker has no disk. Serve your files with
   [static assets](https://developers.cloudflare.com/workers/static-assets/), or stream them from R2 with
   `HttpResponse.stream()`.
-- **`ctx.ip`** is `undefined`. Read the `cf-connecting-ip` header instead, which Cloudflare sets.
-- **The context of the Worker in Hono middleware**: `c.executionCtx` throws. Use the `waitUntil()` of
-  `cloudflare:workers`.
 
 Check the [limits of Workers](https://developers.cloudflare.com/workers/platform/limits/) too: the free plan gives 10 ms
 of CPU time to each request.

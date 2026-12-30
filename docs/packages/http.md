@@ -560,6 +560,8 @@ implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns
   [`ZNIGHT021`](/reference/error-codes#znight021).
 - **One running application per plugin.** Tests of a file can share a `HttpPlugin.configure()` one after
   the other. Two running applications cannot ([`ZNIGHT004`](/reference/error-codes#znight004)).
+- **Fetch platforms.** `honoAdapter().fetch` serves the application without a server, on
+  [Cloudflare Workers](/guide/cloudflare-workers) for example.
 - **In-memory requests.** Every adapter implements `inject(request)`, which
   [`TestApp`](/guide/testing#testapp-end-to-end-tests) uses. The `node` and `express` adapters need
   `light-my-request` for it.

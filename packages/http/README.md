@@ -1905,8 +1905,8 @@ HttpPlugin.configure({ adapter: honoAdapter() })
 
 On Bun the server is `Bun.serve()`; on Node.js, `@hono/node-server`. Pass `app` (an existing
 `Hono` instance) to add Hono middleware (Znight sets its `notFound` and `onError` handlers);
-`adapter.fetch` is the Fetch handler of the application. `inject()` uses
-`app.request()`. Cookies a middleware sets before the Znight route (`setCookie(c, ...)`) are kept,
+`adapter.fetch` is the Fetch handler of the application (see [below](#cloudflare-workers)). `inject()`
+uses `app.request()`. Cookies a middleware sets before the Znight route (`setCookie(c, ...)`) are kept,
 before Znight's; other headers set with `c.header()` before `next()` follow Hono's rules for a
 handler returning its own `Response`.
 
@@ -1936,6 +1936,27 @@ used, unless your `app` has middleware or routes of its own: Hono selects them w
 URL, so Znight routes that one too, and no request reaches a route without the middleware of its path.
 `@hono/node-server` answers 400 itself, before Znight, when the path holds a backslash (2.1.6+) or an
 encoded dot segment such as `/files/%2e%2e/x` (2.2.0+).
+
+#### Cloudflare Workers
+
+`adapter.fetch(request, env?, executionContext?, connection?)` takes the arguments of the `fetch` handler of a
+Worker: export it, and do not call `app.start()` (`listen()` fails there, nothing listens on a port).
+
+- `env` and `executionContext` are given to Hono (`c.env`, `c.executionCtx`).
+- With an execution context, the end of each request is passed to its `waitUntil()`: request-scoped providers are
+  disposed of even though the response was sent.
+- `connection.remoteAddress` is the client address (`ctx.ip`). The adapter reads no header by itself: give
+  `cf-connecting-ip` only behind Cloudflare, which always overwrites it.
+
+```ts
+export default {
+  fetch: (request, env, context) =>
+    adapter.fetch(request, env, context, { remoteAddress: request.headers.get('cf-connecting-ip') ?? undefined }),
+} satisfies ExportedHandler
+```
+
+A database client must be request-scoped on Workers: see the
+[Cloudflare Workers guide](../../docs/guide/cloudflare-workers.md).
 
 ### Optional peer dependencies
 
@@ -2633,6 +2654,9 @@ interface HttpAdapter {
   answered) and ignores the listener from then on. The request an upgrade-capable adapter gives to
   `UpgradeHandlerOptions.handle()` should implement it, so that a client leaving during a handshake
   aborts `ctx.signal`.
+- Optionally implement `AdapterRequest.waitUntil(promise)`, on a platform that stops a request once it is
+  answered: keep the runtime alive until `promise` settles. `HttpPlugin` calls it at most once per request, with
+  a promise that never rejects and settles once the request is over (body sent, request scope disposed of).
 - `AdapterReply.text` is the string a body was serialised from (JSON, text), next to its UTF-8
   bytes in `body`: an adapter that writes strings (`ServerResponse.end()`, `new Response()`) may
   send it instead, which writes the same bytes; on Node.js a string is written with the headers at

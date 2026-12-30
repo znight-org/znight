@@ -2,10 +2,10 @@
 
 |          |     |
 | -------- | --- |
-| Status   | Proposed (2026-12-30) |
+| Status   | Accepted (2026-12-30), milestone 1 implemented (0.9.4) |
 | Date     | 2026-12-30 |
 | Affects  | `@znight/http` (optional `AdapterRequest.waitUntil`, two more arguments for `honoAdapter().fetch`, a clear error when an application listens on Workers), `@znight/schedule` (`SchedulerRegistry.runDue()`), a new package `@znight/cloudflare`. Specification §7, §9.1, §9.6 and a new §9.10. No change to the compiler, the metadata or the container. One new error code in the last milestone (`ZNIGHT080`) |
-| Decision | Proposed: **Znight supports Cloudflare Workers with a small package on top of the Hono adapter.** `createWorker(app)` returns the `fetch` and `scheduled` handlers, `CloudflarePlugin` lets providers inject the bindings and `waitUntil()`, and `@Cron` jobs run from Cron Triggers. The database client stays a request-scoped provider written by the application |
+| Decision | **Znight supports Cloudflare Workers with a small package on top of the Hono adapter.** `createWorker(app)` returns the `fetch` and `scheduled` handlers, `CloudflarePlugin` lets providers inject the bindings and `waitUntil()`, and `@Cron` jobs run from Cron Triggers. The database client stays a request-scoped provider written by the application |
 
 ## 1. Summary
 
@@ -32,7 +32,7 @@ export default createWorker(app)
 
 ## 2. What exists today
 
-Checked with Znight 0.9.3 in `workerd` (the runtime of Workers, on a local machine), with `@cloudflare/vite-plugin`
+Before milestone 1. Checked with Znight 0.9.3 in `workerd` (the runtime of Workers, on a local machine), with `@cloudflare/vite-plugin`
 1.72, Hono 5, Postgres behind a local Hyperdrive binding, R2 and `nodejs_compat`. Nothing was deployed to Cloudflare.
 
 **What works.** Routes, validation, guards and access decisions, streamed responses, `@znight/config` on `vars`,
@@ -77,12 +77,13 @@ design. Other Fetch platforms (Deno Deploy, Vercel) are not targeted, but milest
  * Keeps the runtime alive until `promise` settles, although the response was sent. For platforms
  * that stop a request once it is answered (Workers). Optional: servers do not need it.
  */
-waitUntil?(promise: Promise<unknown>): void
+waitUntil?(promise: Promise<void>): void
 ```
 
-When the scope of a request is still closing after the reply was given to the adapter, the pipeline passes the end of
-the request (scope closed, in-flight count released) to `request.waitUntil`. When there is nothing to dispose, it is not
-called, so the synchronous fast path is unchanged.
+The pipeline calls it at most once per request, with a promise that never rejects and settles once the request is over:
+response body sent or abandoned, scope closed, in-flight count released. It passes this promise as soon as it knows that
+the request will outlive its reply, before a streamed body is read, so that a client that leaves in the middle does not
+cut the disposal. A synchronous request with nothing to dispose never calls it: the fast path is unchanged.
 
 `HonoAdapter.fetch` accepts what Workers passes, and the address of the client:
 
@@ -100,8 +101,8 @@ readonly fetch: (
   Cloudflare, any client could forge it. Only `createWorker()`, which knows the platform, passes it.
 - `listen()` on Workers fails with an explicit message: nothing listens there, export `createWorker(app)`.
 
-A prototype of `waitUntil` changes about 25 lines of the pipeline and the adapter. With it, the 0.8 s disposal used as a
-test completes after a JSON response and after a streamed one. With 0.9.3, neither does.
+In `workerd`, a client that takes 0.8 s to close is cut with 0.9.3. With this milestone, it closes after a JSON response,
+after a streamed one, and after a client that left in the middle of a stream.
 
 ### 4.2 `@znight/schedule`: `runDue()`
 
@@ -229,11 +230,11 @@ minified. Cloudflare allows 64 MiB, uncompressed.
   request, and gives one more meaning to `@Injectable()`. Only the client needs the scope.
 - **A provided Postgres client.** Znight leaves the data library to the application (roadmap, "Not planned").
 
-## 8. Open questions
+## 8. Decisions on the open questions
 
-1. **A new package, or a subpath of `@znight/http`?** This RFC recommends the package. It has to be created on npm, with
-   its trusted publisher, before its first release.
-2. **Should the `workerd` test run in CI?** It is the only way to notice a regression, since no other test loads this
-   runtime. It adds `miniflare` to the dev dependencies.
-3. **A template in `znight new`?** Left out here. It would help more than the package itself for a first try, but it adds
-   a second project layout to the CLI.
+1. **A new package or a subpath of `@znight/http`?** The package, `@znight/cloudflare` (2026-12-30). It has to be created
+   on npm, with its trusted publisher, before its first release.
+2. **Should the `workerd` test run in CI?** Open, to decide with milestone 2. It is the only way to notice a regression,
+   since no other test loads this runtime. It adds `miniflare` to the dev dependencies.
+3. **A template in `znight new`?** Open. It would help more than the package itself for a first try, but it adds a second
+   project layout to the CLI.
