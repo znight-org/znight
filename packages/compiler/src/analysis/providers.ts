@@ -475,7 +475,7 @@ export class ProviderBuilder {
       }
       for (const method of cls.methods) {
         for (const decorator of method.decorators) {
-          if (decorator.identity === CoreDecorator.Intercept || decorator.owner === MANIFEST_OWNER) {
+          if (decorator.identity === CoreDecorator.Intercept || this.#interceptorOf(decorator) !== undefined) {
             ineffective.push(decorator)
           }
         }
@@ -658,12 +658,20 @@ export class ProviderBuilder {
         }
         const chain = this.#chain(current, method)
         if (chain.length > 0) {
-          result.push({ method, chain })
+          result.push({ method, declaredBy: current.identity, chain })
         }
       }
       current = this.#analyzer.baseOf(current)
     }
     return result.sort((a, b) => compareStrings(a.method.name, b.method.name))
+  }
+
+  /** Identity of the interceptor added by a manifest or extension decorator, `undefined` for the others. */
+  #interceptorOf(decorator: DecoratorInfo): string | undefined {
+    if (decorator.identity === undefined || decorator.owner === undefined) {
+      return undefined
+    }
+    return this.#catalog.get(decorator.identity, undefined)?.interceptor
   }
 
   #chain(cls: ClassInfo, method: MethodInfo): InterceptorLinkDraft[] {
@@ -679,11 +687,12 @@ export class ProviderBuilder {
         if (ref) {
           chain.push(link(ref.token, decorator, options))
         }
-      } else if (decorator.owner === MANIFEST_OWNER && decorator.identity !== undefined) {
-        const interceptor = this.#catalog.get(decorator.identity, undefined)?.interceptor
-        if (interceptor) {
-          const ref = this.classRefOfIdentity(interceptor.interceptorIdentity, decorator.location, 'interceptor')
-          chain.push(link(ref.token, decorator, decorator.args[0]))
+      } else {
+        const interceptor = this.#interceptorOf(decorator)
+        if (interceptor !== undefined) {
+          const ref = this.classRefOfIdentity(interceptor, decorator.location, 'interceptor')
+          // the options of an extension's decorator are generated (`CompilerExtension.interceptorOptions`)
+          chain.push(link(ref.token, decorator, decorator.owner === MANIFEST_OWNER ? decorator.args[0] : undefined))
         }
       }
     }

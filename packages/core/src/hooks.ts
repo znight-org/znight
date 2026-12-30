@@ -52,6 +52,11 @@ export interface ZnightHooks {
    */
   'events:listener': EventListenerEvent
   /**
+   * One operation on a cache of `@znight/cache` (RFC 0017): a call of a `@Cacheable` method, an
+   * eviction, a call of `CacheManager`. Emitted only, once it is settled, and only when listeners exist.
+   */
+  'cache:call': CacheCallEvent
+  /**
    * An error the framework turned into a failure (a 5xx response, a failed delivery or run, a
    * detached listener or lifecycle failure): the cross-cutting hook of error reporters (Sentry...).
    * Emitted only (never wrapped), once per error, and only when listeners exist. Expected client
@@ -61,7 +66,8 @@ export interface ZnightHooks {
 }
 
 /** Where a reported error comes from (`ErrorReportEvent.source`). */
-export type ErrorReportSource = 'http' | 'messaging' | 'schedule' | 'graphql' | 'websocket' | 'events' | 'lifecycle'
+export type ErrorReportSource =
+  'http' | 'messaging' | 'schedule' | 'graphql' | 'websocket' | 'events' | 'cache' | 'lifecycle'
 
 /**
  * Event of the `error:report` hook: one error the framework turned into a failure, reported by the
@@ -75,7 +81,7 @@ export interface ErrorReportEvent {
   /**
    * Name of the failed operation, suitable as a transaction name: `GET /users/:id`,
    * `orders order.created` (queue and type), `digest.daily` (job), `query Viewer`,
-   * `ChatGateway.message`, `UserCreated WelcomeMail.send`, `Plugin "db" onStop()`.
+   * `ChatGateway.message`, `UserCreated WelcomeMail.send`, `evict users.by-id`, `Plugin "db" onStop()`.
    */
   readonly operation: string
   /** Request id of the HTTP request, GraphQL operation or WebSocket handshake; `undefined` otherwise. */
@@ -85,7 +91,8 @@ export interface ErrorReportEvent {
   /**
    * The producer's context: `HttpContext` (`http`), `InboundMessage` (`messaging`), `JobContext`
    * (`schedule`, `undefined` for a lock store failure), `GraphQLContext` (`graphql`),
-   * `WsMessageContext` (`websocket`), the published object (`events`); `undefined` for `lifecycle`.
+   * `WsMessageContext` (`websocket`), the published object (`events`); `undefined` for `cache` and
+   * `lifecycle`.
    */
   readonly context: unknown
 }
@@ -381,6 +388,41 @@ export interface EventListenerEvent {
   readonly startTime: number
   /** What the listener threw or rejected with. */
   error?: unknown
+}
+
+/**
+ * What was asked of a cache (`CacheCallEvent.operation`): `load` is a `@Cacheable` method or
+ * `CacheManager.getOrLoad()`, the others are the methods of `CacheManager` (`@CacheEvict` is an
+ * `evict` or a `clear`).
+ */
+export type CacheOperation = 'load' | 'get' | 'set' | 'evict' | 'clear'
+
+/**
+ * Outcome of an operation on a cache (`CacheCallEvent.outcome`):
+ *
+ * - `'hit'`: the value was in the store (`load`, `get`);
+ * - `'miss'`: it was not: the method ran (`load`), or there is no value (`get`);
+ * - `'shared'`: the caller joined a load already running for the same key (`load`);
+ * - `'done'`: the store did what was asked (`set`, `evict`, `clear`);
+ * - `'error'`: the store failed or did not answer in time. For a `load`, the method ran without it.
+ */
+export type CacheCallOutcome = 'hit' | 'miss' | 'shared' | 'done' | 'error'
+
+/**
+ * Event of the `cache:call` hook, produced by `@znight/cache` (RFC 0017) once per operation. It never
+ * holds the key, which may be personal data.
+ */
+export interface CacheCallEvent {
+  /** Name of the cache (`users.by-id`). */
+  readonly cache: string
+  readonly operation: CacheOperation
+  readonly outcome: CacheCallOutcome
+  /** Duration of the whole operation, in milliseconds. */
+  readonly durationMs: number
+  /** Time spent in the method, in milliseconds: set when this `load` ran it, even if it failed. */
+  readonly loadMs?: number
+  /** What the method threw, or the failure of the store (`outcome: 'error'`). */
+  readonly error?: unknown
 }
 
 /** Name of a declared hook. */

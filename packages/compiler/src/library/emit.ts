@@ -225,6 +225,7 @@ function interceptorsOf(
   return provider.interceptors.map(method => ({
     method: method.method,
     async: method.async,
+    ...(method.declaredBy === provider.classIdentity ? {} : { declaredBy: translator.token(method.declaredBy) }),
     chain: method.chain.map(link => ({
       token: translator.token(link.token),
       decorator: translator.token(link.decorator),

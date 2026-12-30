@@ -2,7 +2,7 @@
 
 |          |     |
 | -------- | --- |
-| Status   | Proposed |
+| Status   | Accepted (2026-12-30), milestone 1 implemented |
 | Date     | 2026-12-30 |
 | Affects  | New package `@znight/cache` (`createCache`, marker decorators `@Cacheable` and `@CacheEvict`, compiler extension, `CachePlugin`, injectable `CacheManager`, `/redis` and `/testing`). `@znight/compiler`: a decorator owned by an extension may add an interceptor (§6). `@znight/core`: one hook, one error code (`ZNIGHT090`, block `090`–`099`), the source `cache` of `error:report`. `@znight/observability`: metrics of the hook. Specification §4.8, §6.5, §7, §8.3 and a new §9.11. Docs |
 | Decision | **Typed caches, checked at build time.** A cache is an exported constant with a key type, a value type and a time to live; `@Cacheable(UserById)` and `@CacheEvict(UserById)` refer to it, so both sides always build the same key. Concurrent misses share one load, and a load that started before an eviction is never stored. Memory and Redis stores first; tags, stale values and two levels later, on demand |
@@ -42,7 +42,7 @@ export class UserService {
 
 ```ts
 // src/app.ts
-CachePlugin.configure({ store: redisCacheStore({ url: config.redisUrl }) }) // default: memoryCacheStore()
+CachePlugin.configure({ store: redisCacheStore({ url: config.redisUrl }) }) // milestone 2; default: memoryCacheStore()
 ```
 
 1. **One declaration per cache.** Name, key type, value type and time to live are in one place. TypeScript checks that
@@ -112,7 +112,7 @@ export interface CacheOptions {
   readonly ttl: Duration
   /** Keep `null` and `undefined` results. Default `true`: unknown ids are the easiest way to hammer a database. */
   readonly nullish?: boolean
-  /** How a shared store writes values. Default: `jsonCodec()` (§4.6). */
+  /** How a shared store writes values. Default: `jsonCodec()` (§4.6), from milestone 2. */
   readonly codec?: CacheCodec
 }
 
@@ -239,7 +239,7 @@ export interface CacheStore {
   read(key: string, groups: readonly string[]): Promise<CacheRead>
   /** Resolves `false` when the entry or its tombstone is no longer the one of `entry.token`. */
   write(key: string, entry: CacheWrite): Promise<boolean>
-  evict(key: string): Promise<void>
+  evict(key: string, groups: readonly string[]): Promise<void>
   /** Changes the stamp of a group (§4.5). */
   invalidate(group: string): Promise<void>
   close?(): Promise<void>
@@ -250,6 +250,7 @@ export interface CacheStore {
   to one process: an eviction does not reach the other instances, and the documentation says so first.
 - **`redisCacheStore({ url } | { client })`**, in `@znight/cache/redis`, with `ioredis` as an optional peer, like the
   Redis driver of `@znight/messaging`.
+- Every method may also answer synchronously, as the memory store does.
 - `groups` has only the cache itself in version 1. It is a list so that tags do not break third-party stores.
 - **`@znight/cache/testing`** has the scenarios that a store must pass, the race of §4.4 included.
 
@@ -281,7 +282,7 @@ One code, `ZNIGHT090` "Invalid cache", for errors in the source:
 | Mistake | Example |
 | --- | --- |
 | Two caches with the same name | `createCache('users.by-id', ...)` in two files |
-| A cache that generated code cannot import, or a name or duration that is not static | `const UserById = createCache(...)` without `export` |
+| A name or duration that is not static | `createCache('users', { ttl: config.userTtl })` |
 | A path that is not a parameter, or not a property of it | `key: ['userId']` on `save(user: User)`: "did you mean `user.id`?" |
 | A path whose type does not fit the key | `key: ['user.age']` for a `[id: string]` |
 | A parameter that cannot be a key, without `key` | `find(id: string, signal: AbortSignal)` |
@@ -289,6 +290,7 @@ One code, `ZNIGHT090` "Invalid cache", for errors in the source:
 | A synchronous method, or a generator | `@Cacheable({ ttl: '1m' }) total(): number` |
 | A **request-scoped** class | Its instance holds data of the current request, which the cache would give to others |
 
+A cache that generated code cannot import (`const UserById = createCache(...)` without `export`) is the usual ZNIGHT005.
 Types that the compiler cannot read (no annotation, `unknown`) are not reported. `@CacheEvict` of a cache that no method
 fills is a warning. Without `CachePlugin`, the error is the one of any missing plugin, at boot.
 
@@ -306,15 +308,15 @@ chain comes from the source, as for `@Intercept`. The metadata does not change:
 interceptors: {
   ['save']: {
     async: true,
-    chain: [{ dep: 2, options: { ['cache']: UserById, ['key']: (a: Parameters<UserService['save']>) => [a[0].id] } }],
+    chain: [{ dep: 2, options: { ['cache']: UserById, ['key']: (a: Parameters<UserService['save']>) => [a[0]['id']] } }],
   },
 }
 ```
 
 Everything else exists: `definitionsOf()` finds the caches, `types.shape()` describes the values and the keys, and
 `types.assignable()` compares the paths with the key type. Compiled libraries keep the data of extensions, from which the
-application generates these options again. To confirm in milestone 1: the interceptors of a library are stored apart from
-that data.
+application generates these options again. The interceptors of a library are stored apart from that data, and now say which
+class declares the method, so that both can be matched.
 
 ## 7. Milestones
 
@@ -327,8 +329,15 @@ that data.
 Each milestone is a `patch`. The package has to be created on npm by its owner before the first release (`RELEASING.md`,
 "A new package").
 
-To measure in M1, on the machine of `docs/benchmarks.md`: the cost of a hit in memory, and the check that an application
-without cache pays nothing.
+Measured in M1, in a cloud container (not the machine of `docs/benchmarks.md`), as the best of three runs of a million
+calls (200,000 for the misses). An application without cache pays nothing: its generated module does not change.
+
+| A call of a method that returns at once | Node.js 24 | Bun 1.5 |
+| --- | --- | --- |
+| Without cache | 0.05 µs | 0.04 µs |
+| Hit in memory, the key is a string | 0.4 µs | 0.6 µs |
+| Hit in memory, the key is an object of three properties | 2.0 µs | 1.3 µs |
+| Miss | 3.1 µs | 2.4 µs |
 
 ## 8. Alternatives considered
 
@@ -345,17 +354,27 @@ without cache pays nothing.
   never evicted.
 - **In `@znight/core`.** Most applications start without a cache.
 
-## 9. Open questions
+## 9. Decisions on the open questions
 
-1. **Names.** Recommended: `@Cacheable` and `@CacheEvict`, known from Spring, over `@Cached` and `@Evict`; `createCache`,
-   like `createRouteDecorator`.
-2. **`createCache` or a decorator alone?** Recommended: both, with `@Cacheable({ ttl })` for a cache that nobody evicts.
-3. **`ttl` required?** Recommended: yes. A cache without limit hides every lost eviction.
-4. **Cache `null` and `undefined` by default?** Recommended: yes, like Spring. A method that creates the row then evicts
-   the key.
-5. **A new scope for each load?** Recommended: yes (§4.3). The price is a surprise: a request-scoped provider is not the
-   instance of the caller.
-6. **`Duration`.** `@znight/schedule` has its parser. Recommended: move it to `@znight/core`, and keep the export of
-   `@znight/schedule`.
-7. **Redis in M2 or in M1?** Recommended: M2. The compiler part deserves its own review.
-8. **Error codes.** Recommended: `090`–`099`, since RFC 0016 plans `080`–`089`.
+Accepted on 2026-12-30, with the recommended answers:
+
+1. **Names.** `@Cacheable` and `@CacheEvict`, known from Spring, over `@Cached` and `@Evict`; `createCache`, like
+   `createRouteDecorator`.
+2. **`createCache` or a decorator alone?** Both, with `@Cacheable({ ttl })` for a cache that nobody evicts.
+3. **`ttl` required?** Yes. A cache without limit hides every lost eviction.
+4. **Cache `null` and `undefined` by default?** Yes, like Spring. A method that creates the row then evicts the key.
+5. **A new scope for each load?** Yes (§4.3). The price is a surprise: a request-scoped provider is not the instance of the
+   caller.
+6. **`Duration`.** Moved from `@znight/schedule` to `@znight/core`. `@znight/schedule` still exports it.
+7. **Redis in M2 or in M1?** M2. The compiler part deserves its own review.
+8. **Error codes.** `090`–`099`, since RFC 0016 has `080`–`089`.
+
+What the implementation of M1 changed or made precise:
+
+- There are two interceptors, `CacheableInterceptor` and `CacheEvictInterceptor`, one per decorator.
+- The cache of `@Cacheable({ ttl })` is named after the **provider** class. A cached method of a base class has one cache per
+  provider that inherits it: their results may differ.
+- The compiler reports a request-scoped class, and also a transient one that depends on a request-scoped provider.
+- A load that asks for its own key, directly or not, runs the method instead of waiting for itself.
+- An eviction asked before the plugin has started, by a provider that starts, is done when it starts.
+- Until M2 brings `jsonCodec()`, a store of the format `'string'` needs a `codec` on each cache, checked at boot.

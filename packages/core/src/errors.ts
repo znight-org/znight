@@ -8,7 +8,7 @@
  * - From `ZNIGHT030`, each first-party package reserves a block of ten: `ZNIGHT030`–`039`
  *   `@znight/openapi`, `ZNIGHT040`–`049` `@znight/schedule`, `ZNIGHT050`–`059` `@znight/websocket`,
  *   `ZNIGHT060`–`069` `@znight/graphql`, `ZNIGHT070`–`079` `@znight/events`, `ZNIGHT080`–`089`
- *   `@znight/cloudflare`.
+ *   `@znight/cloudflare`, `ZNIGHT090`–`099` `@znight/cache`.
  *
  * Within a range, codes are allocated in order without gaps. A package uses its block for its own
  * failure modes, with one catch-all code for invalid usage and options, and reuses a lower code
@@ -167,6 +167,14 @@ export const ErrorCode = {
    * adapter that has no `fetch`, or with `@Interval` / `@Timeout` jobs.
    */
   InvalidCloudflareSetup: 'ZNIGHT080',
+
+  // ZNIGHT090–099: @znight/cache (RFC 0017)
+  /**
+   * Invalid cache: two caches with one name, a name or a time to live that is not static, a key path
+   * that does not exist or does not fit the key, a parameter that cannot be a key, a value that a
+   * shared store cannot keep, a synchronous method, a request-scoped class, invalid plugin options.
+   */
+  InvalidCache: 'ZNIGHT090',
 } as const
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -222,6 +230,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ErrorCode, string>> = {
   ZNIGHT068: 'GraphQL schema mismatch: schema-first resolvers do not cover or conform to the SDL',
   ZNIGHT070: 'Invalid event listener: an @OnEvent method does not listen to a class, or its options are invalid',
   ZNIGHT080: 'Invalid Cloudflare Workers setup',
+  ZNIGHT090: 'Invalid cache: its name, time to live, key or value, the method that uses it, or the CachePlugin options',
 }
 
 export interface ZnightErrorOptions extends ErrorOptions {

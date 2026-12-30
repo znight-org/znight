@@ -20,7 +20,7 @@ Design documents for significant changes. Each RFC is discussed before implement
 | [0014](./0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Azure Service Bus sessions planned |
 | [0015](./0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0) |
 | [0016](./0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | M1–M2 implemented, M3 planned |
-| [0017](./0017-cache.md)                       | Method caching (`@znight/cache`)          | Proposed |
+| [0017](./0017-cache.md)                       | Method caching (`@znight/cache`)          | M1 implemented, M2 planned |
 
 ## Error code allocation
 
@@ -28,4 +28,4 @@ Design documents for significant changes. Each RFC is discussed before implement
 Package ranges: `ZNIGHT030`–`039` openapi, `ZNIGHT040`–`049` schedule, `ZNIGHT050`–`059` websocket
 (`050`–`051` allocated by RFC 0003), `ZNIGHT060`–`069` graphql (`060`–`066` allocated by RFC 0005, `067`–`068` by RFC
 0007), `ZNIGHT070`–`079` events (`070` allocated by RFC 0011), `ZNIGHT080`–`089` cloudflare (`080` allocated by
-RFC 0016). RFCs written before this allocation may use other numbers: this table wins.
+RFC 0016), `ZNIGHT090`–`099` cache (`090` allocated by RFC 0017). RFCs written before this allocation may use other numbers: this table wins.

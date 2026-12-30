@@ -212,13 +212,14 @@ packages are defined in core so producers and observers share one type:
 | `websocket:connection` | `WebSocketConnectionEvent` | `@znight/websocket` (a connection opened or closed; emitted only)      |
 | `events:publish`       | `EventPublishEvent`        | `@znight/events` (one publication that matched at least one listener)  |
 | `events:listener`      | `EventListenerEvent`       | `@znight/events` (one listener invocation, inline or detached)         |
+| `cache:call`           | `CacheCallEvent`           | `@znight/cache` (one operation on a cache; emitted only)               |
 | `error:report`         | `ErrorReportEvent`         | every package above and core (one error turned into a failure)         |
 
 **`error:report`** lets one listener send every failure to Sentry or the like: 5xx answers,
 dead-lettered deliveries, failed runs, unexpected GraphQL and WebSocket errors, failed detached
-listeners, a failed boot or shutdown step. The event carries `error`, `source`, `operation`,
+listeners, lost cache evictions, a failed boot or shutdown step. The event carries `error`, `source`, `operation`,
 `requestId`, `tags` and `context`. `source` is `http`, `messaging`, `schedule`, `graphql`,
-`websocket`, `events` or `lifecycle`. See
+`websocket`, `events`, `cache` or `lifecycle`. See
 [Report errors](/guide/plugins#report-errors-error-report).
 
 Augment `ZnightHooks` to declare your own hooks. See [Plugins & hooks](/guide/plugins#hooks).
@@ -234,6 +235,7 @@ Augment `ZnightHooks` to declare your own hooks. See [Plugins & hooks](/guide/pl
 | `ZNIGHT060` – `ZNIGHT069` | [`@znight/graphql`](/packages/graphql)                 |
 | `ZNIGHT070` – `ZNIGHT079` | [`@znight/events`](/packages/events)                   |
 | `ZNIGHT080` – `ZNIGHT089` | [`@znight/cloudflare`](/packages/cloudflare)           |
+| `ZNIGHT090` – `ZNIGHT099` | [`@znight/cache`](/packages/cache)                     |
 
 Third-party packages get no `ZNIGHT` code. Every code is in the
 [error reference](/reference/error-codes).

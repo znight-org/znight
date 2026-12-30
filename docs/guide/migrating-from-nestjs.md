@@ -92,7 +92,7 @@ This page has three parts:
 | `@nestjs/cqrs` `EventBus`, `@EventsHandler(X)`       | [`@znight/events`](/packages/events): `EventPublisher.publish()`, `@OnEvent({ detached: true })` ([below](#application-events))          |
 | `@nestjs/event-emitter` `@OnEvent('x.y')`            | `@OnEvent()` on a method typed with the event class; wildcards become base classes ([below](#application-events))                        |
 | `TypeOrmModule`, `@InjectRepository(User)`           | A `@Factory()` providing the client, repositories behind interfaces ([Data access](./data-access))                                       |
-| `CacheModule`, `CacheInterceptor`                    | A method interceptor ([cache recipe](./aop#cache)); `@znight/cache` is planned                                                           |
+| `CacheModule`, `CacheInterceptor`                    | [`@znight/cache`](/packages/cache): `@Cacheable()` and `@CacheEvict()` on the method of a provider, not on a route ([guide](./caching))  |
 | `@WebSocketGateway()`                                | `@Gateway(path)` of [`@znight/websocket`](/packages/websocket) ([WebSockets guide](/guide/websockets))                                   |
 | `@nestjs/graphql` (code first)                       | [`@znight/graphql`](/packages/graphql): the TypeScript types are the schema ([guide](/guide/graphql#nestjs))                             |
 | `@nestjs/graphql` (schema first, `typePaths`)        | [`@znight/graphql`](/packages/graphql) schema-first: the same `.graphql` files, resolvers bound by name ([below](#graphql-schema-first)) |

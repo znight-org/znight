@@ -1,3 +1,4 @@
+import type { CacheMetricsOptions } from '../cache/calls.ts'
 import type { EventsInstrumentationOptions } from '../events/events.ts'
 import type { GraphQLMetricsOptions, GraphQLOperationLogOptions, GraphQLTracingOptions } from '../graphql/operations.ts'
 import type { LoggerOptions } from '../logging/logger.ts'
@@ -50,6 +51,8 @@ export interface MetricsOptions extends MetricsRegistryOptions {
   readonly websocket?: boolean | WebSocketMetricsOptions
   /** Application event metrics (`events:*` hooks of `@znight/events`). Default: `true`. */
   readonly events?: boolean | EventsInstrumentationOptions
+  /** Cache metrics (`cache:call` hook of `@znight/cache`). Default: `true`. */
+  readonly cache?: boolean | CacheMetricsOptions
 }
 
 /** `tracing` options of `ObservabilityPlugin.configure()`. */

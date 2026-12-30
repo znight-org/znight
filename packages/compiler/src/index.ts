@@ -61,6 +61,7 @@ export type {
   DocTag,
   FactoryInput,
   InjectionRequest,
+  InterceptorUse,
   LifecycleHookInfo,
   LifecycleHookName,
   MethodInfo,

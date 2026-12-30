@@ -39,6 +39,9 @@ describe('public entry', () => {
       'describeToken',
       'formatPath',
       'token',
+      'checkDuration',
+      'formatDuration',
+      'MAX_DURATION_MS',
     ]
     for (const name of expected) expect(entry).toHaveProperty(name)
   })

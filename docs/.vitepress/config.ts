@@ -217,6 +217,7 @@ function sidebarGuide(): DefaultTheme.SidebarItem[] {
       text: 'Data and operations',
       items: [
         { text: 'Data access', link: '/guide/data-access' },
+        { text: 'Caching', link: '/guide/caching' },
         { text: 'Observability', link: '/guide/observability' },
         { text: 'Testing', link: '/guide/testing' },
         { text: 'Deployment', link: '/guide/deployment' },
@@ -267,6 +268,7 @@ function sidebarPackages(): DefaultTheme.SidebarItem[] {
         { text: '@znight/messaging', link: '/packages/messaging' },
         { text: '@znight/schedule', link: '/packages/schedule' },
         { text: '@znight/events', link: '/packages/events' },
+        { text: '@znight/cache', link: '/packages/cache' },
         { text: '@znight/config', link: '/packages/config' },
         { text: '@znight/observability', link: '/packages/observability' },
         { text: '@znight/cloudflare', link: '/packages/cloudflare' },

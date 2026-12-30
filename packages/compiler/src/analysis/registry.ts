@@ -35,6 +35,8 @@ export interface InterceptorLinkDraft {
 export interface InterceptedMethodDraft {
   /** The method (only name and async are used: compiled libraries have no AST). */
   readonly method: Pick<MethodInfo, 'name' | 'async'>
+  /** Identity of the class declaring the method (the provider class or one of its bases). */
+  readonly declaredBy: string
   readonly chain: readonly InterceptorLinkDraft[]
 }
 

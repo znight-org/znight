@@ -312,7 +312,7 @@ export function validateExtension(value: unknown): string | undefined {
       return `decorator ${identity}: ${problem}`
     }
   }
-  for (const hook of ['analyzeClass', 'validate', 'generate'] as const) {
+  for (const hook of ['analyzeClass', 'validate', 'generate', 'interceptorOptions'] as const) {
     if (extension[hook] !== undefined && typeof extension[hook] !== 'function') {
       return `"${hook}" must be a function`
     }
@@ -337,6 +337,14 @@ function validateSpec(value: unknown): string | undefined {
   }
   if (spec.rest !== undefined && !KINDS.includes(spec.rest as string)) {
     return `"rest" must be 'static' or 'value'`
+  }
+  if (spec.interceptor !== undefined) {
+    if (typeof spec.interceptor !== 'string' || !/^[^#]+#[^#]+$/.test(spec.interceptor)) {
+      return `"interceptor" must be a canonical identity ('<package>#<Export>')`
+    }
+    if (spec.targets.some(target => target !== 'method')) {
+      return `"targets" must be ['method'] for a decorator with an "interceptor"`
+    }
   }
   return undefined
 }

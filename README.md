@@ -231,8 +231,9 @@ cron expressions: every diagnostic has a stable `ZNIGHTxxx` code, explained in t
 | [Application events](./docs/guide/events.md)                 | In-process `@OnEvent` listeners, wired at build time                                                       |
 | [Scheduling](./docs/guide/scheduling.md)                     | Cron, interval and timeout jobs, with one runner across instances                                          |
 | [Configuration](./docs/guide/configuration.md)               | Typed classes from the environment, files, Vault and cloud secret managers                                 |
+| [Caching](./docs/guide/caching.md)                           | `@Cacheable` and `@CacheEvict` on any provider method, with typed keys checked at build time               |
 | [Observability](./docs/guide/observability.md)               | Logs, metrics and traces for every request, message and job                                                |
-| [Method interceptors](./docs/guide/aop.md)                   | Caching, transactions or timing around any provider method                                                 |
+| [Method interceptors](./docs/guide/aop.md)                   | Transactions, retries or timing around any provider method                                                 |
 | [Testing](./docs/guide/testing.md)                           | `TestBed` mocks the dependencies of a class, `TestApp` runs the application in memory                      |
 
 Each feature is a package with a plugin. Plugins start in order, and stop in reverse:
@@ -290,6 +291,7 @@ are optional peer dependencies.
 | [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead letters; seven brokers and an in-memory driver                   |
 | [`@znight/events`](./packages/events)               | In-process application events                                                             |
 | [`@znight/schedule`](./packages/schedule)           | Scheduled jobs, with locks across instances                                               |
+| [`@znight/cache`](./packages/cache)                 | Results of methods in typed caches, checked at build time; memory store                   |
 | [`@znight/config`](./packages/config)               | Typed config classes from env, files, Vault and AWS, GCP, Azure, OCI secrets              |
 | [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                                   |
 | [`@znight/cloudflare`](./packages/cloudflare)       | Cloudflare Workers: the Worker entry, bindings, Cron Triggers                             |
@@ -333,7 +335,7 @@ start:
 
 ## Roadmap
 
-Planned, without a date: a cache package. Not planned: an ORM or SQL decorators, server-side sessions, MVC views. The
+Planned, without a date: a Redis store for the cache. Not planned: an ORM or SQL decorators, server-side sessions, MVC views. The
 [roadmap](./docs/roadmap.md) has the details, and [`rfcs/`](./rfcs/README.md) the design documents.
 
 ## Runtime support

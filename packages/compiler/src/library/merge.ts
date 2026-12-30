@@ -277,6 +277,7 @@ function draftOf(
   })
   const interceptors = provider.interceptors.map(method => ({
     method: { name: method.method, async: method.async },
+    declaredBy: method.declaredBy ?? provider.class,
     chain: method.chain.map(link => ({
       token: link.token,
       hasOptions: link.options !== undefined,
@@ -406,6 +407,7 @@ function providerProblem(value: unknown): string | undefined {
       const chain = isRecord(method) ? field(method, 'chain') : undefined
       return (
         isString(field(method, 'method')) &&
+        isOptionalString(field(method, 'declaredBy')) &&
         Array.isArray(chain) &&
         chain.every(link => isRecord(link) && isString(field(link, 'token')) && isString(field(link, 'decorator')))
       )

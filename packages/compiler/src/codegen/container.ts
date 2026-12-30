@@ -25,9 +25,9 @@
  * compiler bug reported with the name of the extension that produced the faulty section.
  */
 import type { DependencyRef } from '@znight/core'
-import type { TypeHelpers } from '../extensions/api.ts'
+import type { InterceptorUse, TypeHelpers } from '../extensions/api.ts'
 import type { LoadedExtension } from '../extensions/loader.ts'
-import type { ApplicationGraph, InterceptedMethodNode, ProviderNode } from '../graph/types.ts'
+import type { ApplicationGraph, ProviderNode } from '../graph/types.ts'
 import type { Diagnostic, Project } from '../project/index.ts'
 import type { Doc } from './doc.ts'
 import type { ExtraFile } from './extra-files.ts'
@@ -38,7 +38,7 @@ import { parseSync } from 'oxc-parser'
 
 import { createTypeHelpers } from '../extensions/contexts.ts'
 import { createGenBuilders } from '../extensions/generate.ts'
-import { DiagnosticBag, relativePath } from '../project/index.ts'
+import { DiagnosticBag, displayNameOf, relativePath } from '../project/index.ts'
 import { ExtensionGenerateContext, GraphIndex, importNode } from './context.ts'
 import { hardline, list, marked } from './doc.ts'
 import { ExtraFiles } from './extra-files.ts'
@@ -152,6 +152,37 @@ export function generateContainer(input: ContainerInput): ContainerOutput {
     }
   }
 
+  // Options of the interceptors added by the decorators of extensions (`DecoratorSpec.interceptor`).
+  const interceptorOwners = new Map<string, LoadedExtension['extension']>()
+  for (const { extension } of input.extensions) {
+    for (const [identity, spec] of Object.entries(extension.decorators)) {
+      if (spec.interceptor !== undefined && !interceptorOwners.has(identity)) {
+        interceptorOwners.set(identity, extension)
+      }
+    }
+  }
+  const generatedOptions = (use: InterceptorUse): Doc | undefined => {
+    const extension = interceptorOwners.get(use.decorator)
+    if (typeof extension?.interceptorOptions !== 'function') {
+      return undefined
+    }
+    const where = `${use.provider.displayName}.${use.method}`
+    const activity = `generating the options of @${displayNameOf(use.decorator)} on ${where}`
+    const owner: Owner = { extension: extension.name, activity }
+    const context = contextOf(extension.name)
+    const doc = guarded(
+      owner,
+      () => {
+        const node = extension.interceptorOptions?.call(extension, use, context)
+        return node === undefined ? '' : module.print(node, owner)
+      },
+      '',
+    )
+    return doc === ''
+      ? undefined
+      : marked(markId(extension.name, `options of ${use.decorator} on ${where}, ${use.index}`), doc)
+  }
+
   const metadataType = module.routeDoc(
     { specifier: '@znight/core', exportName: 'ZnightMetadata', members: [], typeOnly: true },
     { typeOnly: true, sortKey: '@znight/core#ZnightMetadata' },
@@ -187,7 +218,7 @@ export function generateContainer(input: ContainerInput): ContainerOutput {
       entries.push(['async', 'true'])
     }
     if (provider.interceptors.length > 0) {
-      entries.push(['interceptors', interceptorsDoc(provider.interceptors, module)])
+      entries.push(['interceptors', interceptorsDoc(provider, module, generatedOptions)])
     }
     if (provider.dispose !== undefined) {
       entries.push(['dispose', quote(provider.dispose)])
@@ -395,12 +426,16 @@ function factoryDoc(
   }
 }
 
-function interceptorsDoc(methods: readonly InterceptedMethodNode[], module: ModuleBuilder): Doc {
+function interceptorsDoc(
+  provider: ProviderNode,
+  module: ModuleBuilder,
+  generatedOptions: (use: InterceptorUse) => Doc | undefined,
+): Doc {
   const owner: Owner = { extension: undefined, activity: 'interceptor options' }
   return list(
     '{',
     '}',
-    methods.map(method => [
+    provider.interceptors.map(method => [
       `[${quote(method.method)}]: `,
       object([
         ['async', method.async ? 'true' : 'false'],
@@ -409,10 +444,20 @@ function interceptorsDoc(methods: readonly InterceptedMethodNode[], module: Modu
           list(
             '[',
             ']',
-            method.chain.map(link => {
+            method.chain.map((link, position) => {
               const entries: [string, Doc][] = [['dep', String(link.dep)]]
-              if (link.hasOptions) {
-                entries.push(['options', optionsDoc(link.options, module, owner)])
+              const { decorator } = link
+              const options = link.hasOptions
+                ? optionsDoc(link.options, module, owner)
+                : generatedOptions({
+                    decorator,
+                    provider,
+                    declaredBy: method.declaredBy,
+                    method: method.method,
+                    index: method.chain.slice(0, position).filter(other => other.decorator === decorator).length,
+                  })
+              if (options !== undefined) {
+                entries.push(['options', options])
               }
               return object(entries)
             }),

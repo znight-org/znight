@@ -3,6 +3,7 @@ import type { MetricsOptions, ObservabilityOptions, TracingOptions } from './opt
 
 import { ErrorCode, ZnightError } from '@znight/core'
 
+import { measureCacheCalls } from '../cache/calls.ts'
 import { logEvents, measureEvents, traceEvents } from '../events/events.ts'
 import { logGraphQLOperations, measureGraphQLOperations, traceGraphQLOperations } from '../graphql/operations.ts'
 import { LoggedInterceptor } from '../interceptors/logged.ts'
@@ -51,6 +52,8 @@ export interface ObservabilityKit {
   readonly events: HookWrapper<'events:publish'> | undefined
   /** Combined `events:listener` wrapper (tracing → metrics), if any feature is enabled. */
   readonly eventListener: HookWrapper<'events:listener'> | undefined
+  /** `cache:call` listener (metrics), if enabled. */
+  readonly cache: HookListener<'cache:call'> | undefined
 }
 
 /** Builds the logger, tracer, registry, interceptors and hook wrappers from resolved options. */
@@ -89,6 +92,7 @@ export function buildKit(options: ObservabilityOptions, ctx: PluginContext): Obs
     graphql: graphqlMetrics,
     websocket: websocketMetrics,
     events: eventsMetrics,
+    cache: cacheMetrics,
     ...registryOptions
   } = metricsSection.options ?? {}
   const metrics = metricsSection.options === undefined ? undefined : new MetricsRegistry(registryOptions)
@@ -168,6 +172,8 @@ export function buildKit(options: ObservabilityOptions, ctx: PluginContext): Obs
     websocketListener: composeListeners<'websocket:connection'>([wsMetrics?.listen, wsLogs?.listen]),
     events: composeWrappers<'events:publish'>(eventObservers.map(observer => observer?.publish)),
     eventListener: composeWrappers<'events:listener'>(eventObservers.map(observer => observer?.listener)),
+    cache:
+      metrics !== undefined && cacheMetrics !== false ? measureCacheCalls(metrics, objectOf(cacheMetrics)) : undefined,
   }
   if (replaceCoreLogger !== false) ctx.app.setLogger(toCoreLogger(coreLogger))
   if (metricsSection.reason !== undefined && metricsSection.options === undefined && options.metrics === undefined) {

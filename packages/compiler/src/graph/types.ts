@@ -69,7 +69,10 @@ export interface InterceptorLinkNode {
   /** Index in {@link ProviderNode.deps}. */
   readonly dep: number
   readonly token: Token
-  /** `false` when the decorator has no options argument (`options` is then `undefined`). */
+  /**
+   * `false` when the decorator has no options argument (`options` is then `undefined`), and for a
+   * decorator owned by an extension, whose options are generated (`CompilerExtension.interceptorOptions`).
+   */
   readonly hasOptions: boolean
   /** Options value; may be (or contain) a `ValueRef` to import. */
   readonly options: StaticValue
@@ -83,6 +86,8 @@ export interface InterceptedMethodNode {
   readonly method: string
   /** `async` keyword or `Promise` return type. */
   readonly async: boolean
+  /** Canonical identity of the class declaring the method: the provider class, or a base class. */
+  readonly declaredBy: string
   readonly chain: readonly InterceptorLinkNode[]
 }
 
