@@ -371,6 +371,36 @@ HttpPlugin.configure({ securityHeaders: false }) // none
 A header set by your code always wins, whether it comes from the handler, an interceptor, an exception
 or a hook. A route serving an HTML page sets its own `content-security-policy`, for instance.
 
+## Compression
+
+```ts
+HttpPlugin.configure({ compression: true }) // gzip, from 1 KiB
+HttpPlugin.configure({ compression: { threshold: '4kb' } }) // from another size
+```
+
+Off by default, because a reverse proxy or a CDN often compresses already. Turned on, it works the same on every
+adapter, for the clients that accept gzip:
+
+| Reply                                                                  | Compressed              |
+| ---------------------------------------------------------------------- | ----------------------- |
+| JSON and text, errors and GraphQL answers included                     | Yes, from the threshold |
+| Bytes with a textual `content-type`                                    | Yes, from the threshold |
+| Streams, event streams, files, Web `Response` objects, raw replies     | Never                   |
+| Replies with a `content-encoding` or `content-range` header            | Never                   |
+| Replies with `cache-control: no-transform`: the way to exclude a route | Never                   |
+
+Caches keep both versions, thanks to `vary: accept-encoding`. A strong `etag` becomes weak on a compressed reply
+(`"v1"` → `W/"v1"`): accept both forms when you compare `if-none-match` yourself.
+
+::: warning A secret next to user input
+When a reply holds a secret **and** repeats something from the request, its compressed size can reveal the secret to
+an attacker who makes the browser of a signed-in user send requests (the BREACH attack). Exclude such a route with
+`@Header('cache-control', 'no-store, no-transform')`.
+:::
+
+On [Cloudflare Workers](/guide/cloudflare-workers), leave it off: Cloudflare compresses text by itself, and your Worker
+would pay for the CPU time.
+
 ## Behind a proxy
 
 ```ts
@@ -524,6 +554,7 @@ See [The request pipeline](/guide/http#pipeline): what runs before and after you
 | `drainTimeoutMs`    | `4000`                | Maximum wait for in-flight requests on shutdown (`Infinity`: no limit)                      |
 | `cors`              | off                   | [CORS](#cors) policy: `{ origin, credentials?, methods?, ... }`                             |
 | `securityHeaders`   | `true`                | [Security headers](#security-headers): `true`, `false` or settings                          |
+| `compression`       | `false`               | [Compression](#compression) with gzip: `true` or `{ threshold }`                            |
 | `trustProxy`        | `false`               | [Trusted proxies](#behind-a-proxy): a hop count or addresses / CIDRs                        |
 | `enforcement`       | `'error'`             | Unenforced [route decisions](#route-metadata-and-decisions): fail or warn                   |
 | `cookies`           | —                     | `{ secrets?, defaults? }`: [signing keys](#signed-cookies) and [defaults](#setting-cookies) |

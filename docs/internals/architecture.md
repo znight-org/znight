@@ -2206,6 +2206,18 @@ not call `next()` gets the same reply as in the general pipeline.
   the standard tokens) and computed once into a frozen record, added last to every reply that does
   not set them (`@Res()` raw replies excepted), so they lose to the handler, an interceptor, an
   exception or a hook wrapper.
+- **Compression** (option `compression`, default `false`; `true` or `{ threshold? }`, a `ByteSize`, default 1 024
+  bytes; an invalid value or an unknown key: ZNIGHT005). Applied by the pipeline to the complete reply (cookies,
+  framework headers and hook wrappers included), so that every adapter behaves the same, for every route, plugin
+  routes, errors and unmatched requests included. A reply is **compressible** when its body is held in memory
+  (`Uint8Array`, never a stream, a `Blob` or an event stream), is at least `threshold` bytes, has a textual
+  `content-type` (`text/*`, `application/json`, `application/javascript`, `application/xml`, `+json`, `+xml`), neither
+  `content-encoding` nor `content-range`, and no `no-transform` in `cache-control`. Every compressible reply gets
+  `accept-encoding` merged into `vary`. It is sent with gzip when the `accept-encoding` of the request gives gzip (by
+  name, `x-gzip`, or `*`) a weight above 0 and not below the one of `identity`: `content-encoding: gzip`, the
+  `content-length` of the compressed bytes, a strong `etag` made weak, and no `AdapterReply.text`. A reply that gzip does
+  not make shorter, or fails to compress, is sent as it is. `HEAD` replies keep the headers of the plain reply, and
+  `@Res()` raw replies are not touched. Adapters MUST send a body that has a `content-encoding` as its bytes.
 - **Trusted proxies** (option `trustProxy`, default `false`). `false`: `ctx.ip` is the adapter's
   `request.ip` (Fastify and Express apply their own proxy settings; an adapter set to trust every hop,
   `fastifyAdapter({ options: { trustProxy: true } })` or an Express application whose `trust proxy`
@@ -2351,9 +2363,9 @@ not call `next()` gets the same reply as in the general pipeline.
   Ordinary in-flight requests are not aborted on shutdown: they drain.
 - `HttpPlugin.configure({ adapter, port, host, prefix, guards, interceptors, exceptionMappers,
   trailingSlash, exposeErrors, bodyLimit, uploads, requestIdHeader, generateRequestId,
-  drainTimeoutMs, cors, securityHeaders, trustProxy, enforcement, cookies, sse })` (defaults: built-in
+  drainTimeoutMs, cors, securityHeaders, compression, trustProxy, enforcement, cookies, sse })` (defaults: built-in
   `nodeAdapter()`, `3000`, `0.0.0.0`, `strict`, `false`, 1 MiB, the upload limits above,
-  `x-request-id`, 4 000 ms, no CORS, `true`, `false`, `'error'`, no secrets and the secure cookie
+  `x-request-id`, 4 000 ms, no CORS, `true`, `false`, `false`, `'error'`, no secrets and the secure cookie
   defaults, `{ heartbeat: 8000, shutdownGraceMs: 1000 }`); `cookies` is `{ secrets?, defaults? }`,
   `sse` is `{ heartbeat?, retry?, shutdownGraceMs? }` (`heartbeat` from 1 000 to 2^31 − 1 ms or
   `false`, `shutdownGraceMs` from 0 to 2^31 − 1 ms and < `drainTimeoutMs`; invalid values and
