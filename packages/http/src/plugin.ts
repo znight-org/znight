@@ -8,6 +8,7 @@ import type {
   InjectStreamRequest,
   InjectStreamResponse,
 } from './adapter.ts'
+import type { CompressionPolicy, HttpCompressionOptions } from './compression.ts'
 import type { HttpContext } from './context.ts'
 import type { CookieSettings } from './cookie-settings.ts'
 import type { CookieDefaults } from './cookies.ts'
@@ -33,6 +34,7 @@ import { displayName, ErrorCode, resolveOptions, ZnightError } from '@znight/cor
 import { nodeAdapter } from './adapters/node.ts'
 import { injectResponse, normalizeInject } from './adapters/shared.ts'
 import { MemoryUpgradeRequest, replyBytes } from './adapters/upgrade-io.ts'
+import { resolveCompression } from './compression.ts'
 import { DEFAULT_COOKIE_SETTINGS, missingSecrets, signValue } from './cookie-settings.ts'
 import { type CookieSecret, CookieSigner, checkSecrets } from './cookie-signer.ts'
 import { DEFAULT_COOKIE_OPTIONS, decodeCookieValue, isCookieName, serializeResponseCookie } from './cookies.ts'
@@ -144,6 +146,14 @@ export interface HttpPluginOptions {
    */
   readonly securityHeaders?: boolean | SecurityHeadersOptions
   /**
+   * Response compression: `true` sends the JSON and text replies of 1 KiB and more with gzip to the
+   * clients that accept it, identically on every adapter, `{ threshold }` from another size. Streams,
+   * event streams and files are never compressed; `cache-control: no-transform` excludes a reply.
+   * Default `false`: a proxy often does it already, and compressing a reply that holds both a secret
+   * and input of the request may leak the secret (BREACH).
+   */
+  readonly compression?: boolean | HttpCompressionOptions
+  /**
    * Proxies trusted for `x-forwarded-for` / `x-forwarded-proto` (`ctx.ip`, `ctx.protocol`): a number
    * of hops, or addresses, CIDR ranges and the aliases `'loopback'`, `'private'`, `'linklocal'`.
    * Default `false`: the headers are ignored and `ctx.ip` is the adapter's address.
@@ -223,6 +233,7 @@ interface Resolved {
   readonly drainTimeoutMs: number
   readonly cors: CorsPolicy | undefined
   readonly securityHeaders: Readonly<Record<string, string>>
+  readonly compression: CompressionPolicy | undefined
   readonly trustProxy: TrustPolicy | undefined
   readonly enforcement: EnforcementMode
   readonly cookies: CookieSettings
@@ -544,6 +555,7 @@ export class HttpPlugin implements Plugin {
         mappers: globalRefs<ExceptionMapper>(ctx.container, ctx.metadata, raw, 'exceptionMappers'),
         cors: options.cors,
         securityHeaders: options.securityHeaders,
+        compression: options.compression,
         trustProxy: options.trustProxy,
         cookies: options.cookies,
         sse: options.sse,
@@ -777,6 +789,7 @@ function resolve(options: HttpPluginOptions): Resolved {
     drainTimeoutMs,
     cors: resolveCors(options.cors, resolvedRequestIdHeader),
     securityHeaders: resolveSecurityHeaders(options.securityHeaders),
+    compression: resolveCompression(options.compression),
     trustProxy: resolveTrustProxy(options.trustProxy),
     enforcement,
     cookies,

@@ -101,8 +101,11 @@ to your tests.
   Server 6, on every adapter ([RFC 0009](../rfcs/0009-graphql-drivers.md)).
 - **[`runDue()`](/packages/schedule#external-schedulers)** lets another scheduler run your `@Cron()` jobs.
 
-0.9.5 adds **[method caching](/guide/caching)**: `@znight/cache` keeps the results of your methods, with keys checked at
-build time ([RFC 0017](../rfcs/0017-cache.md)).
+0.9.5 is about answering faster:
+
+- **[Method caching](/guide/caching)**: `@znight/cache` keeps the results of your methods, with keys checked at build
+  time ([RFC 0017](../rfcs/0017-cache.md)).
+- **[Compression](/guide/http#compression)**: `HttpPlugin` can send JSON and text with gzip, on every adapter.
 
 ### 0.8: more brokers, more secret stores {#v0-8}
 

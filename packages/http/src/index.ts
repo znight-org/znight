@@ -18,6 +18,7 @@ export type {
   InjectStreamResponse,
   ReplyBody,
 } from './adapter.ts'
+export type { HttpCompressionOptions } from './compression.ts'
 export type { HttpContext, HttpRouteInfo, RequestAbortKind, RequestId } from './context.ts'
 export type {
   ClearCookieOptions,

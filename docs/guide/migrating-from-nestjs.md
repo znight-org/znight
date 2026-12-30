@@ -69,6 +69,7 @@ This page has three parts:
 | `res.cookie()`                                     | `ctx.setCookie()` / `HttpResponse.withCookie()`               | Secure defaults: `Secure; HttpOnly; SameSite=Lax`.                                       |
 | `@Sse()` returning `Observable<MessageEvent>`      | `@Sse()` returning an `AsyncIterable<SseEvent>`               | No RxJS; `EventChannel` instead of a `Subject`.                                          |
 | `app.enableCors()`, `helmet()`                     | `cors` and `securityHeaders` options of `HttpPlugin`          | Handled by the plugin on every adapter ([Security](./security)).                         |
+| `app.use(compression())`                           | `compression: true` of `HttpPlugin`                           | Gzip, on every adapter ([Compression](/packages/http#compression)).                      |
 | `@nestjs/swagger` (`@ApiProperty`, `@ApiResponse`) | [`@znight/openapi`](/guide/openapi)                           | Schemas from TypeScript types and JSDoc, checked at build time; no `@ApiProperty`.       |
 
 ### Messaging, config, lifecycle, data

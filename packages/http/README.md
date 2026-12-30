@@ -57,6 +57,7 @@ and [`storefront-api`](https://github.com/znight-org/znight/tree/main/examples/s
 - [Route decisions](#route-decisions)
 - [CORS](#cors)
 - [Security headers](#security-headers)
+- [Compression](#compression)
 - [Behind a proxy](#behind-a-proxy)
 - [Interceptors](#interceptors)
 - [The request context](#the-request-context)
@@ -1206,15 +1207,15 @@ instances (Redis, NATS...) is application code.
 
 ### Proxies, compression and timeouts
 
-| Concern                               | What Znight does                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Headers not flushed, proxy buffering  | The first chunk is written at once; `x-accel-buffering: no` (nginx)                                                                                                                                                                                                                                                                    |
-| Caching proxies, CDNs                 | `cache-control: no-cache, no-transform`. Cloudflare streams `text/event-stream`; its 100 s idle limit is covered by heartbeats                                                                                                                                                                                                         |
-| Compression middleware                | `no-transform` is honoured by Express `compression()` and `hono/compress` (which also skips `text/event-stream`). Fastify sends event streams through `reply.hijack()`: no `onSend` hook (`@fastify/compress`, ETag) ever touches them; headers set by `onRequest` hooks are kept                                                      |
-| Hand-written and proxied streams      | Any streamed `text/event-stream` body (`return fetch(upstream)`, `HttpResponse.stream(body, { contentType: 'text/event-stream' })`) is sent as an event stream: headers at once (even before a quiet stream's first byte, on Fastify too), no socket timeout, no `onSend` hook. `@Sse` adds the framing, heartbeats and graceful close |
-| `Bun.serve()` `idleTimeout` (10 s)    | `bunAdapter()` and `honoAdapter().listen()` lift it while the stream is sent. With `adapter.fetch` in your own `Bun.serve()`, keep `heartbeat` below `idleTimeout` (the 8 s default does)                                                                                                                                              |
-| Node.js socket timeouts               | `server.timeout` / `setTimeout()` / Fastify `connectionTimeout` (and Bun's `node:http` emulation) never cut a quiet event stream: the adapters call `response.setTimeout(0)` for it                                                                                                                                                    |
-| HTTP/1.1 browser limit (6 per origin) | Serve HTTP/2 at the edge, or multiplex topics on one stream. Nothing connection-specific is sent: streams work through h2 proxies                                                                                                                                                                                                      |
+| Concern                               | What Znight does                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Headers not flushed, proxy buffering  | The first chunk is written at once; `x-accel-buffering: no` (nginx)                                                                                                                                                                                                                                                                                |
+| Caching proxies, CDNs                 | `cache-control: no-cache, no-transform`. Cloudflare streams `text/event-stream`; its 100 s idle limit is covered by heartbeats                                                                                                                                                                                                                     |
+| Compression                           | The [`compression`](#compression) option never touches a stream. `no-transform` is honoured by Express `compression()` and `hono/compress` (which also skips `text/event-stream`). Fastify sends event streams through `reply.hijack()`: no `onSend` hook (`@fastify/compress`, ETag) ever touches them; headers set by `onRequest` hooks are kept |
+| Hand-written and proxied streams      | Any streamed `text/event-stream` body (`return fetch(upstream)`, `HttpResponse.stream(body, { contentType: 'text/event-stream' })`) is sent as an event stream: headers at once (even before a quiet stream's first byte, on Fastify too), no socket timeout, no `onSend` hook. `@Sse` adds the framing, heartbeats and graceful close             |
+| `Bun.serve()` `idleTimeout` (10 s)    | `bunAdapter()` and `honoAdapter().listen()` lift it while the stream is sent. With `adapter.fetch` in your own `Bun.serve()`, keep `heartbeat` below `idleTimeout` (the 8 s default does)                                                                                                                                                          |
+| Node.js socket timeouts               | `server.timeout` / `setTimeout()` / Fastify `connectionTimeout` (and Bun's `node:http` emulation) never cut a quiet event stream: the adapters call `response.setTimeout(0)` for it                                                                                                                                                                |
+| HTTP/1.1 browser limit (6 per origin) | Serve HTTP/2 at the edge, or multiplex topics on one stream. Nothing connection-specific is sent: streams work through h2 proxies                                                                                                                                                                                                                  |
 
 **Credentials.** `EventSource` cannot send an `Authorization` header and tokens in the query string
 leak into logs: authenticate event streams with a cookie (`new EventSource(url, { withCredentials:
@@ -1493,6 +1494,49 @@ handler (`@Header`, `ctx.setHeader`, `HttpResponse`), an interceptor, an excepti
 wrapper: a route serving an HTML page sets its own `content-security-policy`. HSTS normally belongs
 to the TLS terminator. Values are validated at boot (ZNIGHT005).
 
+## Compression
+
+```ts
+HttpPlugin.configure({ compression: true }) // gzip, from 1 KiB
+HttpPlugin.configure({ compression: { threshold: '4kb' } }) // from another size: bytes, or a size with a unit
+```
+
+Off by default. Turn it on when nothing in front of the server compresses: a reverse proxy or a CDN often does.
+On Cloudflare Workers, leave it off: Cloudflare compresses text by itself, and the Worker pays for the CPU time.
+
+| Reply                                                                                     | Compressed                         |
+| ----------------------------------------------------------------------------------------- | ---------------------------------- |
+| An object, an array, a string, whatever the route: errors and plugin routes (GraphQL) too | Yes, from the threshold            |
+| Bytes with a textual `content-type` (`text/*`, JSON, XML, JavaScript, `+json`, `+xml`)    | Yes, from the threshold            |
+| A stream, an event stream, a file (`HttpResponse.file()`), a Web `Response`               | Never                              |
+| A reply with a `content-encoding`, a `content-range` or `cache-control: no-transform`     | Never                              |
+| Raw replies of `@Res()`                                                                   | Never: the handler wrote them      |
+| A `HEAD` request                                                                          | No body: the plain reply's headers |
+
+The client chooses with `accept-encoding`: gzip must be named, or covered by `*`, with a weight above 0 and not below
+the one of `identity`. Without the header, the reply is sent as it is, so `inject()` gets plain bodies in your tests.
+
+- Every reply that can be compressed gets `vary: accept-encoding`, compressed or not: a cache keeps both versions.
+- A strong `etag` becomes weak (`"v1"` → `W/"v1"`) on the compressed reply, since the bytes differ. Accept the weak form
+  when you compare `if-none-match` yourself.
+- A reply that gzip would make longer is sent as it is.
+- Compression runs after the handler, the interceptors and the hook wrappers, in the thread pool of the runtime. The
+  durations logged by `@znight/observability` do not include it.
+
+**Secrets in compressed replies (BREACH).** An attacker who can make a browser send requests with its cookies, and who
+sees the size of the encrypted replies, can guess a secret of the body when the same body repeats something from the
+request. If a reply holds both (a CSRF token next to the search terms, for instance), exclude its route:
+
+```ts
+@Get('/form')
+@Header('cache-control', 'no-store, no-transform') // never compressed, here or by a proxy
+form(@Query('q') q: string) {
+  return { q, csrfToken: this.tokens.create() }
+}
+```
+
+This header replaces the one of `securityHeaders.cacheControl`: repeat `no-store` in it.
+
 ## Behind a proxy
 
 ```ts
@@ -1663,6 +1707,7 @@ once at bootstrap: `HttpPlugin.configure(c => ({ port: c.get(AppConfig).port }))
 | `drainTimeoutMs`    | `4000`                | Maximum wait for in-flight requests on shutdown (keep it below `shutdown.hookTimeoutMs`; `Infinity`: no own limit) |
 | `cors`              | off                   | [CORS](#cors) policy: `{ origin, credentials?, methods?, allowHeaders?, exposeHeaders?, maxAge? }`                 |
 | `securityHeaders`   | `true`                | [Security headers](#security-headers): `true`, `false` or settings merged over the defaults                        |
+| `compression`       | `false`               | [Compression](#compression) of JSON and text replies with gzip: `true` (from 1 KiB) or `{ threshold }`             |
 | `trustProxy`        | `false`               | [Trusted proxies](#behind-a-proxy): a number of hops or addresses / CIDR ranges / aliases                          |
 | `enforcement`       | `'error'`             | [Route decisions](#route-decisions) not enforced by a guard: `'error'` fails the boot, `'warn'` logs               |
 | `cookies`           | —                     | `{ secrets?, defaults? }`: [signing keys](#signed-cookies) (≥ 32 bytes, the first signs) and cookie defaults       |
@@ -2686,6 +2731,8 @@ interface HttpAdapter {
   bytes in `body`: an adapter that writes strings (`ServerResponse.end()`, `new Response()`) may
   send it instead, which writes the same bytes; on Node.js a string is written with the headers at
   once, where bytes take a second write.
+- `AdapterReply.body` may already be encoded (the `compression` option, or a handler): the reply then has a
+  `content-encoding` header. Send the bytes as they are, and never encode them again.
 - `AdapterReply.eventStream` marks a long-lived event stream (any streamed `text/event-stream`
   body): send the headers without waiting for the first chunk, do not apply idle or inactivity
   timeouts to the response while it is sent (`response.setTimeout(0)`, Bun's `server.timeout()`),
@@ -2699,8 +2746,9 @@ interface HttpAdapter {
 
 ## Limitations
 
-- No built-in compression or static files yet: use the native ecosystem through the Fastify /
-  Express / Hono adapters (their middleware runs before Znight routes).
+- No static files yet: use the native ecosystem through the Fastify / Express / Hono adapters (their
+  middleware runs before Znight routes).
+- [Compression](#compression) is gzip only (no Brotli nor Zstandard), and never applies to streams and files.
 - No sessions, encrypted cookies or CSRF middleware (built-in sessions are out of scope: the
   [security guide](https://github.com/znight-org/znight/blob/main/docs/guide/security.md) has
   cookie-session and CSRF recipes), and no cookie jar in `inject()` (tests pass cookies explicitly).

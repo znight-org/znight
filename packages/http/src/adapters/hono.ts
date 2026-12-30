@@ -661,10 +661,10 @@ function toResponse(c: Context, reply: AdapterReply, middleware: boolean): Respo
     return c.res
   }
   if (!middleware && isStringRecord(reply.headers)) {
-    return new Response(reply.text ?? reply.body, {
-      status: reply.status,
-      headers: reply.headers as Readonly<Record<string, string>>,
-    })
+    return new Response(
+      reply.text ?? reply.body,
+      responseInit(reply, reply.headers as Readonly<Record<string, string>>),
+    )
   }
   const headers = new Headers()
   try {
@@ -683,7 +683,18 @@ function toResponse(c: Context, reply: AdapterReply, middleware: boolean): Respo
     })
   }
   if (middleware) keepContextCookies(c, headers)
-  return new Response(reply.text ?? reply.body, { status: reply.status, headers })
+  return new Response(reply.text ?? reply.body, responseInit(reply, headers))
+}
+
+/**
+ * The init of the `Response` of a reply. Cloudflare Workers encodes a body itself after its
+ * `content-encoding`, unless `encodeBody` is `'manual'`: bytes are sent as they are, like everywhere
+ * else (a compressed reply, or content the handler compressed).
+ */
+function responseInit(reply: AdapterReply, headers: Headers | Readonly<Record<string, string>>): ResponseInit {
+  const init: ResponseInit & { encodeBody?: 'manual' } = { status: reply.status, headers }
+  if (reply.headers['content-encoding'] !== undefined && reply.body instanceof Uint8Array) init.encodeBody = 'manual'
+  return init
 }
 
 /** Whether every header has a single value (a record of strings is a valid `HeadersInit`). */
