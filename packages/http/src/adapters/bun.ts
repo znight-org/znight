@@ -27,9 +27,9 @@ import {
   bunRuntime,
   fetchHeaders,
   isFramed,
-  observedStream,
   pathAndQuery,
   pathOf,
+  type RequestIdleTimeout,
   readFramedBody,
 } from './bun-io.ts'
 import { bufferInjectStream, injectFetchStream, readWebStream, serverAddress, webBodyStream } from './shared.ts'
@@ -94,8 +94,17 @@ class BunHttpAdapter implements BunAdapter {
   #serve(raw: Request, listener: BunListener | undefined): Response | Promise<Response> {
     const request = new BunAdapterRequest(raw, listener)
     const handler = this.#routes.find(request.method, pathOf(request.url)) ?? this.#fallback
-    if (handler === undefined) return failure()
-    return handler(request).then(reply => respond(reply, raw, listener), failure)
+    if (handler === undefined) {
+      request.idleTimeout?.replied()
+      return failure()
+    }
+    return handler(request).then(
+      reply => respond(reply, raw, request.idleTimeout),
+      () => {
+        request.idleTimeout?.replied()
+        return failure()
+      },
+    )
   }
 
   listen(port: number, host: string): Promise<HttpServerAddress> {
@@ -144,8 +153,8 @@ class BunAdapterRequest implements AdapterRequest {
   readonly encrypted: boolean
   readonly raw: Request
   readonly rawResponse: undefined = undefined
-  /** Received by `Bun.serve()`: its body is framed by the HTTP parser. */
-  readonly #served: boolean
+  /** Received by `Bun.serve()` (its body is framed by the HTTP parser): `undefined` for `inject()`. */
+  readonly idleTimeout: RequestIdleTimeout | undefined
   #body: Promise<Uint8Array> | undefined
 
   constructor(request: Request, listener: BunListener | undefined) {
@@ -159,20 +168,25 @@ class BunAdapterRequest implements AdapterRequest {
     this.remoteAddress = address
     this.encrypted = url.startsWith('https:')
     this.raw = request
-    this.#served = listener !== undefined
+    this.idleTimeout = listener?.idleTimeoutOf(
+      request,
+      this.headers['content-length'],
+      this.headers['transfer-encoding'],
+    )
   }
 
   readBody(limit: number): Promise<Uint8Array> {
     const length = this.headers['content-length']
+    const idle = this.idleTimeout
     this.#body ??=
-      this.#served && isFramed(this.raw, this.headers)
-        ? readFramedBody(this.raw, limit, length)
-        : readWebStream(() => this.raw.body, limit, length)
+      idle !== undefined && isFramed(this.raw, this.headers)
+        ? idle.receiving(readFramedBody(this.raw, limit, length))
+        : readWebStream(() => this.raw.body, limit, length, idle)
     return this.#body
   }
 
   streamBody(limit: number): ReadableStream<Uint8Array> {
-    return webBodyStream(() => this.raw.body, limit, this.headers['content-length'])
+    return webBodyStream(() => this.raw.body, limit, this.headers['content-length'], this.idleTimeout)
   }
 
   hasBody(): boolean {
@@ -185,13 +199,16 @@ class BunAdapterRequest implements AdapterRequest {
   }
 }
 
-/** The response of a reply to `request`, received by `listener` (`undefined` for `inject()`). */
-function respond(reply: AdapterReply, request: Request, listener: BunListener | undefined): Response {
+/** The response of a reply to `request`, with the idle timeout of its connection (`undefined` for `inject()`). */
+function respond(reply: AdapterReply, request: Request, idle: RequestIdleTimeout | undefined): Response {
   const { status, body } = reply
   const stream = body instanceof ReadableStream ? body : null
   try {
     const headers = responseHeaders(reply.headers)
-    if (stream === null || listener === undefined) return new Response(reply.text ?? body, { status, headers })
+    if (stream === null || idle === undefined) {
+      idle?.replied()
+      return new Response(reply.text ?? body, { status, headers })
+    }
     if (request.signal.aborted) {
       // the client left before the reply was ready: Bun 1.3 would neither read nor cancel the stream
       discardStream(stream)
@@ -201,14 +218,15 @@ function respond(reply: AdapterReply, request: Request, listener: BunListener | 
       // a Blob is sent by Bun itself (sendfile, exact Content-Length; a stream would be chunked). Bun
       // opens its file as soon as it takes the response: release the stream (and with it the request
       // scope, which may delete the file) right after
+      idle.replied()
       const response = new Response(reply.blob, { status, headers })
       setImmediate(() => discardStream(stream))
       return response
     }
-    const restore = listener.liftIdleTimeout(request)
-    return new Response(restore === undefined ? stream : observedStream(stream, restore), { status, headers })
+    return new Response(idle.streaming(stream), { status, headers })
   } catch {
     // a header Bun refuses (the plugin validates them): like writeNodeReply
+    idle?.replied()
     discardStream(stream)
     return failure()
   }

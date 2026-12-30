@@ -1964,11 +1964,17 @@ handler returning its own `Response`.
 On Bun, the body limits are Znight's (`bodyLimit`, `@BodyLimit`): `maxRequestBodySize` defaults to
 unlimited instead of Bun's 128 MiB. A body with a `Content-Length` is read at once
 (`request.bytes()`, refused with 413 before reading when the length is above the limit), a chunked
-one as a stream (413 as soon as it passes the limit). Bun's `idleTimeout` (10 s by default) still closes idle
-connections and stalled requests, but is lifted while a streamed response is sent (SSE, slow
-producers), then restored. In your own `Bun.serve({ fetch: adapter.fetch })` the adapter cannot
-lift it: keep the SSE `heartbeat` below `idleTimeout` (the 8 s default does). Bun checks idle timeouts
-every 4 seconds, so an `idleTimeout` of 4 s or less closes a connection even while it is written to.
+one as a stream (413 as soon as it passes the limit).
+
+Bun's `idleTimeout` (10 s by default) applies to the clients, not to your handlers: it closes unused
+connections and requests whose body stops coming, and is lifted while a request is handled (guards,
+handler, Hono middleware) and while a streamed response is sent (SSE, slow producers), then restored.
+Alone, `Bun.serve()` cuts any request answered after `idleTimeout`. A body that Znight does not read
+(a Hono middleware reads it, or nobody) has 255 s to arrive, the longest timeout of Bun. In your own
+`Bun.serve({ fetch: adapter.fetch })` the adapter cannot lift anything: set `idleTimeout` above your
+slowest handler, and keep the SSE `heartbeat` below it (the 8 s default is below Bun's 10 s). Bun checks
+idle timeouts every 4 seconds, so an `idleTimeout` of 4 s or less closes a connection even while it is
+written to.
 
 `Bun.serve()` sends streamed bodies with chunked transfer encoding even when a `Content-Length`
 header is set (unless the whole stream is available at once): files sent with

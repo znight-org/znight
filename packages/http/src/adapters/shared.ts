@@ -228,6 +228,11 @@ export function exceedsDeclaredLength(contentLength: string | undefined, limit: 
 /** Bytes read (and discarded) from an abandoned Web request body before it is cancelled. */
 const MAX_DISCARD_BYTES = 64 * 1024 * 1024
 
+/** Told when the server waits for the client to send the body (idle timeout of `Bun.serve()`). */
+export interface BodyWait {
+  receiving<T>(read: Promise<T>): Promise<T>
+}
+
 /**
  * The body of a Web request as a pull-based stream enforcing `limit` (see
  * `AdapterRequest.streamBody`). `body` is only read when needed (a Node.js-backed request body
@@ -239,6 +244,7 @@ export function webBodyStream(
   body: () => ReadableStream<Uint8Array> | null,
   limit: number,
   contentLength: string | undefined,
+  wait?: BodyWait,
 ): ReadableStream<Uint8Array> {
   if (exceedsDeclaredLength(contentLength, limit)) return failedStream(payloadTooLarge(limit))
   const source = body()
@@ -256,7 +262,7 @@ export function webBodyStream(
       async pull(controller) {
         let result: Awaited<ReturnType<typeof reader.read>>
         try {
-          result = await reader.read()
+          result = await (wait === undefined ? reader.read() : wait.receiving(reader.read()))
         } catch (error) {
           abandoned = true
           throw new BadRequestException('Failed to read the request body', undefined, { cause: error })
@@ -307,8 +313,9 @@ export async function readWebStream(
   body: () => ReadableStream<Uint8Array> | null,
   limit: number,
   contentLength: string | undefined,
+  wait?: BodyWait,
 ): Promise<Uint8Array> {
-  const reader = webBodyStream(body, limit, contentLength).getReader()
+  const reader = webBodyStream(body, limit, contentLength, wait).getReader()
   const chunks: Uint8Array[] = []
   let size = 0
   for (;;) {
