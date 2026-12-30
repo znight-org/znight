@@ -47,6 +47,7 @@ export const GRAPHQL_PACKAGES: readonly RecordedPackage[] = [
   ['dataloader', 'apps/baseline-graphql'],
   ['@znight/graphql', 'apps/znight-graphql'],
   ['@znight/http', 'apps/znight-graphql'],
+  ['@apollo/server', 'apps/znight-graphql'],
   ['fastify', 'apps/znight-graphql'],
   ['@nestjs/core', 'apps/nestjs-graphql'],
   ['@nestjs/graphql', 'apps/nestjs-graphql'],

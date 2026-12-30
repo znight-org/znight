@@ -82,6 +82,15 @@ export const GRAPHQL_VARIANTS: readonly GraphqlVariant[] = [
     env: { ADAPTER: 'node', GRAPHQL_DRIVER: 'yoga' },
   },
   {
+    id: 'znight-graphql-apollo',
+    framework: 'znight',
+    server: 'node:http',
+    label: 'Znight + Apollo driver',
+    dir: join(APPS_DIR, 'znight-graphql'),
+    entry: 'dist/main.js',
+    env: { ADAPTER: 'node', GRAPHQL_DRIVER: 'apollo' },
+  },
+  {
     id: 'znight-graphql-fastify',
     framework: 'znight',
     server: 'Fastify',

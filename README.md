@@ -285,7 +285,7 @@ are optional peer dependencies.
 | [`@znight/compiler`](./packages/compiler)           | Analysis, validation and code generation: Vite plugin, Bun preload (dev)             |
 | [`@znight/http`](./packages/http)                   | Controllers, validation, files, cookies, SSE, security; node, Fastify, Express, Hono |
 | [`@znight/openapi`](./packages/openapi)             | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI         |
-| [`@znight/graphql`](./packages/graphql)             | GraphQL from TypeScript types or SDL files, loaders, subscriptions, Yoga driver      |
+| [`@znight/graphql`](./packages/graphql)             | GraphQL from TypeScript types or SDL files, loaders, Yoga and Apollo Server drivers  |
 | [`@znight/websocket`](./packages/websocket)         | WebSocket gateways on the HTTP server                                                |
 | [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead letters; seven brokers and an in-memory driver              |
 | [`@znight/events`](./packages/events)               | In-process application events                                                        |
@@ -332,9 +332,8 @@ start:
 
 ## Roadmap
 
-Planned, without a date: a cache package, and an Apollo Server driver for GraphQL. Not planned: an ORM or SQL
-decorators, server-side sessions, MVC views. The [roadmap](./docs/roadmap.md) has the details, and
-[`rfcs/`](./rfcs/README.md) the design documents.
+Planned, without a date: a cache package. Not planned: an ORM or SQL decorators, server-side sessions, MVC views. The
+[roadmap](./docs/roadmap.md) has the details, and [`rfcs/`](./rfcs/README.md) the design documents.
 
 ## Runtime support
 

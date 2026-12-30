@@ -64,7 +64,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 | `@znight/openapi`       | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI, emitted by `znight openapi` (RFC 0002)                                                                                                     |
 | `@znight/messaging`     | Consumers, retries, dead letters; `/memory`, `/rabbitmq`, `/sqs`, `/kafka`, `/pubsub`, `/nats`, `/azure-service-bus`, `/redis` drivers, `/testing` conformance kit                                                       |
 | `@znight/schedule`      | `@Cron`, `@Interval`, `@Timeout`, `SchedulerRegistry`, lock stores, virtual clock for tests (RFC 0004)                                                                                                                   |
-| `@znight/graphql`       | Code-first GraphQL (schema derived from TypeScript types, RFC 0005) or schema-first (SDL files, resolvers checked against them, RFC 0007), loaders, guards, HTTP and SSE; built-in executor or `/yoga` driver (RFC 0009) |
+| `@znight/graphql`       | Code-first GraphQL (schema derived from TypeScript types, RFC 0005) or schema-first (SDL files, resolvers checked, RFC 0007), loaders, guards, HTTP and SSE; built-in executor, `/yoga` and `/apollo` drivers (RFC 0009) |
 | `@znight/events`        | In-process application events: `@OnEvent` listeners wired at build time, `EventPublisher`, inline or detached dispatch (RFC 0011)                                                                                        |
 | `@znight/websocket`     | WebSocket gateways on the HTTP server (RFC 0003): handshakes through the HTTP pipeline, validated events, replies, rooms, backpressure; `/ws`, `/bun`                                                                    |
 | `@znight/config`        | Typed config classes loaded from env, `.env`, JSON/YAML, Vault, AWS, GCP, Azure and OCI secret managers                                                                                                                  |
@@ -101,9 +101,8 @@ Respect them; do not reopen them in passing.
 ### Roadmap
 
 The roadmap page is [`docs/roadmap.md`](docs/roadmap.md): what is planned without a date
-(`@znight/cache`, RFC 0017 proposed, the Apollo driver of RFC 0009, the Service Bus sessions of RFC 0014 and
-`@znight/cloudflare`, RFC 0016),
-what is considered, what is not planned, then what each release brought. RFC statuses live in
+(`@znight/cache`, RFC 0017 proposed, the Service Bus sessions of RFC 0014 and `@znight/cloudflare`, RFC
+0016), what is considered, what is not planned, then what each release brought. RFC statuses live in
 [`rfcs/README.md`](rfcs/README.md). There is no TODO list in this file: read the roadmap, the RFCs
 and the GitHub issues before starting a feature, and keep the roadmap page up to date when a
 decision changes.
@@ -382,7 +381,7 @@ and docs updated with the code.
   security, 0002 openapi, 0003 websocket, 0004 schedule, 0005 graphql, 0006 cookies and SSE, 0007
   graphql schema-first, 0008 graphql errors as data, 0009 graphql drivers, 0010 custom parameter
   decorators, 0011 application events, 0012 pub/sub driver, 0013 config secret managers, 0014
-  messaging drivers, 0015 bootstrap API, 0016 Cloudflare Workers).
+  messaging drivers, 0015 bootstrap API, 0016 Cloudflare Workers, 0017 method caching).
 - Guides (`docs/guide/`, grouped in the sidebar of `docs/.vitepress/config.ts`): getting started
   (introduction, getting-started, project-structure, migrating-from-nestjs); essentials
   (automatic-wiring, the page to link when explaining what replaces NestJS modules,

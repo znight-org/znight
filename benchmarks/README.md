@@ -51,7 +51,7 @@ apps/
   baseline/    the same classes wired by hand: dist/{node,fastify,express,hono}.js
   baseline-graphql/  the GraphQL schema hand-wired: dist/graphql-js.js (graphql-js on node:http),
                      dist/yoga.js (GraphQL Yoga standalone)
-  znight-graphql/    the Znight GraphQL application; ADAPTER=node|fastify, GRAPHQL_DRIVER=builtin|yoga
+  znight-graphql/    the Znight GraphQL application; ADAPTER=node|fastify, GRAPHQL_DRIVER=builtin|yoga|apollo
   nestjs-graphql/    NestJS 12 with @nestjs/graphql and @graphql-yoga/nestjs; PLATFORM=fastify|express
 src/
   cli.ts       the runner
@@ -90,7 +90,7 @@ Every GraphQL application follows it exactly, which is what makes the comparison
 - graphql-js 17.0, the copy of the workspace: `bun src/cli.ts graphql` fails when an application,
   or any package of its dependency tree, resolves another copy, or when the workspace installs more
   than one. Yoga (and NestJS with Yoga) executes with `@graphql-tools/executor`, Yoga's default;
-  graphql-js and Znight (with or without Yoga) execute with graphql-js `execute`.
+  graphql-js and Znight (with or without a driver) execute with graphql-js `execute`.
 
 The runner sends the three operations of `src/graphql-operations.ts` and checks every response
 body (no `errors` key, the expected data, the authors of the seed): one failure fails the run. An

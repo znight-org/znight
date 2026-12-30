@@ -675,6 +675,7 @@ export class GraphQLExecutor {
     }
     const scope = this.#container.currentScope()
     const ctx = this.#context(prepared, request, effective, scope)
+    carrySymbols(options.serverContext, ctx)
     const run = (): EngineResponse | Promise<EngineResponse> =>
       this.#runEngine(prepared, request, effective, ctx, args.rootValue)
     const hooks = this.#hooks
@@ -1318,6 +1319,17 @@ function isSpecifiedRules(rules: readonly ValidationRule[]): boolean {
 /** The request of engine arguments, for the hook of a rejection (its operation name). */
 function requestOf(args: ExecutionArgs): GraphQLRequest {
   return { query: '', operationName: args.operationName }
+}
+
+/**
+ * Copies the properties a server keeps on its context value under its own symbols: its
+ * instrumentation of the resolvers reads them from `contextValue`, which is the engine's context.
+ */
+function carrySymbols(server: unknown, ctx: OperationContext): void {
+  if (server === null || typeof server !== 'object') return
+  for (const key of Object.getOwnPropertySymbols(server)) {
+    Object.defineProperty(ctx, key, Object.getOwnPropertyDescriptor(server, key) as PropertyDescriptor)
+  }
 }
 
 function resultOf(response: EngineResponse): ExecutionResult {

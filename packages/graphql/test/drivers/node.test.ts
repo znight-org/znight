@@ -1,6 +1,6 @@
 /**
  * Runs fixture scripts with `node --test` on Node.js 24: `fixtures/conformance-node.ts`, the driver
- * conformance suite (built-in transport and Yoga driver, every adapter) with `node:test` as the
+ * conformance suite (built-in transport, Yoga and Apollo drivers, every adapter) with `node:test` as the
  * framework (`describeDriverConformance()` is framework-neutral), and `fixtures/yoga-responses-node.ts`,
  * how the Yoga driver sends the responses of Yoga's ponyfills. `conformance.test.ts` and
  * `yoga-responses.test.ts` run them on Bun.
@@ -21,16 +21,16 @@ async function nodeTest(fixture: string): Promise<{ code: number; pass: number; 
     new Response(child.stderr).text(),
     child.exited,
   ])
-  // the TAP summary: `# pass 112`, `# fail 0`
+  // the TAP summary: `# pass 148`, `# fail 0`
   const count = (name: string): number => Number(new RegExp(`^# ${name} (\\d+)$`, 'm').exec(stdout)?.[1])
   return { code, pass: count('pass'), fail: count('fail'), stderr }
 }
 
 describe('the driver conformance suite on Node.js', () => {
-  it('passes for the built-in transport and the Yoga driver on every adapter', async () => {
+  it('passes for the built-in transport and the Yoga and Apollo drivers on every adapter', async () => {
     const { pass, ...outcome } = await nodeTest('conformance-node.ts')
     expect(outcome).toEqual({ code: 0, fail: 0, stderr: '' })
-    expect(pass).toBe(112)
+    expect(pass).toBe(148)
   }, 120_000)
 })
 
