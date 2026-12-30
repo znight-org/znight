@@ -20,6 +20,7 @@ import type {
 
 import { Application, type ApplicationOptions } from '@znight/core'
 
+import { bunAdapter } from '../src/adapters/bun.ts'
 import { expressAdapter } from '../src/adapters/express.ts'
 import { fastifyAdapter } from '../src/adapters/fastify.ts'
 import { honoAdapter } from '../src/adapters/hono.ts'
@@ -170,13 +171,22 @@ export async function caught(fn: () => unknown): Promise<unknown> {
   throw new Error('Expected an error to be thrown')
 }
 
-/** Every adapter, by name. */
+/** Whether the tests run on Bun (some also run on Node.js, from `fixtures/`). */
+export const ON_BUN = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
+
+/** Every adapter of the runtime, by name. */
 export const ADAPTERS: readonly { readonly name: string; readonly create: () => HttpAdapter }[] = [
   { name: 'node', create: () => nodeAdapter() },
   { name: 'fastify', create: () => fastifyAdapter() },
   { name: 'express', create: () => expressAdapter() },
   { name: 'hono', create: () => honoAdapter() },
+  ...(ON_BUN ? [{ name: 'bun', create: () => bunAdapter() }] : []),
 ]
+
+/** The names of the adapters a check run on `runtime` reports. */
+export function adapterNames(runtime: string): string[] {
+  return ['node', 'fastify', 'express', 'hono', ...(runtime === 'bun' ? ['bun'] : [])]
+}
 
 /** Sends a request to a running application. */
 export type Send = (request: InjectRequest) => Promise<InjectResponse>

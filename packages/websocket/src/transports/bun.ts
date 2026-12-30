@@ -1,6 +1,6 @@
 /**
- * The Bun transport (RFC 0003 §8.3): completes the upgrades of `Bun.serve()` (`honoAdapter()` on
- * Bun) with Bun's built-in WebSocket server. No import: it only uses the server it is given.
+ * The Bun transport (RFC 0003 §8.3): completes the upgrades of `Bun.serve()` (`bunAdapter()`, or
+ * `honoAdapter()` on Bun) with Bun's built-in WebSocket server. No import: it only uses the server it is given.
  *
  * ```ts
  * import { bunTransport } from '@znight/websocket/bun'

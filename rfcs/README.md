@@ -20,6 +20,7 @@ Design documents for significant changes. Each RFC is discussed before implement
 | [0014](./0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Azure Service Bus sessions planned |
 | [0015](./0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0) |
 | [0016](./0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | M1–M2 implemented, M3 planned |
+| [0017](./0017-cache.md)                       | Method caching (`@znight/cache`)          | Proposed |
 
 ## Error code allocation
 

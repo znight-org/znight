@@ -36,7 +36,7 @@ export interface NodeUpgrade {
   readonly head: Uint8Array
 }
 
-/** The upgrade of a `Bun.serve()` server (`honoAdapter()` on Bun). */
+/** The upgrade of a `Bun.serve()` server (`bunAdapter()`, or `honoAdapter()` on Bun). */
 export interface BunUpgrade {
   readonly kind: 'bun'
   /** The Fetch `Request` of the handshake. */

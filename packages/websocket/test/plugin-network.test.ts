@@ -11,6 +11,7 @@ import { once } from 'node:events'
 import { connect } from 'node:net'
 import { Application, silentLogger } from '@znight/core'
 import { HttpPlugin } from '@znight/http'
+import { bunAdapter } from '@znight/http/bun'
 import { honoAdapter } from '@znight/http/hono'
 import { nodeAdapter } from '@znight/http/node'
 
@@ -133,6 +134,7 @@ const metadata: ZnightMetadata = {
 const adapters: [string, () => HttpAdapter, string][] = [
   ['node', () => nodeAdapter(), 'ws'],
   ['hono on Bun.serve()', () => honoAdapter(), 'bun'],
+  ['bun', () => bunAdapter(), 'bun'],
 ]
 
 function open(url: string, protocols: string[]): Promise<WebSocket> {

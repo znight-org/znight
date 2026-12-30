@@ -1,7 +1,7 @@
 /**
  * Contract between the HTTP plugin and the server adapters (`@znight/http/node`, `/fastify`,
- * `/express`, `/hono`). Adapters only route requests to handlers (with their native router) and
- * translate I/O; everything else (parameters, query and body parsing, guards, serialisation, errors)
+ * `/express`, `/hono`, `/bun`). Adapters only route requests to handlers (with their native router)
+ * and translate I/O; everything else (parameters, query and body parsing, guards, serialisation, errors)
  * is done by the plugin so that every adapter behaves the same.
  */
 import type { SetCookieInfo } from './cookies.ts'
@@ -34,7 +34,7 @@ export interface AdapterRequest {
   readonly encrypted?: boolean
   /** Native request object (`@Req()`). */
   readonly raw: unknown
-  /** Native response object (`@Res()`). */
+  /** Native response object (`@Res()`), `undefined` without one (see {@link HttpAdapter.nativeResponse}). */
   readonly rawResponse: unknown
   /**
    * Reads the whole body (once). Rejects with a `PayloadTooLargeException` when it exceeds `limit`
@@ -227,11 +227,16 @@ export interface AdapterCloseOptions {
 
 /**
  * A server implementation. Create one with `nodeAdapter()` (default), `fastifyAdapter()`,
- * `expressAdapter()` or `honoAdapter()`. An adapter instance serves one plugin.
+ * `expressAdapter()`, `honoAdapter()` or `bunAdapter()`. An adapter instance serves one plugin.
  */
 export interface HttpAdapter {
-  /** `node`, `fastify`, `express`, `hono`... (exposed as `ctx.adapter`). */
+  /** `node`, `fastify`, `express`, `hono`, `bun`... (exposed as `ctx.adapter`). */
   readonly name: string
+  /**
+   * `false` when the server has no response object a handler could write (`Bun.serve()`):
+   * `HttpPlugin` refuses `@Res()` routes at boot (ZNIGHT005). Optional: there is one by default.
+   */
+  readonly nativeResponse?: boolean
   /** Registers a route. Called during `onBootstrap`, before `listen`/`inject`. */
   registerRoute(route: AdapterRoute): void
   /** Sets the handler of unmatched requests and framework errors. Called once, before `listen`/`inject`. */
@@ -253,13 +258,13 @@ export interface HttpAdapter {
   /**
    * In-memory request whose response body is returned as it is produced (resolves at the headers).
    * Cancelling `body` (or aborting `signal`) disconnects the client. Optional for third-party
-   * adapters; the four built-in adapters implement it.
+   * adapters; the built-in adapters implement it.
    */
   injectStream?(request: InjectStreamRequest): Promise<InjectStreamResponse>
   /**
    * WebSocket upgrades (RFC 0003): the adapter routes the upgrade requests `HttpPlugin` asks for
    * to the pipeline, before its own routing. Optional: an adapter without it cannot serve
-   * `@znight/websocket` gateways. The four built-in adapters implement it.
+   * `@znight/websocket` gateways. The built-in adapters implement it.
    */
   readonly upgrades?: AdapterUpgrades
   /**

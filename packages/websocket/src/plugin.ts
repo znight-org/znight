@@ -670,7 +670,7 @@ function selectTransport(options: ResolvedWebSocketOptions, context: PluginHttpU
     throw new ZnightError(
       ErrorCode.WebSocketTransportUnavailable,
       `WebSocketPlugin: the ${context.adapter} adapter cannot serve WebSocket upgrades`,
-      { hints: ['Use a built-in adapter (node, fastify, express, hono) on a server Znight starts'] },
+      { hints: ['Use a built-in adapter (node, fastify, express, hono, bun) on a server Znight starts'] },
     )
   }
   let transport = options.transport
@@ -682,7 +682,7 @@ function selectTransport(options: ResolvedWebSocketOptions, context: PluginHttpU
       {
         hints:
           kind === 'bun'
-            ? ["Use bunTransport() (or transport: 'auto') with honoAdapter() on Bun"]
+            ? ["Use bunTransport() (or transport: 'auto') with bunAdapter(), or honoAdapter() on Bun"]
             : ["Use wsTransport() (or transport: 'auto') with the node:http adapters"],
       },
     )

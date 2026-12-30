@@ -279,22 +279,22 @@ The compiler runs wherever you build: in the Vite plugin, in the `znight` comman
 All packages share one version. Install only what you use: integrations such as Fastify, amqplib or prom-client
 are optional peer dependencies.
 
-| Package                                             | Description                                                                          |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [`@znight/core`](./packages/core)                   | Container, application lifecycle, plugins, hooks, interceptors, decorators           |
-| [`@znight/compiler`](./packages/compiler)           | Analysis, validation and code generation: Vite plugin, Bun preload (dev)             |
-| [`@znight/http`](./packages/http)                   | Controllers, validation, files, cookies, SSE, security; node, Fastify, Express, Hono |
-| [`@znight/openapi`](./packages/openapi)             | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI         |
-| [`@znight/graphql`](./packages/graphql)             | GraphQL from TypeScript types or SDL files, loaders, Yoga and Apollo Server drivers  |
-| [`@znight/websocket`](./packages/websocket)         | WebSocket gateways on the HTTP server                                                |
-| [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead letters; seven brokers and an in-memory driver              |
-| [`@znight/events`](./packages/events)               | In-process application events                                                        |
-| [`@znight/schedule`](./packages/schedule)           | Scheduled jobs, with locks across instances                                          |
-| [`@znight/config`](./packages/config)               | Typed config classes from env, files, Vault and AWS, GCP, Azure, OCI secrets         |
-| [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                              |
-| [`@znight/cloudflare`](./packages/cloudflare)       | Cloudflare Workers: the Worker entry, bindings, Cron Triggers                        |
-| [`@znight/testing`](./packages/testing)             | `TestBed` and `TestApp` (dev)                                                        |
-| [`@znight/cli`](./packages/cli)                     | `znight new`, `g`, `generate`, `dev`, `build`, `start`, `openapi` (dev)              |
+| Package                                             | Description                                                                               |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| [`@znight/core`](./packages/core)                   | Container, application lifecycle, plugins, hooks, interceptors, decorators                |
+| [`@znight/compiler`](./packages/compiler)           | Analysis, validation and code generation: Vite plugin, Bun preload (dev)                  |
+| [`@znight/http`](./packages/http)                   | Controllers, validation, files, cookies, SSE, security; node, Bun, Fastify, Express, Hono |
+| [`@znight/openapi`](./packages/openapi)             | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI              |
+| [`@znight/graphql`](./packages/graphql)             | GraphQL from TypeScript types or SDL files, loaders, Yoga and Apollo Server drivers       |
+| [`@znight/websocket`](./packages/websocket)         | WebSocket gateways on the HTTP server                                                     |
+| [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead letters; seven brokers and an in-memory driver                   |
+| [`@znight/events`](./packages/events)               | In-process application events                                                             |
+| [`@znight/schedule`](./packages/schedule)           | Scheduled jobs, with locks across instances                                               |
+| [`@znight/config`](./packages/config)               | Typed config classes from env, files, Vault and AWS, GCP, Azure, OCI secrets              |
+| [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                                   |
+| [`@znight/cloudflare`](./packages/cloudflare)       | Cloudflare Workers: the Worker entry, bindings, Cron Triggers                             |
+| [`@znight/testing`](./packages/testing)             | `TestBed` and `TestApp` (dev)                                                             |
+| [`@znight/cli`](./packages/cli)                     | `znight new`, `g`, `generate`, `dev`, `build`, `start`, `openapi` (dev)                   |
 
 ## Examples
 

@@ -1,7 +1,7 @@
 {
   "name": "@znight/http",
   "version": "0.9.3",
-  "description": "Znight HTTP plugin: controllers, routing, guards, interceptors, validation with Fastify, Express or Hono",
+  "description": "Znight HTTP plugin: controllers, routing, guards, interceptors, validation with Bun, Fastify, Express or Hono",
   "license": "MIT",
   "author": "Ugho STEPHAN",
   "homepage": "https://znight-org.github.io/znight/packages/http",
@@ -46,6 +46,11 @@
       "@znight/source": "./src/adapters/node.ts",
       "types": "./dist/node.d.mts",
       "default": "./dist/node.mjs"
+    },
+    "./bun": {
+      "@znight/source": "./src/adapters/bun.ts",
+      "types": "./dist/bun.d.mts",
+      "default": "./dist/bun.mjs"
     },
     "./fastify": {
       "@znight/source": "./src/adapters/fastify.ts",

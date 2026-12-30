@@ -40,7 +40,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 5. **Composable.** Each feature is a package made of marker decorators, a compiler extension
    (`@znight/<pkg>/compiler`, discovered through `package.json#znight`) and a runtime plugin
    (`XxxPlugin.configure()`). Install only what you use.
-6. **Adapter-agnostic.** HTTP on the built-in `node:http` server, Fastify, Express or Hono;
+6. **Adapter-agnostic.** HTTP on the built-in `node:http` server, `Bun.serve()`, Fastify, Express or Hono;
    messaging on RabbitMQ, SQS, Kafka, Pub/Sub, NATS JetStream, Azure Service Bus, Redis Streams or in
    memory. Same behaviour on every adapter, on Node.js and Bun. Integrations are optional peer
    dependencies behind subpath exports.
@@ -60,7 +60,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@znight/core`          | Container, application lifecycle, plugins, hooks, AOP (method interceptors), scopes, marker decorators, error catalogue                                                                                                  |
 | `@znight/compiler`      | Analysis, binding, validation, code generation; programmatic API, Vite plugin (`znight()`), Bun preload (`@znight/compiler/bun`)                                                                                         |
-| `@znight/http`          | Controllers, Standard Schema validation, guards, interceptors, uploads, streams, cookies, SSE, route decisions, CORS, security headers; `/node`, `/fastify`, `/express`, `/hono`                                         |
+| `@znight/http`          | Controllers, Standard Schema validation, guards, interceptors, uploads, streams, cookies, SSE, route decisions, CORS, security headers; `/node`, `/bun`, `/fastify`, `/express`, `/hono`                                 |
 | `@znight/openapi`       | OpenAPI 3.1 document built at compile time, served with Scalar or Swagger UI, emitted by `znight openapi` (RFC 0002)                                                                                                     |
 | `@znight/messaging`     | Consumers, retries, dead letters; `/memory`, `/rabbitmq`, `/sqs`, `/kafka`, `/pubsub`, `/nats`, `/azure-service-bus`, `/redis` drivers, `/testing` conformance kit                                                       |
 | `@znight/schedule`      | `@Cron`, `@Interval`, `@Timeout`, `SchedulerRegistry`, lock stores, virtual clock for tests (RFC 0004)                                                                                                                   |
@@ -102,7 +102,7 @@ Respect them; do not reopen them in passing.
 ### Roadmap
 
 The roadmap page is [`docs/roadmap.md`](docs/roadmap.md): what is planned without a date
-(`@znight/cache`, no RFC yet, the Service Bus sessions of RFC 0014 and the Cron Trigger check of RFC
+(`@znight/cache`, RFC 0017 proposed, the Service Bus sessions of RFC 0014 and the Cron Trigger check of RFC
 0016), what is considered, what is not planned, then what each release brought. RFC statuses live in
 [`rfcs/README.md`](rfcs/README.md). There is no TODO list in this file: read the roadmap, the RFCs
 and the GitHub issues before starting a feature, and keep the roadmap page up to date when a
@@ -121,7 +121,7 @@ decision changes.
 | Lint and format       | Biome 2.6 (`biome.jsonc`); husky + lint-staged run `biome check --write` on staged files                                                                                                 |
 | Tests                 | `bun test` (`bun:test`); Testcontainers for broker integration tests                                                                                                                     |
 | Documentation         | VitePress 1.6 (`docs/`)                                                                                                                                                                  |
-| HTTP (optional peers) | built-in `node:http`, Fastify 5, Express 5, Hono 5 or 4 (+ `@hono/node-server` on Node.js)                                                                                               |
+| HTTP (optional peers) | built-in `node:http` and `Bun.serve()`, Fastify 5, Express 5, Hono 5 or 4 (+ `@hono/node-server` on Node.js)                                                                             |
 | Validation            | any Standard Schema library (Zod 4 in the examples, Valibot, ArkType...)                                                                                                                 |
 | Messaging (peers)     | `amqplib`, `@aws-sdk/client-sqs`, `@platformatic/kafka`, `@google-cloud/pubsub`, `@nats-io/jetstream` + `@nats-io/transport-node`, `@azure/service-bus` (+ `@azure/identity`), `ioredis` |
 | Observability         | `pino`, `@opentelemetry/api`; optional `prom-client`, `pino-pretty`                                                                                                                      |
@@ -384,7 +384,7 @@ and docs updated with the code.
   security, 0002 openapi, 0003 websocket, 0004 schedule, 0005 graphql, 0006 cookies and SSE, 0007
   graphql schema-first, 0008 graphql errors as data, 0009 graphql drivers, 0010 custom parameter
   decorators, 0011 application events, 0012 pub/sub driver, 0013 config secret managers, 0014
-  messaging drivers, 0015 bootstrap API, 0016 Cloudflare Workers).
+  messaging drivers, 0015 bootstrap API, 0016 Cloudflare Workers, 0017 method caching).
 - Guides (`docs/guide/`, grouped in the sidebar of `docs/.vitepress/config.ts`): getting started
   (introduction, getting-started, project-structure, migrating-from-nestjs); essentials
   (automatic-wiring, the page to link when explaining what replaces NestJS modules,
