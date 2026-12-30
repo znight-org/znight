@@ -101,8 +101,8 @@ Respect them; do not reopen them in passing.
 ### Roadmap
 
 The roadmap page is [`docs/roadmap.md`](docs/roadmap.md): what is planned without a date
-(`@znight/cache`, no RFC yet, and the Service Bus sessions of RFC 0014), what is considered, what is
-not planned, then what each release brought. RFC statuses live in
+(`@znight/cache`, no RFC yet, the Service Bus sessions of RFC 0014 and `@znight/cloudflare`, RFC
+0016), what is considered, what is not planned, then what each release brought. RFC statuses live in
 [`rfcs/README.md`](rfcs/README.md). There is no TODO list in this file: read the roadmap, the RFCs
 and the GitHub issues before starting a feature, and keep the roadmap page up to date when a
 decision changes.
@@ -381,7 +381,7 @@ and docs updated with the code.
   security, 0002 openapi, 0003 websocket, 0004 schedule, 0005 graphql, 0006 cookies and SSE, 0007
   graphql schema-first, 0008 graphql errors as data, 0009 graphql drivers, 0010 custom parameter
   decorators, 0011 application events, 0012 pub/sub driver, 0013 config secret managers, 0014
-  messaging drivers, 0015 bootstrap API, 0016 Cloudflare Workers, proposed).
+  messaging drivers, 0015 bootstrap API, 0016 Cloudflare Workers).
 - Guides (`docs/guide/`, grouped in the sidebar of `docs/.vitepress/config.ts`): getting started
   (introduction, getting-started, project-structure, migrating-from-nestjs); essentials
   (automatic-wiring, the page to link when explaining what replaces NestJS modules,

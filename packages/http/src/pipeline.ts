@@ -455,10 +455,11 @@ export class Pipeline {
     } else {
       const x = new Exchange(request, ctx, ctx.requestId, route.target)
       x.answer(done)
-      closing.then(
+      const over = closing.then(
         () => this.#over(x),
         (error: unknown) => this.#disposalFailed(x, error),
       )
+      request.waitUntil?.(over)
     }
     // listeners are checked once the scope callback paused (one may have been registered by the handler)
     if (!hooks.hasListeners('http:request')) return Promise.resolve(done)
@@ -475,10 +476,11 @@ export class Pipeline {
    * it settled (see {@link #end}); listeners get the event once the reply is ready.
    */
   #fastExchange(x: Exchange, scope: OpenedScope): Promise<AdapterReply> {
-    ;(x.done as Promise<void>).then(
+    const over = (x.done as Promise<void>).then(
       () => this.#end(x, scope, undefined),
       (error: unknown) => this.#end(x, scope, error),
     )
+    x.request.waitUntil?.(over)
     if (!this.#hooks.hasListeners('http:request')) return x.replied
     x.tracked = true
     return this.#emitted(x)
@@ -741,22 +743,27 @@ export class Pipeline {
     if (streaming !== undefined) this.#streamed(x, streaming, await streaming.tracked.done)
   }
 
-  /** Ends a fast-lane request once its asynchronous part settled: its scope is closed, then it is over. */
-  #end(x: Exchange, scope: OpenedScope, error: unknown): void {
+  /**
+   * Ends a fast-lane request once its asynchronous part settled: its scope is closed, then it is over.
+   * Returns a promise when the scope closes asynchronously.
+   */
+  #end(x: Exchange, scope: OpenedScope, error: unknown): Promise<void> | undefined {
     const closing = scope.close()
     if (error !== undefined) {
       // like runInScope: the scope closes, then the failure is reported (#respond never rejects)
       const report = (): void => this.#disposalFailed(x, error)
-      if (closing === undefined) report()
-      else closing.then(report, report)
-      return
+      if (closing !== undefined) return closing.then(report, report)
+      report()
+      return undefined
     }
-    if (closing === undefined) this.#over(x)
-    else
-      closing.then(
+    if (closing !== undefined) {
+      return closing.then(
         () => this.#over(x),
         (failure: unknown) => this.#disposalFailed(x, failure),
       )
+    }
+    this.#over(x)
+    return undefined
   }
 
   #disposalFailed(x: Exchange, error: unknown): void {
@@ -985,7 +992,7 @@ export class Pipeline {
       return Promise.reject(error)
     }
     // the scope (request-scoped instances) stays open until a streamed or file body has been sent or abandoned
-    this.#container
+    const over = this.#container
       .runInScope(
         () => this.#respond(x, undefined),
         [
@@ -1001,6 +1008,7 @@ export class Pipeline {
           this.#logger.error('Failed to dispose request-scoped providers', { err: error, requestId: x.requestId })
         },
       )
+    request.waitUntil?.(over)
     // listeners run once the reply is ready, before the adapter gets it, out of the request scope
     return this.#hooks.hasListeners('http:request') ? this.#emitted(x) : x.replied
   }

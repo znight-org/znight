@@ -1455,7 +1455,8 @@ type ProviderKey<T> = TypedToken<T> | ProviderClass<T> | ClassKey<T> // ClassKey
   (`AsyncLocalStorage.exit`): its factory, dependencies and interceptors never capture the scope of
   the request that used it first.
   Missing externals are reported together (ZNIGHT001 naming `providedBy`). Factory errors are
-  wrapped in ZNIGHT015 (`InstantiationError`: token, dependency path, source, `cause`). On failure,
+  wrapped in ZNIGHT015 (`InstantiationError`: token, dependency path, source, `cause`; the message
+  hints at the request scope when Cloudflare Workers refused I/O in the global scope). On failure,
   already created instances are disposed in reverse creation order, then the error is rethrown
   (cleanup errors attached).
 - **Interceptors** (`definition.interceptors`) are applied by the container right after the factory,
@@ -2366,6 +2367,8 @@ interface AdapterRequest {
   rawStatus?(): number | undefined // status written through @Res()
   // client gone before the response was written, never after a complete one; a returned function removes it
   onAbort?(listener: () => void): unknown
+  // keeps the runtime alive until the request is over (response body sent, scope disposed of)
+  waitUntil?(promise: Promise<void>): void
 }
 type ReplyBody = Uint8Array | ReadableStream<Uint8Array> | Blob | null // the plugin sends no Blob
 interface AdapterReply {
@@ -2415,7 +2418,11 @@ strings MAY send `text` instead, which writes the same bytes (Node.js then write
 the body at once, where bytes take a second write). An adapter without `streamBody` gets
 multipart uploads buffered before parsing. A
 stream body MUST be read to its end or cancelled (client gone, HEAD...), since the request scope and
-the in-flight count stay open until then. Files (and every `Blob` result) are such streams, reading
+the in-flight count stay open until then. The scope closes without delaying the reply: on a platform
+that stops a request once it is answered, an adapter implements `waitUntil`, which the plugin calls
+at most once per request, with a promise that never rejects and settles once the request is over. It
+is not called when the request is already over with its reply (nothing to dispose of, on the fast
+lane). Files (and every `Blob` result) are streams too, reading
 the `Blob` given in `reply.blob` with its `content-length`: an adapter MAY send that `Blob` natively
 instead (`new Response(blob)` on `Bun.serve()`: `sendfile`, exact length) and then MUST cancel `body`
 once the server holds the blob (its file opened), which releases the request scope (that may delete
@@ -2459,6 +2466,10 @@ bodies as a stream; without other routes or middleware in the Hono application t
 Znight route is the one Bun sends (a streamed one is prepared at once: native blob, idle timeout),
 otherwise the fetch handler finds its body in the final `Response`. The GET and HEAD routes of a path
 are one Hono route (Hono routes HEAD requests as GET), so a request matches a single handler.
+Its Fetch handler, `adapter.fetch(request, env?, executionContext?, connection?)`, gives `env` and
+`executionContext` to Hono, implements `waitUntil` with the latter and takes the client address from
+`connection.remoteAddress`, never from a header; `listen()` is refused on Cloudflare Workers, where
+that handler is exported instead (RFC 0016).
 Fastify gets `text` only for a content type it sends unchanged (it adds a charset to a JSON type
 without one).
 

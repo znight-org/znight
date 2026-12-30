@@ -70,6 +70,13 @@ export interface AdapterRequest {
    * nothing only keeps the listener attached to the native object until it is collected.
    */
   onAbort?(listener: () => void): unknown
+  /**
+   * Keeps the runtime alive until `promise` settles, although the response was sent. The plugin
+   * calls it at most once per request, with a promise that never rejects and settles once the
+   * request is over: response body sent or abandoned, request scope disposed of. Optional: only
+   * platforms that stop a request once it is answered (Cloudflare Workers) need it.
+   */
+  waitUntil?(promise: Promise<void>): void
 }
 
 /**

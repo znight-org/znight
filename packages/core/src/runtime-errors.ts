@@ -4,6 +4,9 @@ import { type ErrorCode, ErrorCode as ErrorCodes, ZnightError, type ZnightErrorO
 import { displayName, formatPath } from './tokens.ts'
 import { errorMessage } from './utils.ts'
 
+const GLOBAL_SCOPE_HINT =
+  "make the provider request-scoped (scope: 'request') and inject it with Lazy<T> into the singletons that use it"
+
 /**
  * ZNIGHT015: a provider factory threw or rejected.
  *
@@ -23,6 +26,9 @@ export class InstantiationError extends ZnightError {
     const lines = [`Failed to instantiate ${displayName(token)}: ${errorMessage(cause)}`, `  token: ${token}`]
     if (source !== undefined) lines.push(`  at: ${source.file}:${source.line}:${source.column}`)
     if (path.length > 1) lines.push(`  dependency path: ${formatPath(path)}`)
+    // Cloudflare Workers refuse I/O, timers and random values while a module loads. The hint is part of the
+    // message: a Worker that fails to start only reports that
+    if (errorMessage(cause).includes('within global scope')) lines.push(`  hint: ${GLOBAL_SCOPE_HINT}`)
     super(ErrorCodes.InstantiationFailed, lines.join('\n'), { cause })
     this.token = token
     this.path = path

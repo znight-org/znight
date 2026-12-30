@@ -367,6 +367,22 @@ describe('instantiation failures', () => {
     expect(error.message).toContain('Service -> Repo -> Pool')
   })
 
+  it('explains how to avoid the I/O that Cloudflare Workers refuse while a module loads', async () => {
+    const failure = async (message: string): Promise<string> => {
+      const container = Container.create(
+        meta({
+          [t('Pool')]: factoryDef(() => {
+            throw new Error(message)
+          }, []),
+        }),
+      )
+      return ((await caught(() => container.init())) as InstantiationError).message
+    }
+    const refused = await failure('Disallowed operation called within global scope. Asynchronous I/O (ex: fetch()...')
+    expect(refused).toContain("hint: make the provider request-scoped (scope: 'request') and inject it with Lazy<T>")
+    expect(await failure('connection refused')).not.toContain('hint:')
+  })
+
   it('wraps async rejections too', async () => {
     const container = Container.create(
       meta({ [t('A')]: factoryDef(() => Promise.reject(new Error('nope')), [], { async: true }) }),

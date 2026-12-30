@@ -1,5 +1,5 @@
 ---
-description: What is planned for Znight without a date (a cache package, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
+description: What is planned for Znight without a date (a cache package, a Cloudflare Workers package, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
 ---
 
 # Roadmap
@@ -16,6 +16,12 @@ they are implemented.
 
 A cache package: method results cached in shared stores, built on the interceptors. Its design is not written yet.
 Until then, use the [cache recipe](/guide/aop#cache). Its `CacheStore` interface lets you plug Redis in.
+
+### `@znight/cloudflare`
+
+A small package for [Cloudflare Workers](/guide/cloudflare-workers): `createWorker(app)`, injectable bindings, and `@Cron`
+jobs run by Cron Triggers ([RFC 0016](../rfcs/0016-cloudflare-workers.md), milestones 2 and 3). Today, the guide shows
+the code to write.
 
 ### Messaging drivers
 
@@ -172,4 +178,4 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0013](../rfcs/0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0)                               |
 | [0014](../rfcs/0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Service Bus sessions planned |
 | [0015](../rfcs/0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                               |
-| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers                        | Proposed                                          |
+| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers                        | Milestone 1 implemented (0.9.4), 2 and 3 planned  |

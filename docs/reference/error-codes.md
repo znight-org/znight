@@ -570,6 +570,10 @@ initialised, failed to initialise or was disposed.
 **How to fix**: read `error.cause` (the real failure: network, configuration, a bug in the
 constructor). Keep constructors cheap; move I/O to async factories or `onStart()`.
 
+On Cloudflare Workers, `Disallowed operation called within global scope` means that a singleton opened a connection,
+set a timer or read a random value while the Worker was loading. Make this provider
+[request-scoped](/guide/cloudflare-workers#database).
+
 ## ZNIGHT016: Container sealed {#znight016}
 
 A registration (`register`, `registerValue`, `provide`, `override`, `registerExternal`) happened after

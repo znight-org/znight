@@ -65,3 +65,8 @@ export function fastRecord<V>(): Record<string, V> {
 export function isBun(): boolean {
   return typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
 }
+
+/** Whether the code runs on Cloudflare Workers. */
+export function isWorkers(): boolean {
+  return (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent === 'Cloudflare-Workers'
+}

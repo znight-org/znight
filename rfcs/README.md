@@ -19,7 +19,7 @@ Design documents for significant changes. Each RFC is discussed before implement
 | [0013](./0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0) |
 | [0014](./0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Azure Service Bus sessions planned |
 | [0015](./0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0) |
-| [0016](./0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Proposed |
+| [0016](./0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | M1 implemented (0.9.4), M2–M3 planned |
 
 ## Error code allocation
 
