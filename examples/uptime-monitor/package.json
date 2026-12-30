@@ -19,7 +19,7 @@
     "@znight/schedule": "workspace:*",
     "@znight/config": "workspace:*",
     "@znight/observability": "workspace:*",
-    "hono": "5.0.5",
+    "hono": "5.0.6",
     "@hono/node-server": "2.2.0",
     "@electric-sql/pglite": "0.6.4",
     "zod": "catalog:"
@@ -32,7 +32,7 @@
     "typescript": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "testcontainers": "12.2.3",
-    "@testcontainers/redis": "12.2.3"
+    "testcontainers": "12.2.4",
+    "@testcontainers/redis": "12.2.4"
   }
 }

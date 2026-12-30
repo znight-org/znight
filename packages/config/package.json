@@ -95,7 +95,7 @@
   "devDependencies": {
     "@azure/identity": "4.14.1",
     "@azure/keyvault-secrets": "4.12.0",
-    "@aws-sdk/client-secrets-manager": "3.1197.0",
+    "@aws-sdk/client-secrets-manager": "3.1199.0",
     "@google-cloud/secret-manager": "8.1.1",
     "oci-common": "2.150.1",
     "oci-secrets": "2.150.1",

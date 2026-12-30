@@ -631,7 +631,7 @@ describe('printSdl', () => {
           },
         ],
       }
-      expect(() => printSchema(toGraphQLSchema(model))).toThrow('Invalid default value')
+      expect(() => printSchema(toGraphQLSchema(model))).toThrow('Cannot convert default value')
       expect(() => printSdl(model)).toThrow('Invalid default value for Query.f(a:): ')
     }
   })
