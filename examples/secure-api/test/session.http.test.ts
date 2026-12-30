@@ -6,7 +6,7 @@ import { CSRF_COOKIE, SESSION_COOKIE } from '../src/session/session-cookies.js'
 import { bearer, createTestApp, type LogEntry } from './support/app.js'
 import { ADA, BROWSER_ORIGIN, GRACE, LINUS } from './support/fixtures.js'
 import { mintToken } from './support/tokens.js'
-import { afterAll, beforeAll, describe, expect, test as it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, test as it, setSystemTime } from 'bun:test'
 
 /** The requests of the front-end, as a current browser sends them from https://notes.example.com. */
 const SAME_SITE = { origin: BROWSER_ORIGIN, 'sec-fetch-site': 'same-site' }
@@ -187,18 +187,25 @@ describe('cookie sessions', () => {
 })
 
 describe('session lifetime and accounts', () => {
+  afterEach(() => {
+    setSystemTime()
+  })
+
   it('ends the session at its signed expiry', async () => {
     await using app = await createTestApp({ env: { SESSION_MAX_AGE: '1' } })
+    setSystemTime(Date.now()) // the expiry is a whole second, which a running clock may reach right after the sign-in
     const signedIn = await app.inject({
       method: 'POST',
       url: '/session',
       body: { username: ADA.username, password: ADA.password },
     })
     const { cookies } = browserAfter(signedIn)
+    const expiry = new Date(signedIn.json<SessionResponse>().expiresAt).getTime()
+
+    setSystemTime(expiry - 1)
     expect((await app.inject({ url: '/me', cookies })).status).toBe(200)
 
-    await Bun.sleep(1_100) // the browser would have dropped the cookie; a copied one still arrives
-
+    setSystemTime(expiry) // the browser would have dropped the cookie; a copied one still arrives
     expect((await app.inject({ url: '/me', cookies })).status).toBe(401)
   })
 

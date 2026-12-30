@@ -70,6 +70,16 @@ function metadata() {
   })
 }
 
+/** The directives of a `content-security-policy` and their sources. */
+function directives(policy: unknown): Map<string, string[]> {
+  return new Map(
+    String(policy)
+      .split('; ')
+      .map(directive => directive.split(' '))
+      .map(([name = '', ...sources]) => [name, sources]),
+  )
+}
+
 function create(options: GraphQLPluginOptions, logger = captureLogger()): Promise<TestApp> {
   return TestApp.create({
     metadata: metadata(),
@@ -353,6 +363,72 @@ describe('the Yoga driver', () => {
     await using ideOnly = await create({ driver: yogaDriver(), graphiql: true, http: { get: false } })
     expect((await ideOnly.inject({ method: 'GET', url: '/graphql', headers: page })).status).toBe(200)
     expect((await ideOnly.inject({ method: 'GET', url: '/graphql', query: { query: '{ hello }' } })).status).toBe(405)
+  })
+
+  it('serves GraphiQL with a policy that allows what the page loads, on that response only', async () => {
+    const page = { accept: 'text/html' }
+    await using app = await create({ driver: yogaDriver({ graphiql: { title: 'Library' } }), graphiql: true })
+    const ide = await app.inject({ method: 'GET', url: '/graphql', headers: page })
+    const policy = directives(ide.headers['content-security-policy'])
+    expect(policy.get('default-src')).toEqual(["'none'"])
+    expect(policy.get('frame-ancestors')).toEqual(["'none'"])
+
+    // the page of the installed Yoga: its scripts, its stylesheet, the workers it fetches
+    const html = String(ide.body)
+    const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => String(code))
+    expect(inline.length).toBeGreaterThan(0)
+    for (const code of inline) {
+      expect(policy.get('script-src')).toContain(
+        `'sha256-${new Bun.CryptoHasher('sha256').update(code).digest('base64')}'`,
+      )
+    }
+    const loaded = (directive: string, urls: string[]): void => {
+      expect(urls.length).toBeGreaterThan(0)
+      const sources = (policy.get(directive) ?? []).filter(source => source.startsWith('https:'))
+      for (const url of urls) expect([url, sources.some(source => url.startsWith(source))]).toEqual([url, true])
+    }
+    const urls = (source: string, pattern: RegExp): string[] =>
+      [...source.matchAll(pattern)].map(([, url]) => String(url))
+    loaded('script-src', urls(html, /<script\b[^>]*\ssrc="?([^\s">]+)/g))
+    loaded('style-src', urls(html, /<link\b[^>]*rel="?stylesheet"?[^>]*href="?([^\s">]+)/g))
+    loaded('img-src', urls(html, /<link\b[^>]*rel="?icon"?[^>]*href="?([^\s">]+)/g))
+    loaded('connect-src', urls(inline.join('\n'), /"(https:[^"]+)"/g))
+    expect(policy.get('worker-src')).toEqual(['blob:'])
+    expect(policy.get('connect-src')).toContain("'self'")
+
+    const json = await app.inject({ method: 'GET', url: '/graphql', query: { query: '{ hello }' } })
+    expect(json.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'")
+  })
+
+  it('allows the page of a renderGraphiQL option, compressed or not, and keeps the policy of a plugin', async () => {
+    const page = { accept: 'text/html' }
+    const custom = `<script type="module" src="https://esm.sh/graphiql"></script><script>\r\nstart()</script>`
+    const hash = `'sha256-${new Bun.CryptoHasher('sha256').update('\nstart()').digest('base64')}'`
+    const gzip: YogaPlugin = {
+      onResponse({ request, response, setResponse }) {
+        if (request.headers.get('x-gzip') === null) return
+        const body = Bun.gzipSync(custom)
+        const headers = { 'content-type': 'text/html', 'content-encoding': 'gzip' }
+        setResponse(new Response(body, { status: response.status, headers }))
+      },
+    }
+    await using app = await create({
+      driver: yogaDriver({ renderGraphiQL: () => new Blob([custom]), plugins: [gzip] }),
+      graphiql: true,
+    })
+    for (const headers of [page, { ...page, 'x-gzip': '1' }]) {
+      const ide = await app.inject({ method: 'GET', url: '/graphql', headers })
+      expect(directives(ide.headers['content-security-policy']).get('script-src')).toEqual(['https:', hash])
+    }
+
+    const own: YogaPlugin = {
+      onResponse({ response }) {
+        response.headers.set('content-security-policy', "default-src 'self'")
+      },
+    }
+    await using kept = await create({ driver: yogaDriver({ plugins: [own] }), graphiql: true })
+    const ide = await kept.inject({ method: 'GET', url: '/graphql', headers: page })
+    expect(ide.headers['content-security-policy']).toBe("default-src 'self'")
   })
 
   for (const graphqlFirst of [false, true]) {
