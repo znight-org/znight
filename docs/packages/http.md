@@ -563,8 +563,11 @@ implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns
   [`ZNIGHT021`](/reference/error-codes#znight021).
 - **One running application per plugin.** Tests of a file can share a `HttpPlugin.configure()` one after
   the other. Two running applications cannot ([`ZNIGHT004`](/reference/error-codes#znight004)).
-- **Options of `Bun.serve()`.** `bunAdapter({ serveOptions })` passes them on: `tls`, `idleTimeout`... Znight sets the
-  port, the hostname and the handler itself.
+- **Options of `Bun.serve()`.** `bunAdapter({ serveOptions })` passes them on, such as `tls`. Znight sets the port, the
+  hostname and the handler itself.
+- **Slow handlers on Bun.** `Bun.serve()` cuts a request that has no answer after 10 s. If a handler can take longer,
+  raise the limit, in seconds: `serveOptions: { idleTimeout: 60 }`. Streamed responses are not concerned. `honoAdapter()`
+  has the same option on Bun.
 - **Fetch platforms.** `honoAdapter().fetch` serves the application without a server, on
   [Cloudflare Workers](/guide/cloudflare-workers) for example.
 - **In-memory requests.** Every adapter implements `inject(request)`, which
