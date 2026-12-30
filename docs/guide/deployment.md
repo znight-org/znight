@@ -202,6 +202,11 @@ headers that disable buffering, and a heartbeat every 8 s so that the connection
 
 Over HTTP/1.1, a browser opens at most 6 connections per origin. If your pages open several streams, serve HTTP/2.
 
+### Compression {#compression}
+
+Let your proxy or your CDN compress the responses, if it can. Otherwise, turn on the
+[`compression`](./http#compression) option of `HttpPlugin`. Znight does not compress anything by default.
+
 ## Configuration and secrets
 
 Configuration classes of [`@znight/config`](/packages/config) are validated at boot. If a value is missing or invalid,

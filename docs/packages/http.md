@@ -1,5 +1,5 @@
 ---
-description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS and error handling on Node.js, Bun, Fastify, Express or Hono."
+description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS, compression and error handling on Node.js, Bun, Fastify, Express or Hono."
 ---
 
 # @znight/http <Badge type="tip" text="since 0.1.0" />
@@ -378,8 +378,8 @@ HttpPlugin.configure({ compression: true }) // gzip, from 1 KiB
 HttpPlugin.configure({ compression: { threshold: '4kb' } }) // from another size
 ```
 
-Since 0.9.5. Off by default, because a reverse proxy or a CDN often compresses already. Turned on, it works the same on every
-adapter, for the clients that accept gzip:
+Since 0.9.5. Off by default, because a reverse proxy or a CDN often compresses already. Turned on, it works the same
+on every adapter, for the clients that accept gzip:
 
 | Reply                                                                  | Compressed              |
 | ---------------------------------------------------------------------- | ----------------------- |
