@@ -101,7 +101,7 @@ Respect them; do not reopen them in passing.
 ### Roadmap
 
 The roadmap page is [`docs/roadmap.md`](docs/roadmap.md): what is planned without a date
-(`@znight/cache`, no RFC yet, the Apollo driver of RFC 0009, the Service Bus sessions of RFC 0014 and
+(`@znight/cache`, RFC 0017 proposed, the Apollo driver of RFC 0009, the Service Bus sessions of RFC 0014 and
 `@znight/cloudflare`, RFC 0016),
 what is considered, what is not planned, then what each release brought. RFC statuses live in
 [`rfcs/README.md`](rfcs/README.md). There is no TODO list in this file: read the roadmap, the RFCs

@@ -14,7 +14,8 @@ they are implemented.
 
 ### `@znight/cache`
 
-A cache package: method results cached in shared stores, built on the interceptors. Its design is not written yet.
+A cache package: method results cached in shared stores, built on the interceptors. Its design is
+proposed in [RFC 0017](../rfcs/0017-cache.md), not accepted yet.
 Until then, use the [cache recipe](/guide/aop#cache). Its `CacheStore` interface lets you plug Redis in.
 
 ### Apollo Server driver
