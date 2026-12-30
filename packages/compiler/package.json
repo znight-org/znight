@@ -50,8 +50,8 @@
   },
   "dependencies": {
     "@znight/core": "workspace:*",
-    "magic-string": "^1.5.3",
-    "oxc-parser": "^0.164.0",
+    "magic-string": "^1.5.4",
+    "oxc-parser": "^0.165.1",
     "oxc-resolver": "^11.25.1",
     "picocolors": "^1.1.1",
     "tinyglobby": "^0.2.17"

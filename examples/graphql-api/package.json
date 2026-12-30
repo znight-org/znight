@@ -18,8 +18,8 @@
     "@znight/graphql": "workspace:*",
     "@znight/config": "workspace:*",
     "@znight/observability": "workspace:*",
-    "graphql": "17.1.0",
-    "hono": "5.0.5",
+    "graphql": "17.2.0",
+    "hono": "5.0.6",
     "@hono/node-server": "2.2.0",
     "zod": "catalog:"
   },
