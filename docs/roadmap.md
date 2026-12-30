@@ -174,3 +174,4 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0013](../rfcs/0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0)                               |
 | [0014](../rfcs/0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Service Bus sessions planned |
 | [0015](../rfcs/0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                               |
+| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers                        | Proposed                                          |

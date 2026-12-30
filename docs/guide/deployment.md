@@ -279,6 +279,11 @@ export default { fetch: adapter.fetch }
 
 Without `app.start()`, the `onStart` and `onReady` hooks do not run. Do this work in a factory instead.
 
+::: warning On Cloudflare Workers, a database client cannot be a singleton
+A connection belongs to the request that opened it, and the Worker may stop once the response is sent. See
+[Cloudflare Workers](./cloudflare-workers) for the client, the bindings, the Cron Triggers and the tests.
+:::
+
 ## Checklist
 
 1. The build passes without Znight error.
