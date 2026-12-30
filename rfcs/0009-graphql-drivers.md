@@ -2,7 +2,7 @@
 
 |          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status   | M1–M2 implemented (0.3.0), M3 planned                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Status   | M1–M2 implemented (0.3.0), M3 implemented (0.9.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Date     | 2026-11-04                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Affects  | `@znight/graphql` (a public `GraphQLEngine`, a `GraphQLDriver` contract, a `driver` plugin option, the built-in transport moved behind the contract, subpath exports `/yoga` and `/apollo` with their servers as optional peers); `@znight/core` (`GraphQLOperationEvent.driver`); `@znight/observability` (one span attribute); docs and specification §8.3, §9.7. No compiler, metadata or generated code change. No new error code (ZNIGHT066 reused). Amends RFC 0005 decision D3 and its open question Q2                                                                                                                        |
 | Decision | **Znight stays the engine, a driver owns the transport.** The engine (schema built at boot from compiled metadata, compiled resolvers, per-field guards, loaders, `GraphQLContext` and request scope, result mappers and error masking, limits, the `graphql:operation` hook) is exposed to drivers as graphql-js-shaped `parse` / `validate` / `execute` / `subscribe` functions. A driver (GraphQL Yoga, Apollo Server, later Mercurius) owns the protocol, its plugins and its subscription transport, and is mounted as plugin routes of `HttpPlugin`, so the HTTP pipeline (request scope, hooks, guards, CORS, drain) still wraps it. The built-in transport stays the default and keeps its direct, fastest path. GraphQL Yoga 6 is the first driver; Apollo Server follows once it accepts graphql-js 17 (Apollo Server 5 requires graphql 16); Mercurius only on demand |
@@ -14,6 +14,10 @@ the server allows it (Yoga), the server does with the engine's rules otherwise (
 both. Q8: no Mercurius driver is planned. Q12: graphql-js 17 only; the Apollo driver waits for
 Apollo Server. The other open questions keep their recommended answers until the owner settles
 them.
+
+**Amended (2026-12-30), with milestone 3:** Apollo Server 6 (6.0.0: 2026-12-10) requires graphql-js
+17, which lifts Q12. The Apollo driver targets it. What its implementation settled is in §5.2, under
+"As implemented".
 
 ## 1. Summary
 
@@ -414,7 +418,7 @@ milestones (§5.3, Q8).
 | HTTP guards on the endpoint (`http.guards`, `http.meta`) | `HttpPlugin`             | Unchanged for route-mounted drivers                                                                                                   |
 | Loaders, `GraphQLContext`, request scope                | Engine                    | Unchanged (§4.2 rules 1 to 3)                                                                                                         |
 | Error mappers, result mappers, masking, `exposeErrors`  | Engine                    | Done once by the engine; the driver's own masking is turned off by the driver factory (§4.8)                                          |
-| Introspection switch, suggestions                       | Engine                    | Through `validate` / `rules`; the driver's own switch (Apollo `introspection`) is set from `settings.introspection`                  |
+| Introspection switch, suggestions                       | Engine                    | Through `validate` / `rules`; the driver's own switch (Apollo `introspection`) stays on, so that one rule reports it (§5.2)          |
 | Limits (`maxTokens`, depth, aliases, directives)        | Engine                    | Through `parse` / `rules`; Apollo gets `parseOptions.maxTokens` and `validationRules`                                                 |
 | Document cache                                          | Engine or driver          | Engine when the server lets it parse (Yoga `useEngine`); the server's own cache otherwise (Apollo `documentStore`), never both        |
 | Protocol, content negotiation, status codes            | Driver                    | The driver's (Yoga and Apollo follow the GraphQL-over-HTTP draft, with their own choices)                                             |
@@ -490,7 +494,9 @@ through a server's development mode:
   its message with `exposeErrors`) and logged once. Amended on 2026-11-05: `maskedErrors: false`
   let such errors reach clients with their raw message;
 - Apollo Server: `includeStacktraceInErrorResponses: false`, user `formatError` kept (it receives
-  `GraphQLError`s whose message is already masked and which carry no `originalError`).
+  `GraphQLError`s whose message is already masked and which carry no `originalError`). Amended on
+  2026-12-30: errors thrown outside the engine (a plugin's hook, Apollo Server itself) are logged and
+  masked as with Yoga, before `formatError`, whose own failure is masked too.
 
 Request errors raised by the driver itself (malformed JSON, missing query, a persisted query not
 found) are the driver's, with its codes and statuses: the engine never sees them. The documentation
@@ -567,8 +573,8 @@ the driver (it never builds a schema). Nothing changes at build time; the SDL ar
   route-mounted driver it reaches the driver's routes, on every adapter, with the same assertions
   (`status`, `data`, `errors`). The default `accept` header is accepted by Yoga and Apollo Server.
 - `subscribeOperation(app, op)` reads GraphQL over SSE (`next` / `complete` events, distinct
-  connections): it works with Yoga's SSE; with a driver that has no SSE (Apollo Server), it falls
-  back to `GraphQLPlugin.subscribe()` as it does today without HTTP transport.
+  connections): it works with Yoga's SSE; with a driver that has no SSE (Apollo Server, which answers
+  406), it falls back to `GraphQLPlugin.subscribe()` as it does today without HTTP transport.
 - `TestApp` creates the providers of `initRoots()` unchanged; the driver is started like in
   production (no mock server).
 - A conformance suite in `packages/graphql/test/drivers/` runs the same scenarios against the
@@ -640,7 +646,7 @@ export function yogaDriver(options?: YogaDriverOptions): GraphQLDriver
 export function apolloDriver(options?: ApolloDriverOptions): GraphQLDriver
 ```
 
-- **Blocked today**: Apollo Server 5 (5.5.1) declares `graphql: ^16.11.0` as its peer and its
+- **Blocked when this was written** (lifted on 2026-12-10, below): Apollo Server 5 (5.5.1) declares `graphql: ^16.11.0` as its peer and its
   issue "Support GraphQL v17" (apollographql/apollo-server#8220) has been open since 2026-06-17
   without a date; Znight requires graphql-js 17 (RFC 0005 Q1). Installing both would mean a second
   copy of graphql-js, which breaks `instanceof` checks between the schema and the server. M3 starts
@@ -668,6 +674,29 @@ export function apolloDriver(options?: ApolloDriverOptions): GraphQLDriver
   APQ, CSRF prevention, `formatError` on masked errors.
 - Subscriptions: Apollo Server has none over HTTP; `subscribeOperation` falls back to
   `plugin.subscribe()`; `graphql-ws` comes with the engine add-on (§4.9).
+
+**As implemented (2026-12-30)**, on Apollo Server 6.0.1 (`graphql ^17.1.0`, Node.js 22.18 or later,
+ESM only). The design above holds; the implementation settled these points:
+
+- **Introspection.** `introspection: true` is always passed: the engine's rules, given as
+  `validationRules`, already refuse it when it is off, and Apollo Server's own rule would report the
+  same field a second time. `validationOptions.hideSuggestions` follows the engine's switch.
+- **Field hooks.** Apollo Server calls the `willResolveField` hooks (cache control, usage reporting)
+  through symbols it sets on the context value. Resolvers receive the engine's `GraphQLContext`
+  instead (Q2), so the engine copies the own symbol properties of `args.contextValue` to it.
+- **`POST` is JSON only**: the built-in transport's 415 comes before Apollo Server, whose CSRF
+  prevention stays on and covers `GET`.
+- **Landing page.** `graphiql` on serves Apollo Sandbox, off disables the default landing page. The
+  pages carry their policy in a `<meta>` tag, and `HttpPlugin`'s default header would block them: the
+  driver sends `frame-ancestors 'none'` with an HTML page.
+- **Rejected documents** are not observed by the `graphql:operation` hook: Apollo Server parses and
+  validates (Q3). The code of a limit (`QUERY_TOO_COMPLEX`) is put back on the error, since Apollo
+  Server gives every validation error the same one.
+- **Subscriptions** are refused with a 400 (`BAD_REQUEST`), in the words of the endpoint. The
+  subscription callback plugin of Apollo Server executes the events itself, outside the engine: it is
+  not supported.
+- **Owned options** also include `nodeEnv`, `stopOnTerminationSignals`, `rootValue`, `fieldResolver`,
+  `executionOptions`, `dangerouslyDisableValidation` and `allowBatchedHttpRequests`.
 
 ### 5.3 Mercurius (`@znight/graphql/mercurius`, on demand)
 
@@ -799,7 +828,7 @@ subpath of Znight. ZNIGHT069 stays free.
 | Q9  | A public `builtinDriver()`?                                                                  | **No.** `driver` absent is the built-in transport; a factory would only add a way to write the default                                                                                                                                                    |
 | Q10 | Where does the Fetch bridge (`HttpContext` → Web `Request`) live?                             | **Internal to `@znight/graphql` first**, promoted to `@znight/http` (with A4) when a second user appears                                                                                                                                                   |
 | Q11 | A `driver` field on the hook event, or widen `transport`?                                    | **A `driver` field**; `transport` stays the protocol (`http`, `sse`, `ws`, `direct`), so dashboards keep their meaning                                                                                                                                     |
-| Q12 | graphql-js versions, and Apollo Server 5 requiring graphql 16?                               | Decided (2026-11-04): **17 only, as today** (RFC 0005 Q1): a driver never brings a second copy of graphql-js. The Apollo driver waits for Apollo Server to accept graphql 17 (apollographql/apollo-server#8220); supporting graphql 16 in the engine for Apollo alone would undo RFC 0005's choices (abort signals, `executeSubscriptionEvent`, `hideSuggestions`) |
+| Q12 | graphql-js versions, and Apollo Server 5 requiring graphql 16?                               | Decided (2026-11-04): **17 only, as today** (RFC 0005 Q1): a driver never brings a second copy of graphql-js. The Apollo driver waits for Apollo Server to accept graphql 17 (apollographql/apollo-server#8220), which Apollo Server 6 does since 2026-12-10; supporting graphql 16 in the engine for Apollo alone would undo RFC 0005's choices (abort signals, `executeSubscriptionEvent`, `hideSuggestions`) |
 
 ## 11. Implementation plan
 
@@ -809,7 +838,7 @@ Milestones (one developer, days):
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | M1. Engine and contract    | `GraphQLEngine` (`parse`, `validate`, `rules`, `execute`, `subscribe`), `plugin.engine`, `GraphQLDriver`, the `driver` option, the built-in transport behind the contract with no hot path change (benchmarks before and after), `GraphQLOperationEvent.driver` in core, shutdown of every engine stream, a `graphql-http` test driver (its `createHandler` on the engine) running the audits; specification §8.3 and §9.7, README, guide | 4    |
 | M2. Yoga                   | `@znight/graphql/yoga`, the Fetch bridge, adapters × runtimes matrix, SSE subscriptions, `executeOperation` / `subscribeOperation`, the `graphql-http` audits through Yoga, conformance suite (exported for third-party drivers), docs (driver page, NestJS mapping; the guide's Yoga recipe becomes `yogaDriver()`), benchmark | 4    |
-| M3. Apollo Server (once it accepts graphql 17) | `@znight/graphql/apollo`, the gateway executor, the `HTTPGraphQLRequest` bridge (`complete` and `chunked` bodies), landing pages, drain, docs, benchmark                              | 4    |
+| M3. Apollo Server (6, which accepts graphql 17) | `@znight/graphql/apollo`, the gateway executor, the `HTTPGraphQLRequest` bridge (`complete` and `chunked` bodies), landing pages, drain, docs, benchmark                              | 4    |
 | M4. On demand              | Mercurius if Q8 changes; the engine follow-ups that every driver inherits: `graphql-ws` on `@znight/websocket`, incremental delivery, federation (each with its own RFC)                                                                | —    |
 
 Each milestone is a pull request with a changeset (`@znight/graphql` minor for the new API,
@@ -867,6 +896,10 @@ Checked on 2026-11-04 (npm `latest`, the repositories' default branches).
 | `graphql-http`, `graphql-sse`                 | 1.23.1, 2.6.3                        | `>=0.11 <=17`                         | `createHandler({ schema, execute, subscribe, context })` (fetch, node, express, fastify): the M1 test driver                                                              |
 | `@apollo/subgraph`, `@mercuriusjs/federation` | 2.15.1, 5.1.1                        | graphql 16 only                       | Not usable with graphql-js 17 today (federation is an engine follow-up)                                                                                                  |
 | `@graphql-hive/gateway`                       | 2.15.6 (on Yoga 5)                   | `^15.9.0 \|\| ^16.9.0`              | A router in front of Znight subgraphs, not a driver                                                                                                                       |
+
+Checked again on 2026-12-30: `@apollo/server` 6.0.1 requires `graphql ^17.1.0`, and its
+`executeHTTPGraphQLRequest()` and `GatewayInterface` still work as described here. `@apollo/subgraph`
+2.17.2 accepts graphql-js 17.
 
 Notes:
 

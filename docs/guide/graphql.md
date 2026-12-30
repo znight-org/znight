@@ -1,5 +1,5 @@
 ---
-description: Build a GraphQL API with Znight - types as the schema, resolvers, validated arguments, loaders against N+1 queries, subscriptions over SSE and a PubSub shared across instances, access control, errors, tests, production settings, GraphQL drivers and serving the schema with GraphQL Yoga (yogaDriver).
+description: Build a GraphQL API with Znight - types as the schema, resolvers, validated arguments, loaders against N+1 queries, subscriptions over SSE and a PubSub shared across instances, access control, errors, tests, production settings, GraphQL drivers, serving the schema with GraphQL Yoga (yogaDriver) or Apollo Server (apolloDriver).
 ---
 
 # GraphQL
@@ -923,14 +923,15 @@ GraphQLPlugin.configure({ guards: [AccessGuard], driver: yogaDriver() })
 | ------------- | ---------------------------------------------------------------------------- | ------------------------------- |
 | Built-in      | Nothing to configure                                                         | The default, and the fastest    |
 | GraphQL Yoga  | [`yogaDriver()`](#yoga) from `@znight/graphql/yoga`                          | Envelop and Yoga plugins        |
-| Apollo Server | [Planned](/roadmap), once it accepts graphql-js 17                           | Apollo plugins, usage reporting |
+| Apollo Server | [`apolloDriver()`](#apollo) from `@znight/graphql/apollo`                    | Apollo plugins, usage reporting |
 | Your own      | A [`GraphQLDriver`](../../packages/graphql/README.md#drivers-and-the-engine) | Another server                  |
 
 **Your code does not change.** Znight still runs the operations, with your guards, loaders, error mappers and limits.
 The driver only handles the requests.
 
 **A driver has a cost.** With Yoga, a very simple query runs at about half the requests per second. The difference
-shrinks when your resolvers do real work: see the [benchmarks](/benchmarks#graphql).
+shrinks when your resolvers do real work: see the [benchmarks](/benchmarks#graphql). Apollo Server is not in the
+published results yet.
 
 ## Serve the schema with GraphQL Yoga {#yoga}
 
@@ -983,7 +984,69 @@ guards and tests stay the same. A few things to know:
   clients receive a `complete` event.
 - **The context of Yoga.** If a resolver needs it, call `yogaContext(ctx)`.
 
-The [package README](../../packages/graphql/README.md) has the full behaviour, including CSRF and errors.
+The [package README](../../packages/graphql/README.md#graphql-yoga) has the full behaviour, including CSRF and errors.
+
+## Serve the schema with Apollo Server {#apollo}
+
+Install [Apollo Server](https://www.apollographql.com/docs/apollo-server) 6, then pass `apolloDriver()` to the plugin:
+
+```ts [src/graphql/apollo.plugins.ts]
+import type { ApolloServerPlugin } from '@apollo/server'
+import type { Plugin } from '@znight/core'
+
+import { GraphQLPlugin } from '@znight/graphql'
+import { apolloDriver } from '@znight/graphql/apollo'
+import { HttpPlugin } from '@znight/http'
+
+/** An Apollo Server plugin: usage reporting, response cache and your own plugins go to the driver. */
+const servedBy: ApolloServerPlugin = {
+  async requestDidStart() {
+    return {
+      async willSendResponse({ response }) {
+        response.http.headers.set('x-graphql-server', 'apollo')
+      },
+    }
+  },
+}
+
+export function plugins(): Plugin[] {
+  return [
+    HttpPlugin.configure(),
+    GraphQLPlugin.configure({
+      graphiql: process.env['NODE_ENV'] === 'development', // Apollo Sandbox
+      driver: apolloDriver({ plugins: [servedBy] }),
+    }),
+  ]
+}
+```
+
+```ts [src/main.ts (excerpt)]
+const app = await createApplication({ plugins: plugins() })
+```
+
+```sh
+npm install @apollo/server
+```
+
+This file is a [recipe tested in the repository](../../packages/graphql/test/recipes/apollo.plugins.ts). You do not need
+an Apollo integration package: the driver runs on every adapter, on Node.js and Bun. A few things to know:
+
+- **Subscriptions.** Apollo Server does not serve them over HTTP, so the endpoint refuses them with a `400`. If you
+  need them, use the built-in server or [Yoga](#yoga). In tests, `subscribeOperation()` still works.
+- **Queries over `GET`** need a header that a browser cannot send to another site without asking, such as
+  `apollo-require-preflight: true`. This is the CSRF prevention of Apollo Server.
+- **Options.** `apolloDriver()` takes the options of Apollo Server, except the ones that Znight already handles: the
+  schema, introspection, stack traces, the shutdown. Set these on `GraphQLPlugin`. Batched requests are not supported.
+- **Plugins.** Usage reporting, cache control and your own plugins go to `plugins`. You do not need
+  `ApolloServerPluginDrainHttpServer`: Znight stops Apollo Server once the last request is answered.
+- **Response cache.** A cached response skips your guards. Give guarded data the `PRIVATE` scope, and set `sessionId` to
+  the credential your guards check: a `PUBLIC` response is shared by every client.
+- **Errors.** `formatError` receives errors that are already masked. To show or translate one, use
+  [`errorMappers`](#errors).
+- **Environment.** Apollo Server reads `APOLLO_KEY` and `APOLLO_GRAPH_REF`. With both, it reports your usage to GraphOS.
+- **The context of Apollo.** If a resolver needs it, call `apolloContext(ctx)`.
+
+The [package README](../../packages/graphql/README.md#apollo-server) has the full behaviour.
 
 ## Schema-first {#schema-first}
 
@@ -1101,7 +1164,8 @@ You do not need `typescript-resolvers`: Znight checks the methods directly.
 | `@ObjectType()`, `@Field(() => Int)`, `@InputType()` | Plain interfaces and classes; `Int`, `ID` aliases                  |
 | `GraphQLModule.forRoot({ driver, autoSchemaFile })`  | `GraphQLPlugin.configure()`; `graphql.configure({ sdl })` at build |
 | `driver: YogaDriver` (`@graphql-yoga/nestjs`)        | `driver: yogaDriver()` from `@znight/graphql/yoga` ([Yoga](#yoga)) |
-| `driver: ApolloDriver`, `MercuriusDriver`            | The built-in transport (Apollo: once it accepts graphql-js 17)     |
+| `driver: ApolloDriver` (`@nestjs/apollo`)            | `driver: apolloDriver()` ([Apollo Server](#apollo))                |
+| `driver: MercuriusDriver`                            | The built-in transport                                             |
 | `@Resolver(() => Book)` + `@ResolveField()`          | `@Resolver()` + `@ResolveField()` with a `@Parent()` parameter     |
 | `@Args('id', { type: () => ID })`                    | `@Args('id') id: ID`                                               |
 | `class-validator` on input classes, `ValidationPipe` | A Standard Schema: `@Args('input', NewBookInput)`                  |

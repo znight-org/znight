@@ -89,7 +89,10 @@ export interface GraphQLEngine {
   /**
    * Executes a validated query or mutation in the current request scope (or a scope of its own),
    * with the operation's `GraphQLContext` as `contextValue` (`args.contextValue` becomes
-   * `GraphQLContext.serverContext`). Errors are mapped and masked, as `GraphQLError` instances.
+   * `GraphQLContext.serverContext`). The properties a server keeps on its context value under its
+   * own symbols, which its instrumentation of the resolvers reads from `contextValue` (the
+   * `willResolveField` hooks of Apollo Server), are carried over to that context. Errors are mapped
+   * and masked, as `GraphQLError` instances.
    */
   execute(args: ExecutionArgs, options?: EngineExecuteOptions): PromiseOrValue<ExecutionResult>
   /**
