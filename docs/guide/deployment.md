@@ -179,18 +179,21 @@ plugins: [
 
 ### How long each plugin waits {#plugin-timeouts}
 
-Some work never ends by itself. Each plugin stops its own, and waits for a limited time:
+Each plugin stops accepting work, then waits for what is running. Most of them have a limit of their own:
 
-| Plugin            | On shutdown                                                           | Waits up to                 |
-| ----------------- | --------------------------------------------------------------------- | --------------------------- |
-| `HttpPlugin`      | Closes the event streams, whose clients reconnect to another instance | `sse.shutdownGraceMs` (1 s) |
-| `WebSocketPlugin` | Closes the connections with `1001`                                    | `shutdown.timeoutMs` (3 s)  |
-| `SchedulePlugin`  | Aborts the `signal` of the running jobs                               | `drainTimeoutMs` (4 s)      |
-| `EventsPlugin`    | Waits for the detached listeners                                      | `drainTimeoutMs` (10 s)     |
+| Plugin            | On shutdown                                                                    | Waits up to                |
+| ----------------- | ------------------------------------------------------------------------------ | -------------------------- |
+| `HttpPlugin`      | Finishes the requests, and ends the event streams (`sse.shutdownGraceMs`, 1 s) | `drainTimeoutMs` (4 s)     |
+| `WebSocketPlugin` | Closes the connections with `1001`                                             | `shutdown.timeoutMs` (3 s) |
+| `SchedulePlugin`  | Aborts the `signal` of the running jobs, and waits for them                    | `drainTimeoutMs` (4 s)     |
+| `EventsPlugin`    | Waits for the detached listeners                                               | `drainTimeoutMs` (4 s)     |
+| `MessagingPlugin` | Waits for the handlers of the messages in progress                             | No limit of its own        |
 
 Two limits of the application apply on top: `hookTimeoutMs` (5 s by default) cuts each plugin, and `timeoutMs` (10 s)
-cuts them all together. The 10 s of `EventsPlugin` do not fit in the defaults. The samples above do: 8 s of drain,
-within a `hookTimeoutMs` of 10 s.
+cuts them all together.
+
+Each default fits in `hookTimeoutMs`. When you raise the limit of a plugin, raise the ones of the application too: in
+the samples above, the 8 s of `EventsPlugin` fit in a `hookTimeoutMs` of 10 s.
 
 ### Event streams behind a proxy
 
@@ -198,6 +201,11 @@ Server-Sent Events work behind nginx, AWS load balancers and Cloudflare without 
 headers that disable buffering, and a heartbeat every 8 s so that the connection is never idle.
 
 Over HTTP/1.1, a browser opens at most 6 connections per origin. If your pages open several streams, serve HTTP/2.
+
+### Compression {#compression}
+
+Let your proxy or your CDN compress the responses, if it can. Otherwise, turn on the
+[`compression`](./http#compression) option of `HttpPlugin`. Znight does not compress anything by default.
 
 ## Configuration and secrets
 
@@ -256,12 +264,17 @@ export default defineConfig({
 
 ### HTTP functions {#http-functions}
 
-Use the Hono adapter: its `fetch` method takes a `Request` and returns a `Response`. Do not call `app.start()`, which
-would listen on a port:
+::: tip On Cloudflare Workers
+Use [`@znight/cloudflare`](./cloudflare-workers) instead of the code below. It also gives you the bindings, the Cron
+Triggers and `waitUntil()`.
+:::
+
+On a platform that calls a `fetch` function, use the Hono adapter: its `fetch` method takes a `Request` and returns a
+`Response`. Do not call `app.start()`, which would listen on a port:
 
 ::: code-group
 
-```ts [src/worker.ts]
+```ts [src/function.ts]
 import { HttpPlugin } from '@znight/http'
 import { honoAdapter } from '@znight/http/hono'
 import { createApplication } from './.znight/container.generated.js'
@@ -279,9 +292,8 @@ export default { fetch: adapter.fetch }
 
 Without `app.start()`, the `onStart` and `onReady` hooks do not run. Do this work in a factory instead.
 
-::: warning On Cloudflare Workers, a database client cannot be a singleton
-A connection belongs to the request that opened it. See [Cloudflare Workers](./cloudflare-workers) for the client, the bindings, the Cron Triggers and the tests.
-:::
+Your `@Cron()` jobs do not run either. Let the scheduler of your platform call the application every minute: see
+[External schedulers](./scheduling#external-schedulers).
 
 ## Checklist
 

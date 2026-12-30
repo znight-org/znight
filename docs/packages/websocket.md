@@ -2,7 +2,7 @@
 description: "@znight/websocket - WebSocket gateways served by the HttpPlugin server: handshakes through the HTTP pipeline, validated events, replies, rooms, backpressure, heartbeats, checked at build time."
 ---
 
-# @znight/websocket <Badge type="tip" text="available" />
+# @znight/websocket <Badge type="tip" text="since 0.6.0" />
 
 WebSocket **gateways**, served on the port of `HttpPlugin`, with any adapter, on Node.js and Bun.
 

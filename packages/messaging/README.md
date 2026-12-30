@@ -1186,7 +1186,7 @@ names what it waited for instead of surfacing as a framework timeout.
 
 **Publishing.** Name the package `znight-messaging-<broker>` (or `@<scope>/znight-messaging-<broker>`)
 and export a factory (`acme(options)`) and the driver class. Declare `@znight/messaging` as a peer
-dependency on the minor you test against (for instance `^0.7.4`: before 1.0, a minor release may change the
+dependency on the minor you test against (for instance `^0.9.0`: before 1.0, a minor release may change the
 contract, and the changelog says so), and the broker client as a dependency, or as a peer dependency
 when applications configure it themselves. Ship ESM, run on Node.js 24+ and Bun 1.3+, and run the
 conformance kit in your CI.

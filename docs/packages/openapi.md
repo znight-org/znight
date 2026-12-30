@@ -2,7 +2,7 @@
 description: "@znight/openapi - OpenAPI 3.1 documents generated from your controllers at build time, checked by the compiler, served with Scalar or Swagger UI on every HTTP adapter."
 ---
 
-# @znight/openapi <Badge type="tip" text="available" />
+# @znight/openapi <Badge type="tip" text="since 0.1.0" />
 
 An **OpenAPI 3.1** document for your `@znight/http` application, without describing the API twice. Paths,
 parameters, schemas, statuses and access decisions come from the code that already runs. Your JSDoc and a few

@@ -2,7 +2,7 @@
 description: "@znight/cache - cache the results of methods with typed caches checked at build time: createCache, @Cacheable, @CacheEvict, CacheManager, the memory store and the contract to write your own."
 ---
 
-# @znight/cache <Badge type="tip" text="available" />
+# @znight/cache <Badge type="tip" text="since 0.9.5" />
 
 Caches the results of methods. A cache is a typed constant, and the compiler checks the methods that fill it and the
 ones that evict its entries.
@@ -34,7 +34,10 @@ Declares a cache. `K` is its key, a tuple, and `V` the type of its values.
 ```ts
 import { createCache } from '@znight/cache'
 
-export const UserById = createCache<[id: string], User | undefined>('users.by-id', { ttl: '5m' })
+export const UserById = createCache<
+  [id: string], // the key
+  User | undefined // the values
+>('users.by-id', { ttl: '5m' })
 ```
 
 | Option    | Default  | Effect                                                                                                       |
@@ -169,3 +172,4 @@ personal data. See [Hooks](/guide/plugins#hooks), and the
 - On Cloudflare Workers, concurrent callers do not share a call: a promise belongs to one request there.
 - The caches of a compiled library that you only use through `CacheManager` cannot be named in `caches`.
 - No Redis store yet: it is the [next step](/roadmap#znight-cache).
+- The package has not been tried on Cloudflare Workers yet.

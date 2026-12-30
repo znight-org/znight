@@ -1,8 +1,8 @@
 ---
-description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS and error handling on Node.js, Bun, Fastify, Express or Hono."
+description: "@znight/http - controllers, routing, parameter coercion, schema validation, file uploads and downloads, streaming, cookies, Server-Sent Events, guards, access decisions, CORS, compression and error handling on Node.js, Bun, Fastify, Express or Hono."
 ---
 
-# @znight/http <Badge type="tip" text="available" />
+# @znight/http <Badge type="tip" text="since 0.1.0" />
 
 HTTP controllers for Znight. The compiler analyses your routes, and the adapter of your choice serves
 them: the built-in `node:http` server, `Bun.serve()`, Fastify, Express or Hono. Every adapter behaves the
@@ -378,8 +378,8 @@ HttpPlugin.configure({ compression: true }) // gzip, from 1 KiB
 HttpPlugin.configure({ compression: { threshold: '4kb' } }) // from another size
 ```
 
-Off by default, because a reverse proxy or a CDN often compresses already. Turned on, it works the same on every
-adapter, for the clients that accept gzip:
+Since 0.9.5. Off by default, because a reverse proxy or a CDN often compresses already. Turned on, it works the same
+on every adapter, for the clients that accept gzip:
 
 | Reply                                                                  | Compressed              |
 | ---------------------------------------------------------------------- | ----------------------- |
@@ -581,19 +581,24 @@ implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns
 
 ## Adapters
 
-| Adapter                                     | Peer dependencies           | Notes                                                |
-| ------------------------------------------- | --------------------------- | ---------------------------------------------------- |
-| `nodeAdapter()` (`@znight/http`)            | none                        | The built-in `node:http` server; also works on Bun   |
-| `bunAdapter()` (`@znight/http/bun`)         | none                        | `Bun.serve()` directly; Bun only, no `@Res()`        |
-| `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | Takes [your own instance](#fastify-instance)         |
-| `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes        |
-| `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun, `@hono/node-server` on Node.js |
+| Adapter                                     | Peer dependencies           | Notes                                                       |
+| ------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
+| `nodeAdapter()` (`@znight/http`)            | none                        | The built-in `node:http` server; also works on Bun          |
+| `bunAdapter()` (`@znight/http/bun`)         | none                        | `Bun.serve()` directly; Bun only, no `@Res()` (since 0.9.4) |
+| `fastifyAdapter()` (`@znight/http/fastify`) | `fastify`                   | Takes [your own instance](#fastify-instance)                |
+| `expressAdapter()` (`@znight/http/express`) | `express`                   | Your middleware runs before the Znight routes               |
+| `honoAdapter()` (`@znight/http/hono`)       | `hono`, `@hono/node-server` | `Bun.serve()` on Bun, `@hono/node-server` on Node.js        |
 
 - **One application per adapter.** To create several applications from the same options, use the function
   form: `HttpPlugin.configure(() => ({ adapter: fastifyAdapter() }))`. A reused adapter is
   [`ZNIGHT021`](/reference/error-codes#znight021).
 - **One running application per plugin.** Tests of a file can share a `HttpPlugin.configure()` one after
   the other. Two running applications cannot ([`ZNIGHT004`](/reference/error-codes#znight004)).
+- **Options of `Bun.serve()`.** `bunAdapter({ serveOptions })` passes them on, such as `tls`. Znight sets the port, the
+  hostname and the handler itself.
+- **Slow handlers on Bun.** `Bun.serve()` cuts a request that has no answer after 10 s. If a handler can take longer,
+  raise the limit, in seconds: `serveOptions: { idleTimeout: 60 }`. Streamed responses are not concerned. `honoAdapter()`
+  has the same option on Bun.
 - **Fetch platforms.** `honoAdapter().fetch` serves the application without a server, on
   [Cloudflare Workers](/guide/cloudflare-workers) for example.
 - **In-memory requests.** Every adapter implements `inject(request)`, which

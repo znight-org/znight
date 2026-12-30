@@ -2,7 +2,7 @@
 description: "@znight/cli - the znight command: scaffold projects, generate the container and code, run the development loop, build and start."
 ---
 
-# @znight/cli <Badge type="tip" text="available" />
+# @znight/cli <Badge type="tip" text="since 0.1.0" />
 
 The `znight` command: create a project, generate code, run the development loop, build and start. It
 runs on Node.js 24+ and Bun 1.3+.
@@ -74,6 +74,9 @@ npx @znight/cli new my-worker --yes --features config,observability,schedule --n
 | `openapi`       | [`@znight/openapi`](/packages/openapi): `/openapi.json`, and an API reference on `/docs`        |
 | `graphql`       | [`@znight/graphql`](/packages/graphql): `/graphql` and a code-first resolver                    |
 | `websocket`     | [`@znight/websocket`](/packages/websocket): a gateway on `/ws` and its test                     |
+
+You add the rest yourself, as each page shows: [`@znight/events`](/packages/events), [`@znight/cache`](/packages/cache),
+[`@znight/cloudflare`](/packages/cloudflare) and the [Bun adapter](/packages/http#adapters).
 
 ### What the project contains
 

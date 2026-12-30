@@ -6,8 +6,8 @@ description: The Znight packages - core runtime, compiler, HTTP, OpenAPI, GraphQ
 
 <a id="guides-and-reference"></a>
 
-Znight is split into small packages. Install only what you use. All of them share the same version, and
-a mismatch is reported as [`ZNIGHT018`](/reference/error-codes#znight018).
+Znight is split into small packages. Install only what you use. All of them share the same
+[version](#versions).
 
 The pages of this section are the **reference**: options, decorators, exports and limitations. To learn
 how to use a feature, start with its guide.
@@ -20,7 +20,7 @@ Every application needs these. `znight new` installs them for you.
 | -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [`@znight/core`](./core)         | Container, lifecycle, plugins, interceptors, marker decorators  | [Dependency injection](/guide/dependency-injection)                          |
 | [`@znight/compiler`](./compiler) | The Vite plugin and Bun preload that analyse and wire your code | [Automatic wiring](/guide/automatic-wiring), [The compiler](/guide/compiler) |
-| [`@znight/cli`](./cli)           | The `znight` command: `new`, `g`, `dev`, `build`, `start`       | [Getting started](/guide/getting-started)                                    |
+| [`@znight/cli`](./cli)           | The `znight` command: create, generate, develop, build, start   | [Getting started](/guide/getting-started)                                    |
 | [`@znight/testing`](./testing)   | `TestBed` with auto-mocks, `TestApp` for in-memory tests        | [Testing](/guide/testing)                                                    |
 
 `@znight/core` is a dependency; the three others are dev dependencies.
@@ -74,9 +74,59 @@ Every feature package has the same three parts. Here is `@znight/http`:
 Third-party libraries (Fastify, amqplib, prom-client...) are **optional peer dependencies**. You install
 the ones you use. Adapters and drivers live in subpath exports, so the others are never loaded.
 
-## Requirements
+## Versions {#versions}
+
+Every `@znight/*` package is released at the same time, under the same version. **Upgrade them all together**: the
+compiler reports a package left on another minor version as [`ZNIGHT018`](/reference/error-codes#znight018).
+
+Until 1.0, a minor version (0.9 to 0.10) may change APIs. A patch version (0.9.4 to 0.9.5) adds features and fixes bugs,
+without breaking your code. With a range such as `^0.9.0`, npm and Bun only install patch versions.
+
+Each package page says which version brought the package. These are the latest additions:
+
+| Since | What is new                                                                                                 |
+| ----- | ----------------------------------------------------------------------------------------------------------- |
+| 0.9.5 | [`@znight/cache`](./cache), and its metrics in `@znight/observability`                                      |
+| 0.9.5 | The [`compression`](./http#compression) option of `HttpPlugin`                                              |
+| 0.9.4 | [`@znight/cloudflare`](./cloudflare), and [`runDue()`](./schedule#external-schedulers) for other schedulers |
+| 0.9.4 | [`bunAdapter()`](./http#adapters), which serves your routes with `Bun.serve()`                              |
+| 0.9.4 | The [Apollo Server driver](/guide/graphql#apollo) of `@znight/graphql`                                      |
+
+The [roadmap](/roadmap#released) has the older ones, and the `CHANGELOG.md` of each package lists every change.
+
+## Requirements {#requirements}
 
 - Node.js 24+ or Bun 1.3+, ESM only.
 - TypeScript with `experimentalDecorators` enabled, for parameter decorators.
 - Vite 8 for the Vite plugin, `znight dev` and `znight build`. You do not need it with
   `znight generate` or the Bun preload alone.
+
+### Supported versions of the libraries {#supported-versions}
+
+These are the versions that each integration accepts. The `peerDependencies` of the package have the exact ranges.
+
+| Library                                         | Versions   | Used by                 |
+| ----------------------------------------------- | ---------- | ----------------------- |
+| `fastify`                                       | 5.12+      | `@znight/http`          |
+| `express`                                       | 5.3+       | `@znight/http`          |
+| `hono`, with `@hono/node-server` 2 on Node.js   | 4.13+ or 5 | `@znight/http`          |
+| `light-my-request`, for in-memory tests         | 6.8+ or 7  | `@znight/http`          |
+| `graphql`                                       | 17         | `@znight/graphql`       |
+| `graphql-yoga`                                  | 6          | `@znight/graphql`       |
+| `@apollo/server`                                | 6          | `@znight/graphql`       |
+| `ws`                                            | 8.21+      | `@znight/websocket`     |
+| `@scalar/api-reference`                         | 1          | `@znight/openapi`       |
+| `swagger-ui-dist`                               | 5          | `@znight/openapi`       |
+| `amqplib` (RabbitMQ)                            | 2          | `@znight/messaging`     |
+| `@aws-sdk/client-sqs`                           | 3.600+     | `@znight/messaging`     |
+| `@platformatic/kafka`                           | 2          | `@znight/messaging`     |
+| `@google-cloud/pubsub`                          | 6          | `@znight/messaging`     |
+| `@nats-io/jetstream`, `@nats-io/transport-node` | 3          | `@znight/messaging`     |
+| `@azure/service-bus`                            | 7.9+       | `@znight/messaging`     |
+| `ioredis` (Redis Streams)                       | 5.4+ or 6  | `@znight/messaging`     |
+| `@aws-sdk/client-secrets-manager`               | 3          | `@znight/config`        |
+| `@google-cloud/secret-manager`                  | 6, 7 or 8  | `@znight/config`        |
+| `@azure/keyvault-secrets`                       | 4          | `@znight/config`        |
+| `oci-secrets`, `oci-common`                     | 2          | `@znight/config`        |
+| `prom-client`                                   | 15         | `@znight/observability` |
+| `pino-pretty`                                   | 13         | `@znight/observability` |

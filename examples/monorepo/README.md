@@ -351,7 +351,7 @@ scopes, qualifiers, `@Primary`, injection points). Library mode records it:
    {
      "name": "@znight-examples/shared",
      "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
-     "dependencies": { "@znight/core": "^0.6.1" },
+     "dependencies": { "@znight/core": "^0.9.0" },
      "znight": { "apiVersion": 1, "providers": "./dist/znight.providers.json" }
    }
    ```

@@ -26,7 +26,10 @@ Runs on Node.js >= 24 and Bun >= 1.3 (ESM only), with no third-party dependency.
 import { createCache } from '@znight/cache'
 import type { User } from './user.js'
 
-export const UserById = createCache<[id: string], User | undefined>('users.by-id', { ttl: '5m' })
+export const UserById = createCache<
+  [id: string], // the key
+  User | undefined // the values
+>('users.by-id', { ttl: '5m' })
 ```
 
 ```ts

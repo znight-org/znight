@@ -507,7 +507,7 @@ const files = renderProject({
   packageManager: 'bun',
   adapter: 'fastify',
   features: ['config', 'observability'],
-  znightVersion: '0.1.0',
+  znightVersion: '0.9.5',
 }) // [{ path, content }]
 ```
 

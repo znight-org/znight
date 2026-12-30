@@ -2,7 +2,7 @@
 description: "@znight/schedule - cron, interval and timeout jobs validated at build time, with time zones, overlap control, a lock for one runner across instances and graceful shutdown."
 ---
 
-# @znight/schedule <Badge type="tip" text="available" />
+# @znight/schedule <Badge type="tip" text="since 0.1.0" />
 
 Scheduled jobs for Znight, with the decorators NestJS users know: `@Cron`, `@Interval` and `@Timeout`.
 

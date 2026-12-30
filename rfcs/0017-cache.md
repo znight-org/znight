@@ -2,7 +2,7 @@
 
 |          |     |
 | -------- | --- |
-| Status   | Accepted (2026-12-30), milestone 1 implemented |
+| Status   | Milestone 1 implemented (0.9.5), milestone 2 planned |
 | Date     | 2026-12-30 |
 | Affects  | New package `@znight/cache` (`createCache`, marker decorators `@Cacheable` and `@CacheEvict`, compiler extension, `CachePlugin`, injectable `CacheManager`, `/redis` and `/testing`). `@znight/compiler`: a decorator owned by an extension may add an interceptor (§6). `@znight/core`: one hook, one error code (`ZNIGHT090`, block `090`–`099`), the source `cache` of `error:report`. `@znight/observability`: metrics of the hook. Specification §4.8, §6.5, §7, §8.3 and a new §9.11. Docs |
 | Decision | **Typed caches, checked at build time.** A cache is an exported constant with a key type, a value type and a time to live; `@Cacheable(UserById)` and `@CacheEvict(UserById)` refer to it, so both sides always build the same key. Concurrent misses share one load, and a load that started before an eviction is never stored. Memory and Redis stores first; tags, stale values and two levels later, on demand |

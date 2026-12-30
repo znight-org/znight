@@ -805,6 +805,19 @@
   }
 }
 
+/* "All packages" fills the end of the last row when it comes second */
+@media (min-width: 960px) and (max-width: 1199.98px) {
+  .zn-home .vp-doc .zn-tiles > .zn-tile-item:last-child:nth-child(3n + 2) {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 1200px) {
+  .zn-home .vp-doc .zn-tiles > .zn-tile-item:last-child:nth-child(4n + 2) {
+    grid-column: span 3;
+  }
+}
+
 /* Why Znight: the comparison spans the column on wide screens (it scrolls on small ones) */
 @media (min-width: 960px) {
   .zn-home .vp-doc table {

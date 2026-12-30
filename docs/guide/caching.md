@@ -35,7 +35,10 @@ import { createCache } from '@znight/cache'
 import type { User } from './user.js'
 
 /** Users by id. */
-export const UserById = createCache<[id: string], User | undefined>('users.by-id', { ttl: '5m' })
+export const UserById = createCache<
+  [id: string], // the key
+  User | undefined // the values
+>('users.by-id', { ttl: '5m' })
 ```
 
 - **The key** is a tuple, here one string. A list of products could use `[category: string, page: number]`.

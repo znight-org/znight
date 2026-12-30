@@ -83,11 +83,29 @@ to your tests.
 0.9.1 adds the `ignoredDirectives` option of schema-first GraphQL, and accepts the types of Bun's own modules
 (`SQL` from `bun`) as injection tokens.
 
-0.9.4 adds the [Apollo Server driver](/guide/graphql#apollo): `@znight/graphql/apollo` serves your GraphQL schema with
-Apollo Server 6, on every adapter ([RFC 0009](../rfcs/0009-graphql-drivers.md)).
+0.9.2 only updates dependencies.
 
-0.9.5 adds [method caching](/guide/caching): `@znight/cache` keeps the results of your methods, with keys checked at
-build time ([RFC 0017](../rfcs/0017-cache.md)). `HttpPlugin` can also [compress the responses](/guide/http#compression).
+0.9.3 is about speed and safety:
+
+- Routes with guards, interceptors or CORS cost a third to a half less framework time per request. Startup and
+  compilation are faster too.
+- Path-scoped middleware, GraphQL guards and secret loaders are stricter with unexpected input.
+- Hono 5 is accepted, next to Hono 4.
+
+0.9.4 opens Znight to more platforms:
+
+- **[Cloudflare Workers](/guide/cloudflare-workers)**: `@znight/cloudflare` runs your application there, with its
+  bindings and its `@Cron()` jobs ([RFC 0016](../rfcs/0016-cloudflare-workers.md)).
+- **[`bunAdapter()`](/packages/http#adapters)** serves your routes with `Bun.serve()`, without a framework in between.
+- **The [Apollo Server driver](/guide/graphql#apollo)**: `@znight/graphql/apollo` serves your GraphQL schema with Apollo
+  Server 6, on every adapter ([RFC 0009](../rfcs/0009-graphql-drivers.md)).
+- **[`runDue()`](/packages/schedule#external-schedulers)** lets another scheduler run your `@Cron()` jobs.
+
+0.9.5 is about answering faster:
+
+- **[Method caching](/guide/caching)**: `@znight/cache` keeps the results of your methods, with keys checked at build
+  time ([RFC 0017](../rfcs/0017-cache.md)).
+- **[Compression](/guide/http#compression)**: `HttpPlugin` can send JSON and text with gzip, on every adapter.
 
 ### 0.8: more brokers, more secret stores {#v0-8}
 
@@ -182,5 +200,5 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0013](../rfcs/0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0)                               |
 | [0014](../rfcs/0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Service Bus sessions planned |
 | [0015](../rfcs/0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                               |
-| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Milestones 1 and 2 implemented, 3 planned         |
-| [0017](../rfcs/0017-cache.md)                       | Method caching (`@znight/cache`)          | Milestone 1 implemented, 2 planned                |
+| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Milestones 1 and 2 (0.9.4), 3 planned             |
+| [0017](../rfcs/0017-cache.md)                       | Method caching (`@znight/cache`)          | Milestone 1 (0.9.5), 2 planned                    |

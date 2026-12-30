@@ -15,8 +15,9 @@ as _CI / …_ in the run) and gates the publication on it. `main` has no CI run 
 
 All jobs run on `ubuntu-latest`, install Bun from `package.json#packageManager` and Node.js 24
 ([`.github/actions/setup`](.github/actions/setup/action.yml)), and cache the Bun install cache by
-`bun.lock`. The CI jobs that run Znight on Node.js run twice, on Node.js 24 and 26 (see [CI](#ci)). A new push to a pull request cancels its previous CI run; the CI of a push to `main` is
-never cancelled. The version pull request job runs one at a time and keeps only its latest pending
+`bun.lock`. The CI jobs that run Znight on Node.js run twice, on Node.js 24 and 26 (see [CI](#ci)).
+A new push to a pull request cancels its previous CI run; the CI of a push to `main` is never
+cancelled. The version pull request job runs one at a time and keeps only its latest pending
 update: when several pushes land together, a Release run in the middle can end as cancelled (its
 CI still completes), and the next one updates the pull request with every changeset.
 

@@ -2,7 +2,7 @@
 
 |          |     |
 | -------- | --- |
-| Status   | Accepted (2026-12-30), milestones 1 and 2 implemented |
+| Status   | Milestones 1 and 2 implemented (0.9.4), milestone 3 planned |
 | Date     | 2026-12-30 |
 | Affects  | `@znight/http` (optional `AdapterRequest.waitUntil`, two more arguments for `honoAdapter().fetch`, a clear error when an application listens on Workers), `@znight/schedule` (`SchedulerRegistry.runDue()`), a new package `@znight/cloudflare`. Specification §7, §9.1, §9.6 and a new §9.10. No change to the compiler, the metadata or the container. One new error code (`ZNIGHT080`), and another one in the last milestone |
 | Decision | **Znight supports Cloudflare Workers with a small package on top of the Hono adapter.** `createWorker(app)` returns the `fetch` and `scheduled` handlers, `CloudflarePlugin` lets providers inject the bindings and `waitUntil()`, and `@Cron` jobs run from Cron Triggers. The database client stays a request-scoped provider written by the application |

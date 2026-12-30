@@ -131,7 +131,7 @@ Here is the module of the [getting started](./getting-started) application, with
 ```ts [src/.znight/container.generated.ts]
 export const metadata: ZnightMetadata = {
   version: 1,
-  compiler: '0.9.2',
+  compiler: '0.9.5',
   providers: {
     ['src/users/in-memory-user.repository.ts#InMemoryUserRepository']: {
       scope: 'singleton',

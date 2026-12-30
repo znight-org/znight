@@ -116,6 +116,9 @@ the error is a [`ZNIGHT015`](/reference/error-codes#znight015) with the dependen
 
 `app.state` is then `'ready'`.
 
+On [Cloudflare Workers](./cloudflare-workers#limits) and other [HTTP functions](./deployment#http-functions), nobody
+calls `app.start()`: these hooks do not run.
+
 If a step fails, what was started is stopped, everything is disposed, `app.state` becomes `'failed'` and
 the error is rethrown.
 

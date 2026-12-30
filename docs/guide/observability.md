@@ -54,6 +54,7 @@ To read an option from your configuration, pass a function:
 | [GraphQL operations](./graphql)    | With `logging: { graphql: true }`          | Count, duration           | One span per operation                 |
 | [WebSocket messages](./websockets) | One entry per closed connection or failure | Connections, messages     | One span per inbound message           |
 | [Application events](./events)     | One `debug` entry per publication          | Publications, durations   | One span per publication and listener  |
+| [Cached methods](./caching)        | Only when the store fails                  | Hits, misses, load time   | None                                   |
 | Your methods                       | With `@Logged()`                           | With `@Metric()`          | With `@Traced()`                       |
 
 - **To turn a part off**, use its option: `metrics: false`, `tracing: false`, `logging: { requests: false }`...
