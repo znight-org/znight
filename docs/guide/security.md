@@ -1409,6 +1409,7 @@ It cannot see these:
 | `cors`, plus a CORS middleware         | Headers sent twice                            | Keep one of them                                              |
 | An HTML page with the default headers  | No script nor style is loaded                 | `@Header('content-security-policy', ...)` on this route       |
 | HSTS set by the application            | Often sent twice, or over plain HTTP          | Set it where TLS ends. `hsts: true` if it is your application |
+| `compression`, a secret and user input | The size of the reply may reveal the secret   | [Exclude the route](/packages/http#compression)               |
 
 ## Secrets and logs {#secrets}
 

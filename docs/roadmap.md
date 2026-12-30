@@ -87,7 +87,7 @@ to your tests.
 Apollo Server 6, on every adapter ([RFC 0009](../rfcs/0009-graphql-drivers.md)).
 
 0.9.5 adds [method caching](/guide/caching): `@znight/cache` keeps the results of your methods, with keys checked at
-build time ([RFC 0017](../rfcs/0017-cache.md)).
+build time ([RFC 0017](../rfcs/0017-cache.md)). `HttpPlugin` can also [compress the responses](/guide/http#compression).
 
 ### 0.8: more brokers, more secret stores {#v0-8}
 

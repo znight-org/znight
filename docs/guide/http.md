@@ -214,6 +214,17 @@ When several of them set the same thing, the first of these wins:
 - **status**: `@HttpCode()`, `HttpResponse`, the default;
 - **a header**: `HttpResponse`, `ctx.setHeader()`, `@Header()`.
 
+### Compress the responses {#compression}
+
+If nothing in front of your server compresses, turn it on in the plugin:
+
+```ts
+HttpPlugin.configure({ compression: true })
+```
+
+JSON and text of 1 KiB and more are sent with gzip to the clients that accept it, on every adapter. Streams and files are
+left as they are. Read [when to exclude a route](/packages/http#compression) if your users sign in with a cookie.
+
 ## Errors {#errors}
 
 For an expected failure, throw an `HttpException` or one of its subclasses, such as `NotFoundException`

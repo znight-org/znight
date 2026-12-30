@@ -1,5 +1,6 @@
 import type { Container, CoreLogger, Hooks, HttpRequestEvent, OpenedScope, Token } from '@znight/core'
 import type { AdapterHandler, AdapterReply, AdapterRequest, ReplyBody } from './adapter.ts'
+import type { CompressionPolicy } from './compression.ts'
 import type { HttpContext } from './context.ts'
 import type { CookieSettings } from './cookie-settings.ts'
 import type { SerializedCookie } from './cookies.ts'
@@ -15,6 +16,7 @@ import { Buffer } from 'node:buffer'
 import { displayName } from '@znight/core'
 
 import { isEventStreamType } from './adapters/shared.ts'
+import { compressReply } from './compression.ts'
 import { type HttpRouteInfo, RequestContext, type RequestId } from './context.ts'
 import { DEFAULT_COOKIE_SETTINGS, serializeWith } from './cookie-settings.ts'
 import { corsReplyHeaders, isPreflight, mergeVary, preflightHeaders } from './cors.ts'
@@ -113,6 +115,8 @@ export interface PipelineOptions {
   readonly cookies?: CookieSettings
   /** Event stream defaults (`sse` option). */
   readonly sse?: SseSettings
+  /** Response compression (`compression` option), `undefined` when disabled. */
+  readonly compression?: CompressionPolicy | undefined
 }
 
 /** Resolved plugin option `sse`. */
@@ -462,10 +466,11 @@ export class Pipeline {
       request.waitUntil?.(over)
     }
     // listeners are checked once the scope callback paused (one may have been registered by the handler)
-    if (!hooks.hasListeners('http:request')) return Promise.resolve(done)
+    const encoded = this.#encoded(request, done)
+    if (!hooks.hasListeners('http:request')) return Promise.resolve(encoded)
     const event = requestEvent(request, ctx, startTime ?? performance.now())
     event.status = done.status
-    return Promise.resolve(done).then(reply => {
+    return Promise.resolve(encoded).then(reply => {
       hooks.emit('http:request', event)
       return reply
     })
@@ -554,7 +559,7 @@ export class Pipeline {
     ctx.releaseBody()
     // a listener registered since the request started gets a complete event
     if (x.tracked) x.event.status = reply.status
-    x.answer(reply)
+    x.answer(this.#encoded(x.request, reply))
   }
 
   /**
@@ -729,7 +734,7 @@ export class Pipeline {
       )
       ctx.commit()
       ctx.releaseBody()
-      x.answer(reply)
+      x.answer(this.#encoded(x.request, reply))
       return undefined
     }
     const streaming = this.#send(x, outcome, true, x.run)
@@ -1148,7 +1153,7 @@ export class Pipeline {
       const reply = adapterReply(serialized, body)
       ctx.commit()
       ctx.releaseBody()
-      x.answer(reply)
+      x.answer(this.#encoded(x.request, reply))
       return undefined
     }
     // files too: a file-backed Blob is read lazily, after the handler returned
@@ -1164,6 +1169,12 @@ export class Pipeline {
     ctx.commit()
     x.answer(reply)
     return { tracked, session, status: serialized.status }
+  }
+
+  /** A reply without streamed body as the client gets it: compressed with the `compression` option. */
+  #encoded(request: AdapterRequest, reply: AdapterReply): AdapterReply | Promise<AdapterReply> {
+    const policy = this.#options.compression
+    return policy === undefined ? reply : compressReply(policy, request, reply)
   }
 
   /** A streamed body was sent or abandoned (`failure`: the stream failed). */
@@ -1835,7 +1846,7 @@ class Exchange {
   fast = false
   /** Fast lane with wrappers: the async context of the handler, for a streamed body. */
   run: ContextRunner | undefined = undefined
-  readonly #resolve: (reply: AdapterReply) => void
+  readonly #resolve: (reply: AdapterReply | Promise<AdapterReply>) => void
   readonly #reject: (error: unknown) => void
   #event: HttpRequestEvent | undefined
 
@@ -1857,13 +1868,13 @@ class Exchange {
     this.requestId = requestId
     this.target = target
     this.preflight = target.kind === 'preflight'
-    let resolve: ((reply: AdapterReply) => void) | undefined
+    let resolve: ((reply: AdapterReply | Promise<AdapterReply>) => void) | undefined
     let reject: ((error: unknown) => void) | undefined
     this.replied = new Promise<AdapterReply>((onReply, onError) => {
       resolve = onReply
       reject = onError
     })
-    this.#resolve = resolve as (reply: AdapterReply) => void
+    this.#resolve = resolve as (reply: AdapterReply | Promise<AdapterReply>) => void
     this.#reject = reject as (error: unknown) => void
     if (startTime !== undefined) this.#event = requestEvent(request, ctx, startTime)
   }
@@ -1877,7 +1888,8 @@ class Exchange {
     return this.#event
   }
 
-  answer(reply: AdapterReply): void {
+  /** Hands the reply to the adapter, once compressed when it is a promise. */
+  answer(reply: AdapterReply | Promise<AdapterReply>): void {
     this.answered = true
     this.#resolve(reply)
   }
