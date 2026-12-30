@@ -1,5 +1,12 @@
 # @znight/core
 
+## 0.9.4
+
+### Patch Changes
+
+- 5693c09: New package `@znight/cloudflare` (RFC 0016, milestone 2): `createWorker(app)` returns the `fetch` and `scheduled` handlers of a Cloudflare Worker, and `CloudflarePlugin` lets providers inject its bindings and `waitUntil()` as `WorkerContext`. `SchedulerRegistry.runDue(date)` runs the `@Cron()` jobs due in a minute, for Cron Triggers and any other external scheduler. New error code `ZNIGHT080`.
+- 714a9ce: Cloudflare Workers (RFC 0016, milestone 1): `honoAdapter().fetch` takes the execution context of the Worker, so that request-scoped providers are disposed of after the response instead of being cut (`c.executionCtx` works in Hono middleware too), and the client address for `ctx.ip`. Adapters can implement `AdapterRequest.waitUntil()`. Calling `app.start()` on Workers and opening a connection in a singleton there now fail with an explicit message.
+
 ## 0.9.3
 
 ### Patch Changes
