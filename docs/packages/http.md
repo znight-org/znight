@@ -596,9 +596,10 @@ implements `PluginHttpRoutes`, whose `httpRoutes({ prefix, container })` returns
   the other. Two running applications cannot ([`ZNIGHT004`](/reference/error-codes#znight004)).
 - **Options of `Bun.serve()`.** `bunAdapter({ serveOptions })` passes them on, such as `tls`. Znight sets the port, the
   hostname and the handler itself.
-- **Slow handlers on Bun.** `Bun.serve()` cuts a request that has no answer after 10 s. If a handler can take longer,
-  raise the limit, in seconds: `serveOptions: { idleTimeout: 60 }`. Streamed responses are not concerned. `honoAdapter()`
-  has the same option on Bun.
+- **Slow handlers on Bun.** `Bun.serve()` cuts a request that has no answer after 10 s. `bunAdapter()` and `honoAdapter()`
+  lift this limit while your code works (since 0.9.6), so a slow handler answers like on the other adapters. It still
+  closes unused connections and requests whose body stops coming: `serveOptions: { idleTimeout: 60 }` changes it, in
+  seconds.
 - **Fetch platforms.** `honoAdapter().fetch` serves the application without a server, on
   [Cloudflare Workers](/guide/cloudflare-workers) for example.
 - **In-memory requests.** Every adapter implements `inject(request)`, which

@@ -2511,8 +2511,11 @@ handler on the path of a Znight route (`405`, automatic `OPTIONS`, CORS prefligh
 adding routes;
 `honoAdapter({ app?, serveOptions? })` passes
 `serveOptions` to `Bun.serve()` with
-`maxRequestBodySize` unlimited by default (the plugin enforces the body limits) and lifts Bun's
-`idleTimeout` while a streamed response is sent; on `Bun.serve()` a file is handed to Bun, which
+`maxRequestBodySize` unlimited by default (the plugin enforces the body limits) and applies Bun's
+`idleTimeout` to the client only: it MUST NOT cut a request because its handler is slow. It is lifted
+from the reception of a request to its reply (or the end of a streamed one), except while the
+adapter waits for bytes of the body, then restored for the next requests of the connection; a body the
+adapter does not read keeps Bun's longest timeout (255 s). On `Bun.serve()` a file is handed to Bun, which
 opens it at once, and the scope closes then. On `@hono/node-server`, a reply whose client already
 left (an async step before the handler returned) has its body discarded, and a stream body nobody
 locked is cancelled when the response closes unfinished: the server would neither read nor cancel
@@ -2559,7 +2562,7 @@ has sent nothing since it opened` for a quiet one; `take(n)`, async iteration); 
 `last-event-id`). The adapters that write to a Node.js response (node, express, fastify through
 `reply.hijack()`, Hono on `@hono/node-server`) disable the socket timeout of an event stream
 (`setTimeout(0)`), and `bunAdapter()` and `honoAdapter().listen()` lift `Bun.serve()`'s `idleTimeout`
-while it is sent. Subpaths:
+until it ends. Subpaths:
 `@znight/http/node` (built-in, also the root default), `/bun` (`Bun.serve`, Bun only), `/fastify`, `/express`, `/hono` (`Bun.serve`
 on Bun, `@hono/node-server` on Node), `/path` (path grammar helpers). Request-scoped externals:
 `HttpContext` (and the branded string `RequestId`) are provided per request; `HttpPlugin` itself is

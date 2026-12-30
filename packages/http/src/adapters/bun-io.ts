@@ -7,16 +7,19 @@ import type { AdapterUpgrades, UpgradeHandlerOptions } from '../upgrade.ts'
 import { BadRequestException } from '../exceptions.ts'
 import { isWebSocketUpgrade } from '../upgrade.ts'
 import { isBun } from '../utils.ts'
-import { exceedsDeclaredLength, payloadTooLarge } from './shared.ts'
+import { type BodyWait, exceedsDeclaredLength, payloadTooLarge } from './shared.ts'
 import { bunWebSocketOption, FetchUpgradeRequest, refusalResponse } from './upgrade-io.ts'
 
 /**
  * Options of `Bun.serve()` (see the Bun documentation; Bun types are not required). Defaults set by
  * the adapter: `maxRequestBodySize` unlimited (Znight enforces `bodyLimit` / `@BodyLimit` itself)
- * and Bun's `idleTimeout` (10 s), lifted while a streamed response is sent.
+ * and Bun's `idleTimeout` (10 s), lifted while a request is handled and a streamed response is sent.
  */
 export interface BunServeOptions {
-  /** Seconds a connection may stay idle (`0`: never closed). Default: 10. */
+  /**
+   * Seconds a connection may stay idle, between two requests or in the middle of a request body (`0`:
+   * never closed). The time a handler takes to answer does not count. Default: 10.
+   */
   readonly idleTimeout?: number
   /** Request bodies above this size are refused by Bun (413). Default: unlimited. */
   readonly maxRequestBodySize?: number
@@ -50,6 +53,13 @@ export function bunRuntime(): BunRuntime | undefined {
 
 /** Default `idleTimeout` of `Bun.serve()`, in seconds. */
 const BUN_IDLE_TIMEOUT = 10
+
+/**
+ * Idle timeout of a request whose body Znight has not read, in seconds: the longest of Bun. Something else
+ * may be reading it (a Hono middleware, a handler using the raw request): a client that never sends
+ * the end is still cut, after about the 5 minutes the other servers give to receive a request.
+ */
+const UNREAD_BODY_TIMEOUT = 255
 
 /** The `Bun.serve()` server of an adapter. */
 export class BunListener {
@@ -91,23 +101,16 @@ export class BunListener {
   }
 
   /**
-   * Lifts the idle timeout of the connection of `request`, which also cuts a response whose stream
-   * pauses (SSE, slow producers). Returns the function restoring it for the keep-alive connection,
-   * to call before the end of the response (Bun ignores `timeout()` once it is complete);
-   * `undefined` when there is nothing to lift.
+   * The idle timeout of the connection of `request`, received by this server, with the
+   * `content-length` and `transfer-encoding` headers that announce a body.
    */
-  liftIdleTimeout(request: Request): (() => void) | undefined {
-    const server = this.server
-    const seconds = this.#idleTimeout
-    if (seconds <= 0 || typeof server.timeout !== 'function') return undefined
-    server.timeout(request, 0)
-    return () => {
-      try {
-        server.timeout?.(request, seconds)
-      } catch {
-        // the connection is gone
-      }
-    }
+  idleTimeoutOf(
+    request: Request,
+    contentLength: string | null | undefined,
+    transferEncoding: string | null | undefined,
+  ): RequestIdleTimeout {
+    const hasBody = (contentLength != null && contentLength !== '0') || transferEncoding != null
+    return new RequestIdleTimeout(this.server, this.#idleTimeout, request, hasBody)
   }
 
   /** Stops the server once its requests completed, or destroys the connections (`force`). Idempotent. */
@@ -115,6 +118,80 @@ export class BunListener {
     if (force) this.#closing = Promise.resolve(this.server.stop(true))
     else this.#closing ??= Promise.resolve(this.server.stop(false))
     return this.#closing
+  }
+}
+
+/**
+ * Applies the idle timeout of `Bun.serve()` to the client of one request, not to its handler. Bun closes
+ * a connection on which nothing moves, even while a handler works on the answer: the timeout only
+ * runs while Znight waits for bytes of the body, and again once the answer is ready. Bun keeps the
+ * last value for the next requests of the connection, so {@link replied} always has to be called.
+ */
+export class RequestIdleTimeout implements BodyWait {
+  readonly #server: BunServer
+  readonly #seconds: number
+  readonly #request: Request
+  #unreadBody: boolean
+  #streaming = false
+  #replied = false
+
+  /** Starts lifted: the application works on the request. `unreadBody`: the request has a body. */
+  constructor(server: BunServer, seconds: number, request: Request, unreadBody: boolean) {
+    this.#server = server
+    this.#seconds = seconds
+    this.#request = request
+    this.#unreadBody = unreadBody
+    this.#work()
+  }
+
+  /** `read`, which waits for the body or its next chunk: the client has to send it. */
+  async receiving<T>(read: Promise<T>): Promise<T> {
+    this.#unreadBody = false
+    // a streamed answer may pause, even one made from the body being read
+    if (!this.#streaming && !this.#replied) this.#set(this.#seconds)
+    try {
+      return await read
+    } finally {
+      this.#work()
+    }
+  }
+
+  /**
+   * `body`, the stream of the answer: it may pause (SSE, slow producers), so the timeout stays lifted
+   * until its end.
+   */
+  streaming(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+    this.lift()
+    return this.#seconds <= 0 ? body : observedStream(body, () => this.replied())
+  }
+
+  /** Lifts the timeout until {@link replied}, whatever is read from the body: the answer is a stream. */
+  lift(): void {
+    this.#streaming = true
+    this.#unreadBody = false
+    this.#work()
+  }
+
+  /** The answer is complete, or left to Bun: to call before its end (Bun ignores `timeout()` after it). */
+  replied(): void {
+    if (this.#replied) return
+    this.#replied = true
+    this.#set(this.#seconds)
+  }
+
+  #work(): void {
+    // a read may end after the answer: the timeout is the one of the next request by then
+    if (!this.#replied) this.#set(this.#unreadBody ? UNREAD_BODY_TIMEOUT : 0)
+  }
+
+  #set(seconds: number): void {
+    // `idleTimeout: 0`: the connections have none, there is nothing to lift
+    if (this.#seconds <= 0) return
+    try {
+      this.#server.timeout?.(this.#request, seconds)
+    } catch {
+      // the connection is gone
+    }
   }
 }
 

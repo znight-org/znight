@@ -36,6 +36,7 @@ import {
   observedStream,
   pathAndQuery,
   pathOf,
+  type RequestIdleTimeout,
   readFramedBody,
 } from './bun-io.ts'
 import { ConnectionTracker, closeServer, nodeBodyStream, onResponseAbort, readNodeBody } from './node-io.ts'
@@ -168,6 +169,9 @@ class BunBody {
 /** Response bodies built while serving with `Bun.serve()`, by body (Hono may copy a `Response`, not its body). */
 const BUN_BODIES = new WeakMap<ReadableStream<Uint8Array>, BunBody>()
 
+/** The idle timeouts of the requests handled by `#bunFetch`, which starts them before the middleware. */
+const BUN_IDLE_TIMEOUTS = new WeakMap<Request, RequestIdleTimeout>()
+
 /** The Node.js request behind a request of `@hono/node-server`. */
 interface NodeIncoming {
   readonly url?: string
@@ -289,12 +293,18 @@ class HonoHttpAdapter implements HonoAdapter {
       discardStream(reply.body instanceof ReadableStream ? reply.body : null)
       return c.res
     }
-    return this.#toResponse(c, reply)
+    return this.#toResponse(c, reply, request.idleTimeout)
   }
 
   async #serveFallback(c: Context, error: unknown): Promise<Response> {
     if (this.#fallback === undefined) throw error ?? new Error('No fallback handler')
-    return this.#toResponse(c, await this.#fallback(this.#request(c), error))
+    const request = this.#request(c)
+    try {
+      return this.#toResponse(c, await this.#fallback(request, error), request.idleTimeout)
+    } catch (failure) {
+      request.idleTimeout?.replied() // Bun answers
+      throw failure
+    }
   }
 
   #request(c: Context): HonoAdapterRequest {
@@ -320,12 +330,13 @@ class HonoHttpAdapter implements HonoAdapter {
     return this.app.routes.length !== this.#routes
   }
 
-  #toResponse(c: Context, reply: AdapterReply): Response {
+  #toResponse(c: Context, reply: AdapterReply, idle: RequestIdleTimeout | undefined): Response {
     const middleware = this.#middleware()
     if (this.#servedByBun(c)) {
-      return reply.body instanceof ReadableStream
-        ? this.#bunStream(c, reply, middleware)
-        : toResponse(c, reply, middleware)
+      if (reply.body instanceof ReadableStream) return this.#bunStream(c, reply, middleware, idle)
+      // with middleware, which may still be working, #bunFetch has the last word
+      if (!middleware) idle?.replied()
+      return toResponse(c, reply, middleware)
     }
     const outgoing = nodeOutgoing(c)
     if (outgoing !== undefined) {
@@ -353,7 +364,7 @@ class HonoHttpAdapter implements HonoAdapter {
    * The response of a streamed reply to a request of `Bun.serve()`: the end of its body is observed
    * (idle timeout, native blob: see {@link #bunSend}).
    */
-  #bunStream(c: Context, reply: AdapterReply, middleware: boolean): Response {
+  #bunStream(c: Context, reply: AdapterReply, middleware: boolean, idle: RequestIdleTimeout | undefined): Response {
     if (c.req.raw.signal.aborted) {
       // the client left before the reply was ready: Bun 1.3 would neither read nor cancel the stream
       discardStream(reply.body as ReadableStream<Uint8Array>)
@@ -372,7 +383,9 @@ class HonoHttpAdapter implements HonoAdapter {
     if (!middleware) {
       // nothing else handles the request (see the fetch handler given to Bun.serve()): Bun sends this
       // response, unless it does not carry the body (an invalid header: the body was discarded)
-      return served.ended ? response : this.#bunSend(response, body, served, c.req.raw)
+      if (!served.ended) return this.#bunSend(response, body, served, idle)
+      idle?.replied()
+      return response
     }
     // middleware may copy the response (not its body) or replace it: #bunFetch finds the body
     this.#pendingBodies++
@@ -382,26 +395,41 @@ class HonoHttpAdapter implements HonoAdapter {
 
   /** The fetch handler given to `Bun.serve()` when `app` has middleware (see {@link #bunStream}). */
   async #bunFetch(request: Request, server: BunServer): Promise<Response> {
-    const response = await this.app.fetch(request, server)
-    // only a streamed reply needs more: leave the other responses untouched (see #pendingBodies)
-    if (this.#pendingBodies === 0) return response
-    const body = response.body
-    const served = body === null ? undefined : BUN_BODIES.get(body)
-    if (body === null || served === undefined) return response
-    BUN_BODIES.delete(body)
-    served.settle()
-    return this.#bunSend(response, body, served, request)
+    const { headers } = request
+    const idle = this.#bun?.idleTimeoutOf(request, headers.get('content-length'), headers.get('transfer-encoding'))
+    if (idle !== undefined) BUN_IDLE_TIMEOUTS.set(request, idle)
+    let streamed = false
+    try {
+      const response = await this.app.fetch(request, server)
+      // only a streamed reply needs more: leave the other responses untouched (see #pendingBodies)
+      if (this.#pendingBodies === 0) return response
+      const body = response.body
+      const served = body === null ? undefined : BUN_BODIES.get(body)
+      if (body === null || served === undefined) return response
+      BUN_BODIES.delete(body)
+      served.settle()
+      streamed = true
+      return this.#bunSend(response, body, served, idle)
+    } finally {
+      if (!streamed) idle?.replied()
+    }
   }
 
   /**
    * The response Bun sends for a streamed reply, once final: a file `Blob` is sent natively, a
    * stream with the idle timeout of the connection lifted.
    */
-  #bunSend(response: Response, body: ReadableStream<Uint8Array>, served: BunBody, request: Request): Response {
+  #bunSend(
+    response: Response,
+    body: ReadableStream<Uint8Array>,
+    served: BunBody,
+    idle: RequestIdleTimeout | undefined,
+  ): Response {
     if (served.blob !== undefined && !body.locked) {
       // a Blob is sent by Bun itself (sendfile, exact Content-Length; a stream would be chunked). Bun
       // opens its file as soon as it takes the response: release the stream (and with it the request
       // scope, which may delete the file) right after
+      idle?.replied()
       const native = new Response(served.blob, {
         status: response.status,
         statusText: response.statusText,
@@ -410,9 +438,14 @@ class HonoHttpAdapter implements HonoAdapter {
       setImmediate(() => discardStream(body))
       return native
     }
-    // a body that already ended would never restore the idle timeout
-    const restore = served.ended ? undefined : this.#bun?.liftIdleTimeout(request)
-    if (restore !== undefined) served.onEnd(restore)
+    if (idle === undefined) return response
+    if (served.ended) {
+      // its end would never restore the idle timeout
+      idle.replied()
+    } else {
+      idle.lift()
+      served.onEnd(() => idle.replied())
+    }
     return response
   }
 
@@ -504,6 +537,8 @@ class HonoAdapterRequest implements AdapterRequest {
   readonly #http1: IncomingMessage | undefined
   /** Received by the `Bun.serve()` server of the adapter: its body is framed by the HTTP parser. */
   readonly #bun: boolean
+  /** The idle timeout of its connection, on the `Bun.serve()` server of the adapter. */
+  readonly idleTimeout: RequestIdleTimeout | undefined
   readonly #executionContext: FetchExecutionContext | undefined
   #body: Promise<Uint8Array> | undefined
 
@@ -535,6 +570,9 @@ class HonoAdapterRequest implements AdapterRequest {
       this.ip = address
       this.remoteAddress = address
       this.encrypted = url.startsWith('https:')
+      this.idleTimeout = middleware
+        ? BUN_IDLE_TIMEOUTS.get(request)
+        : bun.idleTimeoutOf(request, this.headers['content-length'], this.headers['transfer-encoding'])
       this.#incoming = undefined
       this.#http1 = undefined
       return
@@ -559,8 +597,8 @@ class HonoAdapterRequest implements AdapterRequest {
       const http1 = this.#http1
       if (http1 !== undefined) this.#body = readNodeBody(http1, limit)
       else if (this.#bun && isFramed(this.raw, this.headers))
-        this.#body = readFramedBody(this.raw, limit, this.headers['content-length'])
-      else this.#body = readWebStream(() => this.raw.body, limit, this.headers['content-length'])
+        this.#body = this.#receiving(readFramedBody(this.raw, limit, this.headers['content-length']))
+      else this.#body = readWebStream(() => this.raw.body, limit, this.headers['content-length'], this.idleTimeout)
     }
     return this.#body
   }
@@ -568,7 +606,11 @@ class HonoAdapterRequest implements AdapterRequest {
   streamBody(limit: number): ReadableStream<Uint8Array> {
     const http1 = this.#http1
     if (http1 !== undefined) return nodeBodyStream(http1, limit)
-    return webBodyStream(() => this.raw.body, limit, this.headers['content-length'])
+    return webBodyStream(() => this.raw.body, limit, this.headers['content-length'], this.idleTimeout)
+  }
+
+  #receiving(body: Promise<Uint8Array>): Promise<Uint8Array> {
+    return this.idleTimeout === undefined ? body : this.idleTimeout.receiving(body)
   }
 
   // asked only without content-length / transfer-encoding: a request read from an HTTP/1.1
