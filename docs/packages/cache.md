@@ -1,5 +1,5 @@
 ---
-description: "@znight/cache - cache the results of methods with typed caches checked at build time: createCache, @Cacheable, @CacheEvict, CacheManager, the memory store and the contract to write your own."
+description: "@znight/cache - cache the results of methods with typed caches checked at build time: createCache, @Cacheable, @CacheEvict, CacheManager, the memory and Redis stores, and the contract to write your own."
 ---
 
 # @znight/cache <Badge type="tip" text="since 0.9.5" />
@@ -16,6 +16,7 @@ This page is the reference. To cache your first method, evict after a commit and
 
 ```sh
 npm install @znight/cache
+npm install ioredis        # only for the Redis store
 ```
 
 ```ts
@@ -40,11 +41,11 @@ export const UserById = createCache<
 >('users.by-id', { ttl: '5m' })
 ```
 
-| Option    | Default  | Effect                                                                                                       |
-| --------- | -------- | ------------------------------------------------------------------------------------------------------------ |
-| `ttl`     | required | Time to live of an entry: milliseconds, or a number with one unit (`ms`, `s`, `m`, `h`, `d`), up to 366 days |
-| `nullish` | `true`   | Keep `null` and `undefined` results                                                                          |
-| `codec`   | none     | `{ encode, decode }`: how a store that keeps text writes the values. The memory store does not use it        |
+| Option    | Default       | Effect                                                                                                       |
+| --------- | ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `ttl`     | required      | Time to live of an entry: milliseconds, or a number with one unit (`ms`, `s`, `m`, `h`, `d`), up to 366 days |
+| `nullish` | `true`        | Keep `null` and `undefined` results                                                                          |
+| `codec`   | `jsonCodec()` | How a store that keeps text [writes the values](#codec). The memory store does not use it                    |
 
 The compiler reads the name, `ttl` and `nullish`: write literals or constants. Export the constant, since the generated code
 imports it. A name has at most 200 characters, without spaces, `[`, `]` nor `#`.
@@ -115,7 +116,37 @@ The options may be a function of the container. They are checked at boot
 `memoryCacheStore({ maxEntries })` keeps up to `maxEntries` entries per cache (1 000), and drops the least recently used one
 first. It belongs to one process: an eviction does not reach the other instances of the application.
 
-To share the entries, implement `CacheStore`:
+### Redis {#redis}
+
+`redisCacheStore(options)`, in `@znight/cache/redis`, shares the entries and the evictions between the instances of the
+application. It needs `ioredis` 5.4 or later, and is tested on Redis 6.2 and 7.4, Valkey 9, and a Redis Cluster.
+
+```ts
+import { CachePlugin } from '@znight/cache'
+import { redisCacheStore } from '@znight/cache/redis'
+
+CachePlugin.configure({ store: redisCacheStore({ url: 'redis://localhost:6379' }), prefix: 'shop:' })
+```
+
+| Option         | Default                    | Effect                                                                                 |
+| -------------- | -------------------------- | -------------------------------------------------------------------------------------- |
+| `url`          | `'redis://localhost:6379'` | Address of the server, `rediss://` with TLS                                            |
+| `redisOptions` | none                       | Options of `ioredis`: password, TLS, Sentinel...                                       |
+| `client`       | none                       | A `Redis` or `Cluster` client of your application, instead of `url` and `redisOptions` |
+
+- **One connection of its own.** From a `client`, the store takes the settings only. It never sends a command again after a
+  reconnection: an old write must not land minutes later.
+- **While Redis is down**, the operations fail at once, and the methods run without cache. The application starts without it
+  too.
+- **Two reads for a hit**, sent together: the entry, and the stamp of its cache. `clear()` changes this stamp in one write, and
+  the old entries leave with their time to live.
+- **The keys are `<prefix><cache>:<key>`**. They expire with the entry, or after one minute if that is later. Only the stamps
+  stay, one per cache. Give the server a `maxmemory` with the policy `allkeys-lru`: an entry that it drops is a miss, and a lost
+  stamp only empties its cache.
+
+### Your own store {#custom-stores}
+
+Implement `CacheStore`:
 
 ```ts
 interface CacheStore {
@@ -126,6 +157,8 @@ interface CacheStore {
   write(key: string, entry: CacheWrite): boolean | Promise<boolean>
   evict(key: string, groups: readonly string[]): void | Promise<void>
   invalidate(group: string): void | Promise<void>
+  /** Connects, when the application starts. If it fails, the application starts without cache. */
+  open?(): void | Promise<void>
   close?(): void | Promise<void>
 }
 ```
@@ -145,7 +178,31 @@ for (const scenario of cacheStoreScenarios) {
 }
 ```
 
-A store with the `'string'` format needs a `codec` on each cache. The application refuses to start without it.
+## Values in a shared store {#codec}
+
+A store with the `'string'` format, like Redis, gets the text of the `codec` of each cache. The default one, `jsonCodec()`,
+writes JSON that also keeps `Date`, `bigint`, `Map`, `Set`, binary data (`Uint8Array`, `Buffer`...), `undefined`, `NaN` and the
+infinities. It refuses a function, a symbol, and an instance of a class with methods. An instance without methods comes back as
+a plain object.
+
+To write the values in another way, give a codec to the cache:
+
+```ts
+import superjson from 'superjson'
+
+export const Reports = createCache<[id: string], Report>('reports', {
+  ttl: '1h',
+  codec: { encode: value => superjson.stringify(value), decode: text => superjson.parse(text) },
+})
+```
+
+Each text starts with a **fingerprint** of the type of the values, computed at build time. When this type changes, the entries
+of the previous version are misses. It follows the structure: a property that is added, removed or has another type changes
+it, the name of the type or the order of its properties do not.
+
+- A type that the compiler cannot read has no fingerprint: a method without return type, `any`, a type parameter of a base
+  class. A part that it cannot read, such as a type inferred by a library, does not count.
+- It does not see a codec. When you change the one of a cache, change the name of the cache too.
 
 ## When something fails {#failures}
 
@@ -171,5 +228,8 @@ personal data. See [Hooks](/guide/plugins#hooks), and the
 - A destructured parameter cannot be named in `key`: give it a name.
 - On Cloudflare Workers, concurrent callers do not share a call: a promise belongs to one request there.
 - The caches of a compiled library that you only use through `CacheManager` cannot be named in `caches`.
-- No Redis store yet: it is the [next step](/roadmap#znight-cache).
+- In Redis, an entry that lives less than one minute ends with the clock of the instance that reads it. With clocks that
+  disagree, it may stay a little longer, one minute at most.
+- If Redis loses an eviction (a failover, or a full server) while a method loads the same key, the old value may be stored, until
+  its time to live ends.
 - The package has not been tried on Cloudflare Workers yet.

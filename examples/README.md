@@ -1,21 +1,22 @@
 # Examples
 
-Nine applications built with Znight, production-shaped rather than minimal: configuration validated
+Ten applications built with Znight, production-shaped rather than minimal: configuration validated
 at boot, structured logs, graceful shutdown, and tests at every level, including end-to-end tests of
 the production build on Node.js **and** Bun. Several guides are written from them: their code
 samples are files of these examples.
 
-| Example                              | What it shows                                                                                                           | Stack                       |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| [`rest-api`](./rest-api)             | The reference HTTP service: Drizzle on PostgreSQL behind a repository interface, API keys, uploads and downloads        | Fastify, Drizzle, PGlite    |
-| [`secure-api`](./secure-api)         | Security end to end, the source of the security guide: JWT, API keys, cookie sessions, CSRF, rate limiting, webhooks    | `node:http`, `jose`         |
-| [`storefront-api`](./storefront-api) | An OpenAPI 3.1 document generated from the code, committed, served with Scalar and checked; a typed client              | Hono, Zod, Valibot          |
-| [`uptime-monitor`](./uptime-monitor) | Scheduled and dynamic jobs, one runner across instances, live results over Server-Sent Events, tests on a virtual clock | Hono, PGlite                |
-| [`graphql-api`](./graphql-api)       | A GraphQL schema derived from the types and committed, loaders, subscriptions over SSE, access decisions per field      | Hono, graphql-js, Zod       |
-| [`realtime-chat`](./realtime-chat)   | WebSocket gateways on the HTTP server: rooms, single-use tickets for browsers, guards, a raw binary price ticker        | `node:http`, `ws`, Zod      |
-| [`microservice`](./microservice)     | HTTP and messaging in one service: retries, dead letters, tracing from the request to the consumer                      | Hono, RabbitMQ or in memory |
-| [`worker`](./worker)                 | Message consumers without HTTP: a request scope per message, an async factory, draining on shutdown                     | RabbitMQ or in memory       |
-| [`monorepo`](./monorepo)             | Two services sharing a provider library, one of them overriding its providers; the compiled-library flow                | Express, messaging          |
+| Example                                | What it shows                                                                                                           | Stack                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| [`rest-api`](./rest-api)               | The reference HTTP service: Drizzle on PostgreSQL behind a repository interface, API keys, uploads and downloads        | Fastify, Drizzle, PGlite                 |
+| [`secure-api`](./secure-api)           | Security end to end, the source of the security guide: JWT, API keys, cookie sessions, CSRF, rate limiting, webhooks    | `node:http`, `jose`                      |
+| [`storefront-api`](./storefront-api)   | An OpenAPI 3.1 document generated from the code, committed, served with Scalar and checked; a typed client              | Hono, Zod, Valibot                       |
+| [`uptime-monitor`](./uptime-monitor)   | Scheduled and dynamic jobs, one runner across instances, live results over Server-Sent Events, tests on a virtual clock | Hono, PGlite                             |
+| [`product-catalog`](./product-catalog) | Methods cached in Redis, evictions that every instance sees, an update during a slow read, Redis going down             | `node:http`, Redis, PostgreSQL or PGlite |
+| [`graphql-api`](./graphql-api)         | A GraphQL schema derived from the types and committed, loaders, subscriptions over SSE, access decisions per field      | Hono, graphql-js, Zod                    |
+| [`realtime-chat`](./realtime-chat)     | WebSocket gateways on the HTTP server: rooms, single-use tickets for browsers, guards, a raw binary price ticker        | `node:http`, `ws`, Zod                   |
+| [`microservice`](./microservice)       | HTTP and messaging in one service: retries, dead letters, tracing from the request to the consumer                      | Hono, RabbitMQ or in memory              |
+| [`worker`](./worker)                   | Message consumers without HTTP: a request scope per message, an async factory, draining on shutdown                     | RabbitMQ or in memory                    |
+| [`monorepo`](./monorepo)               | Two services sharing a provider library, one of them overriding its providers; the compiled-library flow                | Express, messaging                       |
 
 Each example has its own README: what it demonstrates, its endpoints with `curl` commands, its
 configuration variables and its tests. The [examples page](../docs/examples.md) of the documentation

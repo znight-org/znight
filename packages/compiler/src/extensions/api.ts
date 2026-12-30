@@ -579,6 +579,11 @@ export type ShapeTarget =
   /** A type argument of a decorator call: `@ApiResponse<Book[]>(200)` → `{ decorator, typeArgument: 0 }`. */
   | { readonly decorator: DecoratorInfo; readonly typeArgument: number }
   /**
+   * A type argument of the call that initialises a constant ({@link DefinitionInfo}):
+   * `createCache<[id: string], User>(...)` → `{ definition, typeArgument: 1 }`.
+   */
+  | { readonly definition: DefinitionInfo; readonly typeArgument: number }
+  /**
    * A resolved {@link TypeInfo} (e.g. stored by another extension). Less precise than an annotation:
    * aliases are already expanded (no `named` alias, no schema alias) and object literal types are opaque.
    */

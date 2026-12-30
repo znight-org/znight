@@ -42,6 +42,8 @@ export interface CacheUse {
   readonly options?: Readonly<Record<string, StaticValue>>
   /** `undefined`: the whole cache (`{ all: true }`). */
   readonly key?: readonly KeyElement[]
+  /** Fingerprint of the type of the values, when it can be read. */
+  readonly fingerprint?: string
   /** The function that reads the key can be typed with `Parameters<Class['method']>`. */
   readonly typed: boolean
   /** Location of the decorator. */

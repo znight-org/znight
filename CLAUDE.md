@@ -67,7 +67,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 | `@znight/graphql`       | Code-first GraphQL (schema derived from TypeScript types, RFC 0005) or schema-first (SDL files, resolvers checked, RFC 0007), loaders, guards, HTTP and SSE; built-in executor, `/yoga` and `/apollo` drivers (RFC 0009) |
 | `@znight/events`        | In-process application events: `@OnEvent` listeners wired at build time, `EventPublisher`, inline or detached dispatch (RFC 0011)                                                                                        |
 | `@znight/websocket`     | WebSocket gateways on the HTTP server (RFC 0003): handshakes through the HTTP pipeline, validated events, replies, rooms, backpressure; `/ws`, `/bun`                                                                    |
-| `@znight/cache`         | Method caching (RFC 0017): typed `createCache()` constants, `@Cacheable`, `@CacheEvict`, keys checked at build time, `CacheManager`, memory store; `/testing`                                                            |
+| `@znight/cache`         | Method caching (RFC 0017): typed `createCache()` constants, `@Cacheable`, `@CacheEvict`, keys checked at build time, `CacheManager`, memory store; `/redis`, `/testing`                                                  |
 | `@znight/config`        | Typed config classes loaded from env, `.env`, JSON/YAML, Vault, AWS, GCP, Azure and OCI secret managers                                                                                                                  |
 | `@znight/observability` | Pino logger, Prometheus metrics (prom-client), OpenTelemetry tracing, `@Logged`, `@Traced`, `@Metric`                                                                                                                    |
 | `@znight/cloudflare`    | Cloudflare Workers (RFC 0016): `createWorker(app)` (requests and Cron Triggers), `CloudflarePlugin` and the injectable `WorkerContext` (bindings, `waitUntil()`); no compiler extension                                  |
@@ -90,7 +90,7 @@ Respect them; do not reopen them in passing.
   `trustProxy`. JWT, API keys, rate limiting, CSRF and the like are recipes in
   `docs/guide/security.md`, compiled and tested in `examples/secure-api`.
 - **Caching** (RFC 0017): `@znight/cache` caches the results of provider methods, never HTTP responses. No `@CachePut`,
-  no conditions in decorators, no synchronous methods: `CacheManager` covers the rest. Redis is its next milestone.
+  no conditions in decorators, no synchronous methods: `CacheManager` covers the rest. Tags, stale values and two levels: only on demand.
 - **Data layer**: Znight deliberately leaves the ORM choice to developers. For SQL, Drizzle is
   strongly recommended: `examples/rest-api` shows Drizzle on PGlite, provided through
   `@Factory`/`@Provides` (guide: `docs/guide/data-access.md`). SQL helper decorators or annotations
@@ -103,7 +103,7 @@ Respect them; do not reopen them in passing.
 ### Roadmap
 
 The roadmap page is [`docs/roadmap.md`](docs/roadmap.md): what is planned without a date
-(the Redis store of `@znight/cache`, RFC 0017, the Service Bus sessions of RFC 0014 and the Cron Trigger check of RFC
+(the Service Bus sessions of RFC 0014 and the Cron Trigger check of RFC
 0016), what is considered, what is not planned, then what each release brought. RFC statuses live in
 [`rfcs/README.md`](rfcs/README.md). There is no TODO list in this file: read the roadmap, the RFCs
 and the GitHub issues before starting a feature, and keep the roadmap page up to date when a
@@ -144,7 +144,8 @@ examples/                runnable applications with their tests: rest-api, micro
                          secure-api, storefront-api, uptime-monitor, monorepo (packages/shared,
                          services/users-api, services/notifications-worker)
                          graphql-api (code-first GraphQL on Hono, SSE subscriptions, schema.graphql),
-                         realtime-chat (WebSocket gateways on node:http, tickets, a raw binary feed)
+                         realtime-chat (WebSocket gateways on node:http, tickets, a raw binary feed),
+                         product-catalog (methods cached in Redis, two instances)
 benchmarks/              performance benchmarks, run by hand (not in CI): apps/ (znight, nestjs,
                          hand-wired baseline, and their GraphQL counterparts), src/ (runner, report),
                          results/results.json; they feed docs/benchmarks.md, the home page and the
@@ -316,7 +317,7 @@ Affects, Decision) and a row in `rfcs/README.md`. Implement it only once it is a
 | `bun run test:coverage`          | The same with coverage                                                                 |
 | `bun run test:examples`          | The `test` script of every example                                                     |
 | `bun run test:e2e`               | Build, then the examples, the golden test and the CLI end-to-end test with their flags |
-| `bun run test:integration`       | Messaging drivers against real brokers (Docker required)                               |
+| `bun run test:integration`       | Messaging drivers and Redis cache store against real servers (Docker required)         |
 | `bun run typecheck`              | `tsc --noEmit` for every workspace (sources and tests), `tests/` and `scripts/release` |
 | `bun run check`                  | Biome lint + format check (`check:fix` to fix, `lint`, `format`)                       |
 | `bun run docs:dev`               | Documentation site in development mode                                                 |
@@ -407,4 +408,5 @@ and docs updated with the code.
   shared provider library and two services).
   `graphql-api` (Hono, `@znight/graphql`, loaders, SSE subscriptions: the source of the GraphQL guide),
   `realtime-chat` (`node:http`, `@znight/websocket`, rooms, tickets, guards, a raw binary feed: the
-  tested source of the WebSockets guide).
+  tested source of the WebSockets guide),
+  `product-catalog` (`node:http`, `@znight/cache` on Redis, PostgreSQL or PGlite, two instances).

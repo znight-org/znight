@@ -10,7 +10,8 @@
  *   that fails is ignored, an eviction that fails is logged and reported.
  */
 import type { CacheCallOutcome, CacheOperation, Container, CoreLogger, Hooks } from '@znight/core'
-import type { CacheRef } from './cache.ts'
+import type { CacheCodec, CacheRef } from './cache.ts'
+import type { CacheMetadata } from './metadata.ts'
 import type { ResolvedCacheOptions } from './options.ts'
 import type { CacheRead, CacheStore } from './store.ts'
 
@@ -18,6 +19,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { ttlOf } from './cache.ts'
 import { CacheTimeoutError, invalidCache } from './errors.ts'
+import { jsonCodec } from './json.ts'
 import { encodeKey } from './key.ts'
 import { EVICTION_MEMORY_MS } from './store.ts'
 
@@ -39,13 +41,19 @@ interface Flight {
 
 /** A cache of the application, with the options of the plugin applied. */
 interface CacheState {
-  readonly ref: CacheRef
   readonly name: string
   readonly keyPrefix: string
   readonly groups: readonly string[]
   readonly ttlMs: number
   readonly enabled: boolean
   readonly nullish: boolean
+  /** How a store that keeps strings gets the values. */
+  readonly codec: CacheCodec
+  /**
+   * Starts the text of the values: the fingerprint of their type. An entry written by another version of
+   * the application, in which the type was different, is a miss.
+   */
+  readonly signature: string
   readonly flights: Map<string, Flight>
   /** A value could not be encoded or decoded: said once. */
   codecFailed: boolean
@@ -66,6 +74,9 @@ const LOADS = new AsyncLocalStorage<LoadContext>()
 /** A store that fails again within this time is still in the same outage: one warning for both. */
 const OUTAGE_QUIET_MS = 10_000
 
+/** Shortest time given to a store to connect when the application starts. */
+const OPEN_TIMEOUT_MS = 2_000
+
 /** On Cloudflare Workers, awaiting a promise created by another request fails. */
 const SHARES_LOADS: boolean =
   (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent !== 'Cloudflare-Workers'
@@ -76,19 +87,22 @@ export class CacheEngine {
   #stopped: Running | undefined
   #states = new Map<CacheRef, CacheState>()
   #names = new Map<string, CacheRef>()
+  /** Fingerprint of the type of the values, by cache name. */
+  #fingerprints: ReadonlyMap<string, string> = new Map()
   /** Evictions asked before the plugin is bootstrapped (by a provider that starts). */
   #early: (() => Promise<void>)[] = []
   #failing = false
   #lastFailure = 0
 
-  /** Starts serving `caches`; until then the methods run without cache. */
-  async start(host: EngineHost, options: ResolvedCacheOptions, caches: readonly CacheRef[]): Promise<void> {
+  /** Starts serving the caches of `metadata`; until then the methods run without cache. */
+  async start(host: EngineHost, options: ResolvedCacheOptions, metadata: CacheMetadata): Promise<void> {
     this.#stopped = undefined
     this.#failing = false
     this.#states = new Map()
     this.#names = new Map()
-    this.#running = { ...host, store: options.store, options }
-    for (const cache of caches) this.#stateOf(this.#running, cache)
+    this.#fingerprints = new Map(Object.entries(metadata.fingerprints ?? {}))
+    const running: Running = { ...host, store: options.store, options }
+    for (const cache of metadata.caches) this.#stateOf(running, cache)
     for (const name of options.caches.keys()) {
       if (this.#names.has(name)) continue
       throw invalidCache(`CachePlugin.configure(): 'caches' names '${name}', which is not a cache of the application`, [
@@ -97,7 +111,21 @@ export class CacheEngine {
           : `Caches: ${[...this.#names.keys()].sort().join(', ')}`,
       ])
     }
+    await this.#open(running)
+    this.#running = running
     for (const evict of this.#early.splice(0)) await evict()
+  }
+
+  /** Connects the store. A store that cannot be reached does not prevent the application from starting. */
+  async #open(running: Running): Promise<void> {
+    try {
+      const opened = running.store.open?.()
+      if (isThenable(opened)) {
+        await bounded(running, 'open', opened, Math.max(OPEN_TIMEOUT_MS, running.options.timeoutMs))
+      }
+    } catch (error) {
+      this.#failed(running, 'open', error)
+    }
   }
 
   /** The methods run without cache from now on. */
@@ -305,8 +333,10 @@ export class CacheEngine {
   #decoded(running: Running, state: CacheState, read: CacheRead): CacheRead {
     this.#answered(running)
     if (!read.hit || running.store.format === 'reference') return read
+    const text = read.value as string
+    if (!text.startsWith(state.signature)) return { hit: false, token: read.token }
     try {
-      return { ...read, value: state.ref.options.codec?.decode(read.value as string) }
+      return { ...read, value: state.codec.decode(text.slice(state.signature.length)) }
     } catch (error) {
       this.#codecFailed(running, state, 'decode', error)
       return { hit: false, token: read.token }
@@ -318,7 +348,7 @@ export class CacheEngine {
     let stored = value
     if (store.format === 'string') {
       try {
-        stored = state.ref.options.codec?.encode(value)
+        stored = state.signature + state.codec.encode(value)
       } catch (error) {
         this.#codecFailed(running, state, 'encode', error)
         return false
@@ -350,22 +380,18 @@ export class CacheEngine {
     if (this.#names.has(name)) {
       throw invalidCache(`Two caches are named '${name}'`, ['Their entries would mix: rename one of them'])
     }
-    const { store, options } = running
-    if (store.format === 'string' && cache.options.codec === undefined) {
-      throw invalidCache(`The store '${store.name}' keeps strings: the cache '${name}' needs a codec`, [
-        `createCache('${name}', { ttl: ..., codec: { encode, decode } })`,
-      ])
-    }
+    const { options } = running
     const override = options.caches.get(name)
     const group = options.prefix + name
     const state: CacheState = {
-      ref: cache,
       name,
       keyPrefix: `${group}:`,
       groups: Object.freeze([group]),
       ttlMs: override?.ttlMs ?? ttlOf(cache.options.ttl, `The cache '${name}'`),
       enabled: override?.enabled ?? true,
       nullish: cache.options.nullish ?? true,
+      codec: cache.options.codec ?? jsonCodec(),
+      signature: `${this.#fingerprints.get(name) ?? ''}:`,
       flights: new Map(),
       codecFailed: false,
     }
@@ -471,8 +497,12 @@ function emit(
 }
 
 /** Rejects when the store does not answer in time; its late answer is ignored. */
-function bounded<T>(running: Running, operation: string, result: PromiseLike<T>): Promise<T> {
-  const { timeoutMs } = running.options
+function bounded<T>(
+  running: Running,
+  operation: string,
+  result: PromiseLike<T>,
+  timeoutMs: number = running.options.timeoutMs,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new CacheTimeoutError(running.store.name, operation, timeoutMs)), timeoutMs)
     result.then(

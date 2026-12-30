@@ -1,5 +1,5 @@
 ---
-description: What is planned for Znight without a date (a Redis store for the cache, a build-time check of Cron Triggers, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
+description: What is planned for Znight without a date (a build-time check of Cron Triggers, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
 ---
 
 # Roadmap
@@ -11,12 +11,6 @@ package's `CHANGELOG.md` lists every change. Significant features are designed i
 they are implemented.
 
 ## Planned, without a date {#planned}
-
-### Redis for `@znight/cache` {#znight-cache}
-
-[`@znight/cache`](/packages/cache) keeps the results of your methods in the memory of each process. Next, a Redis store,
-so that every instance shares the entries and the evictions, and a codec for the values that JSON loses
-([RFC 0017](../rfcs/0017-cache.md), milestone 2). Until then, you can write a [store of your own](/packages/cache#stores).
 
 ### Cron Triggers checked at build time {#znight-cloudflare}
 
@@ -106,6 +100,13 @@ to your tests.
 - **[Method caching](/guide/caching)**: `@znight/cache` keeps the results of your methods, with keys checked at build
   time ([RFC 0017](../rfcs/0017-cache.md)).
 - **[Compression](/guide/http#compression)**: `HttpPlugin` can send JSON and text with gzip, on every adapter.
+
+0.9.7 shares the cache:
+
+- **[A Redis store](/guide/caching#instances)**: `@znight/cache/redis` gives every instance of your application the same
+  entries, and the same evictions.
+- **[Values that survive](/guide/caching#values)**: dates, maps, sets and `bigint` come back as they were, and an entry written
+  by a previous version of your application is ignored when its type has changed.
 
 ### 0.8: more brokers, more secret stores {#v0-8}
 
@@ -201,4 +202,4 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0014](../rfcs/0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Service Bus sessions planned |
 | [0015](../rfcs/0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                               |
 | [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Milestones 1 and 2 (0.9.4), 3 planned             |
-| [0017](../rfcs/0017-cache.md)                       | Method caching (`@znight/cache`)          | Milestone 1 (0.9.5), 2 planned                    |
+| [0017](../rfcs/0017-cache.md)                       | Method caching (`@znight/cache`)          | Implemented (0.9.5, Redis in 0.9.7)               |

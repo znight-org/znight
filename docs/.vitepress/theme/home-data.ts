@@ -114,7 +114,7 @@ export const PACKAGES: readonly HomePackage[] = [
   {
     name: 'cache',
     text: 'Results of methods kept in typed caches, their keys checked at build time',
-    tags: ['@Cacheable · @CacheEvict', 'memory store'],
+    tags: ['@Cacheable · @CacheEvict', 'memory · Redis'],
     icon: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.66 3.58 3 8 3s8-1.34 8-3v-13"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>',
   },
   {

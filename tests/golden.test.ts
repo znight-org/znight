@@ -29,6 +29,7 @@ function exampleRoots(): string[] {
     'examples/microservice',
     'examples/worker',
     'examples/graphql-api',
+    'examples/product-catalog',
     'examples/realtime-chat',
   ]
   const services = join(REPO, 'examples/monorepo/services')

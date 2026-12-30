@@ -2,15 +2,8 @@
  * The caches of the scanned files: every top-level `const X = createCache<K, V>(name, options)`.
  * Read once per compile; {@link checkDefinitions} reports what is wrong with them (ZNIGHT090).
  */
-import type {
-  AnalyzeContext,
-  ArgInfo,
-  DefinitionInfo,
-  Location,
-  StaticValue,
-  TypeInfo,
-  ValidateContext,
-} from '@znight/compiler'
+import type { AnalyzeContext, ArgInfo, DefinitionInfo, Location, StaticValue, ValidateContext } from '@znight/compiler'
+import type { ShapeContext, TupleView, View } from './shapes.ts'
 
 import { checkDuration } from '@znight/core'
 
@@ -27,10 +20,16 @@ export interface CacheDefinition {
   /** `undefined` when it is not static, or invalid. */
   readonly name: string | undefined
   readonly nameLocation: Location
-  /** `K`, a tuple, when it is written. */
-  readonly key: TypeInfo | undefined
-  /** `V`, when it is written. */
-  readonly value: TypeInfo | undefined
+}
+
+/** `K`, when it is written and can be read as a tuple. */
+export function keyOf({ info }: CacheDefinition, ctx: ShapeContext): TupleView | undefined {
+  return info.typeArgs[0] === undefined ? undefined : tupleOf({ definition: info, typeArgument: 0 }, ctx)
+}
+
+/** `V`, when it is written. */
+export function valuesOf({ info }: CacheDefinition, ctx: ShapeContext): View | undefined {
+  return info.typeArgs[1] === undefined ? undefined : viewOf({ definition: info, typeArgument: 1 }, ctx)
 }
 
 const DEFINITIONS = new WeakMap<readonly DefinitionInfo[], ReadonlyMap<string, CacheDefinition>>()
@@ -49,7 +48,7 @@ export function definitions(ctx: Pick<Context, 'definitionsOf'>): ReadonlyMap<st
 function read(info: DefinitionInfo): CacheDefinition {
   const arg = info.args[0]
   const name = arg?.evaluated === true && nameProblem(arg.value) === undefined ? (arg.value as string) : undefined
-  return { info, name, nameLocation: arg?.location ?? info.call, key: info.typeArgs[0], value: info.typeArgs[1] }
+  return { info, name, nameLocation: arg?.location ?? info.call }
 }
 
 /** Checks the declarations. The names are compared in `validate`, with those of the methods. */
@@ -148,8 +147,9 @@ export function checkOptions(
   return valid
 }
 
-function checkTypes({ info, key, value }: CacheDefinition, ctx: Context): void {
-  const tuple = tupleOf(key, ctx)
+function checkTypes(definition: CacheDefinition, ctx: Context): void {
+  const { info } = definition
+  const tuple = keyOf(definition, ctx)
   const elements = tuple === undefined ? [] : [...tuple.items, ...(tuple.rest === undefined ? [] : [tuple.rest])]
   for (const [index, element] of elements.entries()) {
     const problem = keyProblem(element, ctx)
@@ -158,8 +158,9 @@ function checkTypes({ info, key, value }: CacheDefinition, ctx: Context): void {
       KEY_HINT,
     ])
   }
-  if (value === undefined || hasCodec(info)) return
-  const problem = valueProblem(viewOf({ type: value }, ctx), ctx)
+  const values = valuesOf(definition, ctx)
+  if (values === undefined || hasCodec(info)) return
+  const problem = valueProblem(values, ctx)
   if (problem !== undefined) report(ctx, info.location, lostValue(`The cache ${info.name}`, problem), VALUE_HINTS)
 }
 

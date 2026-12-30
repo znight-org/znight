@@ -12,12 +12,17 @@ bun add -d @znight/compiler vite
 # npm
 npm install @znight/core @znight/cache
 npm install -D @znight/compiler vite
+
+# for the Redis store
+npm install ioredis
 ```
 
-Runs on Node.js >= 24 and Bun >= 1.3 (ESM only), with no third-party dependency.
+Runs on Node.js >= 24 and Bun >= 1.3 (ESM only). `ioredis` 5.4 or later is an optional peer dependency, for
+`@znight/cache/redis` only.
 
-**Guide:** [Caching](../../docs/guide/caching.md) (keys, evictions after a commit, settings, tests).
+**Guide:** [Caching](../../docs/guide/caching.md) (keys, evictions after a commit, several instances, settings, tests).
 **Reference:** [`@znight/cache`](../../docs/packages/cache.md).
+**Example:** [`product-catalog`](../../examples/product-catalog), two instances that share their cache.
 
 ## Usage
 
@@ -63,12 +68,20 @@ const app = await createApplication({ plugins: [CachePlugin.configure()] })
 await app.start()
 ```
 
+The entries live in the memory of the process. To share them, and the evictions, between several instances:
+
+```ts
+import { redisCacheStore } from '@znight/cache/redis'
+
+CachePlugin.configure({ store: redisCacheStore({ url: 'redis://localhost:6379' }), prefix: 'shop:' })
+```
+
 ## What it guarantees
 
 - **One load per key and process.** Concurrent callers of a missing entry share one run of the method (not on Cloudflare
   Workers, where a promise belongs to one request).
-- **Evictions that hold.** A load that started before an eviction is never stored, and a call that starts after it in the
-  same process runs the method again.
+- **Evictions that hold.** A load that started before an eviction is never stored, even when both run in different instances
+  with the Redis store. A call that starts after the eviction in the same process runs the method again.
 - **No request in the cache.** A load runs in a request scope of its own (`container.runInScope()`): a request-scoped
   provider is a new instance, and `Lazy<HttpContext>` throws ZNIGHT013. `@Cacheable` on a class that lives in a request is a
   build error.
@@ -86,8 +99,9 @@ await app.start()
 | `CachePlugin.configure({ store?, prefix?, timeout?, caches? })`     | The plugin; the options may be a function of the container                               |
 | `CacheManager`                                                      | Injectable: `get`, `getOrLoad`, `set`, `evict`, `clear`                                  |
 | `memoryCacheStore({ maxEntries? })`                                 | The default store: 1 000 entries per cache, in the memory of the process                 |
+| `redisCacheStore({ url?, redisOptions? } \| { client })` (`/redis`) | The store shared by every instance, on Redis, Valkey or a Redis Cluster                  |
 | `CacheStore`, `CacheRead`, `CacheWrite`, `EVICTION_MEMORY_MS`       | The contract of a store                                                                  |
-| `CacheCodec`                                                        | `{ encode, decode }`, for the stores that keep text                                      |
+| `jsonCodec()`, `CacheCodec`                                         | How the stores that keep text write the values: `{ encode, decode }`                     |
 | `CacheTimeoutError`                                                 | The error of a store that did not answer in time (in the logs, never thrown to a caller) |
 | `cacheStoreScenarios` (`@znight/cache/testing`)                     | The conformance scenarios of a store                                                     |
 
@@ -101,7 +115,9 @@ the key was written or evicted, or its group invalidated, since that read, even 
 must remember an eviction for one minute (`EVICTION_MEMORY_MS`): the value of a longer load is never written.
 
 A store that keeps the values themselves has the format `'reference'`, and answers synchronously if it can. One that keeps
-text has the format `'string'`, and gets what the `codec` of the cache returns.
+text has the format `'string'`, and gets what the `codec` of the cache returns, after the fingerprint of the type of the values.
+`open()` connects the store when the application starts: it is called again if the store is used by another application after
+`close()`, and the application starts even if it fails.
 
 ```ts
 import { cacheStoreScenarios } from '@znight/cache/testing'
@@ -129,8 +145,16 @@ for (const scenario of cacheStoreScenarios) {
   { ['cache']: UserById }
   ```
 
-- It generates `metadata.extensions.cache`, absent without cache: `{ caches: [UserById] }`, the exported `createCache()`
-  constants and the caches of `@Cacheable({ ttl })`, sorted by name.
+- It generates `metadata.extensions.cache`, absent without cache:
+
+  ```ts
+  { ['caches']: [UserById], ['fingerprints']: { ['users.by-id']: 'x4Qz0c1dVb' } }
+  ```
+
+  - `caches`: the exported `createCache()` constants and the caches of `@Cacheable({ ttl })`, sorted by name.
+  - `fingerprints`: by cache name, 60 bits of the SHA-256 of the structure of the values. A type that cannot be read has none, and
+    the property is absent when no cache has one. A store that keeps text gets `<fingerprint>:<text of the codec>`, and an entry
+    with another fingerprint is a miss.
 - The generated code calls `createCache()`, for the caches of `@Cacheable({ ttl })`:
   `const BookService$bestSellers = createCache('BookService.bestSellers', { ['ttl']: '10m' })`.
 - Diagnostics: ZNIGHT005 (from the core) and ZNIGHT090. Specification: §9.11 of
@@ -139,8 +163,9 @@ for (const scenario of cacheStoreScenarios) {
 ## Limitations
 
 - Async methods only.
-- The memory store belongs to one process: an eviction does not reach the other instances. A Redis store is the next
-  milestone of [RFC 0017](../../rfcs/0017-cache.md).
+- The memory store belongs to one process: an eviction does not reach the other instances.
+- In Redis, an entry that lives less than one minute ends with the clock of the instance that reads it.
+- A fingerprint does not see a change of `codec`: change the name of the cache too.
 - A destructured parameter cannot be named in `key`.
 - The caches of a compiled library, and those that are not exported, are unknown to the `caches` option when only
   `CacheManager` uses them.

@@ -39,7 +39,10 @@ export interface CacheWrite {
 export interface CacheStore {
   /** Names the store in logs. */
   readonly name: string
-  /** `'reference'`: keeps the values themselves. `'string'`: gets them encoded by the codec of the cache. */
+  /**
+   * `'reference'`: keeps the values themselves. `'string'`: gets text, written by the codec of the cache
+   * and preceded by the fingerprint of its type.
+   */
   readonly format: 'reference' | 'string'
   /** `groups`: what can be invalidated together with the entry. Today the cache itself, alone. */
   read(key: string, groups: readonly string[]): CacheRead | Promise<CacheRead>
@@ -48,7 +51,12 @@ export interface CacheStore {
   evict(key: string, groups: readonly string[]): void | Promise<void>
   /** Makes every entry of a group a miss. */
   invalidate(group: string): void | Promise<void>
-  /** Called when the application is disposed. */
+  /**
+   * Called when the application starts, before the other methods, to connect. A failure does not stop the
+   * application, which starts without the store: it may connect later. Does nothing on an open store.
+   */
+  open?(): void | Promise<void>
+  /** Called when the application is disposed. The store may be opened again. */
   close?(): void | Promise<void>
 }
 

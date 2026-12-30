@@ -13,20 +13,21 @@ import type {
   ParameterInfo,
   StaticPrimitive,
   StaticValue,
+  TypeInfo,
 } from '@znight/compiler'
 import type { CacheData, CacheUse, KeyElement, KeyStep } from './data.ts'
 import type { CacheDefinition } from './definitions.ts'
 import type { View } from './shapes.ts'
 
 import { CACHE_OPTION_KEYS, Ids, INVALID_CACHE } from './constants.ts'
-import { checkOptions, definitions, KEY_HINT, lostValue, VALUE_HINTS } from './definitions.ts'
+import { checkOptions, definitions, KEY_HINT, keyOf, lostValue, VALUE_HINTS, valuesOf } from './definitions.ts'
+import { fingerprintOf } from './fingerprint.ts'
 import {
   describeShape,
   keyProblem,
   mismatch,
   propertyNamesOf,
   stepInto,
-  tupleOf,
   valueProblem,
   viewOf,
   withUndefined,
@@ -92,6 +93,8 @@ function readUse(
   const plan = declared.all ? undefined : readKey(method, declared, reporter, ctx)
   if (reporter.failed) return undefined
   const { cache, definition, options } = declared
+  const values = options === undefined ? definition && valuesOf(definition, ctx) : viewOf({ returnOf: method }, ctx)
+  const fingerprint = values && fingerprintOf(values)
   return {
     kind: 'use',
     cls,
@@ -102,6 +105,7 @@ function readUse(
     ...(definition?.name === undefined ? {} : { name: definition.name }),
     ...(options === undefined ? {} : { options }),
     ...(plan === undefined ? {} : { key: plan.elements }),
+    ...(fingerprint === undefined ? {} : { fingerprint }),
     typed: plan !== undefined && plan.typed && method.typeParameters.length === 0 && !isOverloaded(cls, method),
     location: decorator.location,
   }
@@ -451,7 +455,7 @@ function compareWithCache(
   reporter: Reporter,
   ctx: Context,
 ): void {
-  const tuple = tupleOf(definition?.key, ctx)
+  const tuple = definition && keyOf(definition, ctx)
   if (definition === undefined || tuple === undefined) return
   const { items, minItems, rest } = tuple
   const cache = definition.info.name
@@ -460,7 +464,7 @@ function compareWithCache(
     reporter.fail(
       propertyLocation(ctx.project, arg, 'key'),
       `'key' has ${paths.length} path${paths.length === 1 ? '' : 's'}, and the key of ${cache} has ${rest === undefined ? expected : `at least ${minItems}`} element${expected === '1' ? '' : 's'}`,
-      [`${cache} is a cache with the key ${ctx.types.format(definition.key as NonNullable<typeof definition.key>)}`],
+      [`${cache} is a cache with the key ${ctx.types.format(definition.info.typeArgs[0] as TypeInfo)}`],
     )
     return
   }

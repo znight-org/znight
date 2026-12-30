@@ -34,7 +34,7 @@
     "test:coverage": "bun test --conditions=@znight/source --coverage ./packages ./docs ./tests",
     "test:examples": "bun run --filter './examples/**' test",
     "test:e2e": "bun run build && ZNIGHT_E2E=1 bun run test:examples && ZNIGHT_E2E=1 bun test --conditions=@znight/source --timeout 300000 ./tests && ZNIGHT_CLI_E2E=1 bun test --conditions=@znight/source --timeout 300000 ./packages/cli/test/e2e.test.ts",
-    "test:integration": "ZNIGHT_INTEGRATION=1 bun test --conditions=@znight/source --timeout 180000 ./packages/messaging/test/integration",
+    "test:integration": "ZNIGHT_INTEGRATION=1 bun test --conditions=@znight/source --timeout 180000 ./packages/messaging/test/integration ./packages/cache/test/integration",
     "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p tests && tsc --noEmit -p scripts/release",
     "check": "biome check --diagnostic-level=error",
     "check:fix": "biome check --write",

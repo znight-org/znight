@@ -1324,7 +1324,8 @@ interface InterceptorUse {
   once serialised as JSON, computed from declarations (sources and `.d.ts` alike, no type checker)
   for schema generators such as `@znight/openapi`.
   - Targets: `{ returnOf: MethodInfo }` (a top-level `Promise<T>` unwrapped), `{ parameter }`,
-    `{ property }`, `{ decorator, typeArgument }` (a type argument of a decorator call) and
+    `{ property }`, `{ decorator, typeArgument }` (a type argument of a decorator call),
+    `{ definition, typeArgument }` (a type argument of the call of a `DefinitionInfo`) and
     `{ type: TypeInfo }` (aliases already expanded: less precise).
   - `Shape`: keywords (`string`, `number`, `boolean`, `null`, `undefined`, `unknown`, `never`,
     `date`, `bigint`, `binary`, `url`), `literal`, `array`, `tuple`, `object` (`properties` with
@@ -1447,7 +1448,7 @@ Manifests of the `@znight/*` packages:
 `@znight/openapi` (`/compiler`, `/emit`, `/vite`, `/testing`; RFC 0002), `@znight/schedule`
 (`/compiler`, `/testing`; RFC 0004), `@znight/graphql` (`/compiler`, `/testing`, `/yoga`,
 `/apollo`; RFCs 0005, 0009), `@znight/events` (`/compiler`, `/testing`; RFC 0011), `@znight/websocket` (`/ws`, `/bun`,
-`/testing`, `/compiler`; RFC 0003), `@znight/cache` (`/compiler`, `/testing`; RFC 0017); `@znight/compiler` has `/bun` (the preload), the CLI the `znight`
+`/testing`, `/compiler`; RFC 0003), `@znight/cache` (`/redis`, `/compiler`, `/testing`; RFC 0017); `@znight/compiler` has `/bun` (the preload), the CLI the `znight`
 bin and `/orphan-guard`.
 
 ## 8. Core runtime (`@znight/core`)
@@ -4223,9 +4224,14 @@ interceptors: {
   when `Parameters<...>` cannot name the method (generic or overloaded method, generic class).
 - `@Cacheable({ ttl })` generates a constant of the module, `createCache('<Class>.<method>', ...)`, where
   the class is the provider: two subclasses of a cached base class have two caches.
-- `metadata.extensions.cache` is `{ caches: CacheRef[] }`: the exported `createCache()` constants and
-  the caches above, sorted by name. It is absent without cache, so an application that has none
-  generates the same module as before.
+- `metadata.extensions.cache` is `{ caches: CacheRef[], fingerprints?: { [name]: string } }`. `caches` has
+  the exported `createCache()` constants and the caches above, sorted by name. The section is absent
+  without cache, so an application that has none generates the same module as before.
+- `fingerprints` identifies the type of the values of each cache: `V`, or the return type of the method
+  for a cache of its own. It MUST depend on the structure of the type only, neither on the names of the
+  types nor on the order of the properties, and be absent for a type that cannot be read (no
+  annotation, `any`, `unknown`, a type parameter). **Impl.** 10 characters (base64url) of the SHA-256 of a
+  text made from the type shape. A part of the type that is opaque counts by its source text.
 
 **Validation** (ZNIGHT090, §4.8). The types of the decorators refuse a method whose parameters or result
 do not agree with the cache; the extension checks what types cannot say, through type shapes with
@@ -4240,8 +4246,10 @@ metadata: they are registered at the first use, and `caches` overrides cannot na
 (`'500ms'`, at most 10 s) and `caches`, `{ [name]: { ttl?, enabled? } }`):
 
 - `register` supplies `CacheManager` and both interceptors. `onBootstrap` validates the options and
-  registers the caches. Before it, a cached method runs without cache, and an eviction is kept, then done
-  in `onBootstrap`. `onDispose` closes the store; the methods then run without cache.
+  registers the caches, then opens the store: `onBootstrap` waits for `open()`, at most two seconds, or
+  `timeout` if it is longer. An application MUST start when the store does not open. Before, a cached
+  method runs without cache, and an eviction is kept, then done in `onBootstrap`. `onDispose` closes the
+  store; the methods then run without cache.
 - **Keys.** An element is a string, a number, a boolean, a bigint, a `Date`, `null`, `undefined`, or an
   array or a plain object of them; anything else is ZNIGHT090. The encoding keeps types apart, sorts the
   properties of objects, and leaves out `undefined` properties and trailing `undefined` elements. Above 200
@@ -4258,13 +4266,25 @@ metadata: they are registered at the first use, and `caches` overrides cannot na
 - **Store contract.** `read(key, groups)` returns `{ hit, value?, token }`; `write(key, { value, ttlMs,
   token, groups })` MUST be refused (`false`) when the key was written or evicted, or one of its groups
   invalidated, since the read that gave the token, even if that eviction removed nothing; `evict(key,
-  groups)`; `invalidate(group)` makes every entry of a group a miss; `close?()`. Results may be
-  synchronous. A store MUST remember an eviction for `EVICTION_MEMORY_MS` (one minute); the engine never
-  writes the value of a longer load. `format` is `'reference'` (the values themselves) or `'string'` (the
-  text of the codec; a cache without `codec` is then ZNIGHT090 at boot). `@znight/cache/testing` exports
-  `cacheStoreScenarios`, the conformance suite of a store.
+  groups)`; `invalidate(group)` makes every entry of a group a miss; `open?()`; `close?()`. A store that
+  was closed may be opened again. Results may be synchronous. A store MUST remember an eviction for
+  `EVICTION_MEMORY_MS` (one minute); the engine never writes the value of a longer load. `format` is `'reference'` (the values themselves) or `'string'` (text:
+  `<fingerprint>:<text of the codec>`, the fingerprint being empty when the cache has none).
+  `@znight/cache/testing` exports `cacheStoreScenarios`, the conformance suite of a store.
+- **Values as text (normative).** An entry whose fingerprint is not the one of the running application is
+  a miss. `jsonCodec()`, the default `codec`, writes plain data as JSON, and also gives back `Date`,
+  `bigint`, `Map`, `Set`, binary data, `undefined`, `NaN` and the infinities. It throws on a function, a
+  symbol and an instance of a class with methods. A codec that throws makes the operation a miss or a
+  write that is not done, with one warning per cache.
 - `memoryCacheStore({ maxEntries? })` keeps references, `maxEntries` (1 000) per cache, the least
   recently used leaving first. It belongs to one process: an eviction does not reach another instance.
+- `redisCacheStore({ url?, redisOptions? } | { client })` (`@znight/cache/redis`, optional peer `ioredis`)
+  shares the entries. It opens a connection of its own, also from the settings of a `client`, which it
+  neither uses nor closes. A command MUST NOT wait for a connection nor be sent again after one: the
+  operation fails at once while Redis is not connected. **Impl.** An entry is one key,
+  `<prefix><name>:<key>`: a random id, its end, the stamp of its cache and the text. A script writes only if
+  the id is still the one of the token; an eviction leaves another id without value for one minute; the
+  stamp is the key `<prefix><name>#`. Each command has one key, so a Redis Cluster works.
 - **Failures (normative).** A store that throws, rejects or exceeds `timeout` never makes a method
   fail: a read is a miss that writes nothing, a failed write is ignored, and a failed eviction is
   logged at `error` and sent to `error:report` (source `cache`), since the old value stays until its time

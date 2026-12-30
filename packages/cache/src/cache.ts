@@ -26,7 +26,10 @@ export interface CacheOptions<V = unknown> {
    * database. A method that creates the row evicts the key.
    */
   readonly nullish?: boolean
-  /** How a store that keeps strings writes the values. The memory store keeps the values themselves. */
+  /**
+   * How a store that keeps strings writes the values. Default: `jsonCodec()`. The memory store keeps the
+   * values themselves.
+   */
   readonly codec?: CacheCodec<V>
 }
 

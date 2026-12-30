@@ -1,5 +1,6 @@
 import type { Plugin, PluginContext, PluginOptions } from '@znight/core'
 import type { CacheRef } from './cache.ts'
+import type { CacheMetadata } from './metadata.ts'
 import type { CachePluginOptions } from './options.ts'
 import type { CacheStore } from './store.ts'
 
@@ -32,7 +33,7 @@ export interface CachePluginInstance extends Plugin {
  * ```
  *
  * - `register`: provides `CacheManager` and the interceptors of `@Cacheable` and `@CacheEvict`;
- * - `onBootstrap`: checks the options and the caches (ZNIGHT090). Until then, the methods called by
+ * - `onBootstrap`: checks the options and the caches (ZNIGHT090), and opens the store. Until then, the methods called by
  *   the constructors and the factories run without cache, and what they evict is evicted here;
  * - `onDispose`: closes the store.
  *
@@ -75,8 +76,9 @@ class CachePluginImpl implements CachePluginInstance {
   async onBootstrap(ctx: PluginContext): Promise<void> {
     const options = resolveCacheOptions(resolveOptions(this.#options, ctx.container))
     this.#store = options.store
-    const caches = cachesOf(ctx.metadata.extensions?.cache)
-    await this.#engine.start({ container: ctx.container, hooks: ctx.hooks, logger: ctx.logger }, options, caches)
+    const metadata = metadataOf(ctx.metadata.extensions?.cache)
+    const { caches } = metadata
+    await this.#engine.start({ container: ctx.container, hooks: ctx.hooks, logger: ctx.logger }, options, metadata)
     if (caches.length > 0) {
       ctx.logger.debug(`Cache: ${caches.length} cache(s) in the store '${options.store.name}'`, {
         caches: caches.map(cache => cache.name),
@@ -93,16 +95,16 @@ class CachePluginImpl implements CachePluginInstance {
   }
 }
 
-/** The caches of the metadata, which can be hand-written. */
-function cachesOf(section: unknown): readonly CacheRef[] {
-  if (section === undefined) return []
-  const caches = (section as { readonly caches?: unknown } | null)?.caches
-  if (!Array.isArray(caches)) {
+/** The section of the metadata, which can be hand-written. */
+function metadataOf(section: unknown): CacheMetadata {
+  if (section === undefined) return { caches: [] }
+  const metadata = section as Partial<CacheMetadata> | null
+  if (!Array.isArray(metadata?.caches)) {
     throw invalidCache('Malformed metadata.extensions.cache: expected { caches: [...] }', [
       'Generate the application again: @znight/cache and @znight/compiler must have the same version',
     ])
   }
-  return caches as readonly CacheRef[]
+  return metadata as CacheMetadata
 }
 
 class CacheManagerImpl extends CacheManager {

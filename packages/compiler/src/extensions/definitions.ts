@@ -10,6 +10,7 @@ import type { Expression, TSType, VariableDeclarator } from 'oxc-parser'
 import type { Project, ScopeRef, TypeInfo } from '../project/index.ts'
 import type { DefinitionInfo } from './api.ts'
 
+import { recordAnnotation } from '../analysis/annotations.ts'
 import { evaluateArguments } from '../analysis/arguments.ts'
 import { isEntityName } from '../analysis/decorators.ts'
 import { docAt } from '../analysis/jsdoc.ts'
@@ -59,7 +60,7 @@ export class DefinitionIndex {
           const typeArgNodes = call.typeArguments?.params ?? []
           const typeArgs: TypeInfo[] = typeArgNodes.map(node => project.resolveType(scope, node))
           const typeArgIdentities = typeArgNodes.map(node => referenceIdentity(project, scope, node))
-          found.push({
+          const info: DefinitionInfo = {
             identity: identity.identity,
             name: declaration.name,
             displayName: identity.displayName,
@@ -71,7 +72,11 @@ export class DefinitionIndex {
             typeArgIdentities,
             doc: docAt(file, declarator.start),
             exported: route.ok && !route.route.typeOnly,
-          })
+          }
+          if (typeArgNodes.length > 0) {
+            recordAnnotation(info, { scope, typeParameters: [], nodes: typeArgNodes, bindings: EMPTY_BINDINGS })
+          }
+          found.push(info)
         }
       }
     }
@@ -94,6 +99,8 @@ function referenceIdentity(project: Project, scope: ScopeRef, node: TSType): str
 const VALUE_ARGUMENTS = { params: [], rest: 'value' } as const
 
 const IGNORE = (): void => {}
+
+const EMPTY_BINDINGS: ReadonlyMap<string, TypeInfo> = new Map()
 
 function unwrap(expression: Expression): Expression {
   let current = expression

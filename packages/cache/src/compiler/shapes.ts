@@ -12,7 +12,6 @@ import type {
   ShapeResult,
   ShapeTarget,
   TypeHelpers,
-  TypeInfo,
 } from '@znight/compiler'
 
 /** What the functions of this module need: the analyze and the validate contexts have it. */
@@ -61,13 +60,16 @@ export function viewOf(target: ShapeTarget, ctx: ShapeContext): View {
   return { shape: root, named }
 }
 
+/** The elements of a tuple. */
+export interface TupleView {
+  readonly items: readonly View[]
+  readonly minItems: number
+  readonly rest: View | undefined
+}
+
 /** The shapes of the elements of a key type, `undefined` when it is not a tuple that can be read. */
-export function tupleOf(
-  type: TypeInfo | undefined,
-  ctx: ShapeContext,
-): { readonly items: readonly View[]; readonly minItems: number; readonly rest: View | undefined } | undefined {
-  if (type === undefined) return undefined
-  const { shape, named } = resolve(viewOf({ type }, ctx))
+export function tupleOf(target: ShapeTarget, ctx: ShapeContext): TupleView | undefined {
+  const { shape, named } = resolve(viewOf(target, ctx))
   if (shape.kind !== 'tuple') return undefined
   return {
     items: shape.items.map((item, index) =>

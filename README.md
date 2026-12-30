@@ -292,7 +292,7 @@ are optional peer dependencies.
 | [`@znight/messaging`](./packages/messaging)         | Consumers, retries, dead letters; seven brokers and an in-memory driver                   |
 | [`@znight/events`](./packages/events)               | In-process application events                                                             |
 | [`@znight/schedule`](./packages/schedule)           | Scheduled jobs, with locks across instances                                               |
-| [`@znight/cache`](./packages/cache)                 | Results of methods in typed caches, checked at build time; memory store                   |
+| [`@znight/cache`](./packages/cache)                 | Results of methods in typed caches, checked at build time; memory and Redis stores        |
 | [`@znight/config`](./packages/config)               | Typed config classes from env, files, Vault and AWS, GCP, Azure, OCI secrets              |
 | [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                                   |
 | [`@znight/cloudflare`](./packages/cloudflare)       | Cloudflare Workers: the Worker entry, bindings, Cron Triggers                             |
@@ -304,17 +304,18 @@ are optional peer dependencies.
 Runnable applications with their tests, in [`examples/`](./examples). The
 [examples page](./docs/examples.md) describes each one.
 
-| Example                                       | What it shows                                                                          |
-| --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [`rest-api`](./examples/rest-api)             | The reference HTTP service: Fastify, Drizzle on PostgreSQL (PGlite), API keys, uploads |
-| [`secure-api`](./examples/secure-api)         | JWT, API keys, cookie sessions, policies, signed webhooks, CORS, CSRF                  |
-| [`storefront-api`](./examples/storefront-api) | OpenAPI document generated, committed and checked in CI, with a typed client           |
-| [`graphql-api`](./examples/graphql-api)       | A GraphQL schema derived from the types, loaders, subscriptions, per-field access      |
-| [`realtime-chat`](./examples/realtime-chat)   | Chat rooms over WebSockets, tickets for browsers, a raw binary feed                    |
-| [`uptime-monitor`](./examples/uptime-monitor) | Scheduled jobs with a Postgres lock store, a live status page over SSE                 |
-| [`microservice`](./examples/microservice)     | HTTP and messaging in one service, traces across both                                  |
-| [`worker`](./examples/worker)                 | Message consumers without HTTP, a draining shutdown                                    |
-| [`monorepo`](./examples/monorepo)             | Two services sharing providers through a library package                               |
+| Example                                         | What it shows                                                                          |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`rest-api`](./examples/rest-api)               | The reference HTTP service: Fastify, Drizzle on PostgreSQL (PGlite), API keys, uploads |
+| [`secure-api`](./examples/secure-api)           | JWT, API keys, cookie sessions, policies, signed webhooks, CORS, CSRF                  |
+| [`storefront-api`](./examples/storefront-api)   | OpenAPI document generated, committed and checked in CI, with a typed client           |
+| [`graphql-api`](./examples/graphql-api)         | A GraphQL schema derived from the types, loaders, subscriptions, per-field access      |
+| [`realtime-chat`](./examples/realtime-chat)     | Chat rooms over WebSockets, tickets for browsers, a raw binary feed                    |
+| [`uptime-monitor`](./examples/uptime-monitor)   | Scheduled jobs with a Postgres lock store, a live status page over SSE                 |
+| [`product-catalog`](./examples/product-catalog) | Methods cached in Redis, shared by several instances                                   |
+| [`microservice`](./examples/microservice)       | HTTP and messaging in one service, traces across both                                  |
+| [`worker`](./examples/worker)                   | Message consumers without HTTP, a draining shutdown                                    |
+| [`monorepo`](./examples/monorepo)               | Two services sharing providers through a library package                               |
 
 ## Data access
 
@@ -336,7 +337,7 @@ start:
 
 ## Roadmap
 
-Planned, without a date: a Redis store for the cache, Cron Triggers checked at build time, sessions for the Azure
+Planned, without a date: Cron Triggers checked at build time, sessions for the Azure
 Service Bus driver. Not planned: an ORM or SQL decorators, server-side sessions, MVC views.
 
 The [roadmap](./docs/roadmap.md) has the details, and [`rfcs/`](./rfcs/README.md) the design documents.

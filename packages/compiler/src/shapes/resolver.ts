@@ -296,6 +296,9 @@ export class ShapeResolver {
     } else if ('decorator' in target) {
       site = annotationOf(target.decorator)
       index = target.typeArgument
+    } else if ('definition' in target) {
+      site = annotationOf(target.definition)
+      index = target.typeArgument
     } else {
       throw new TypeError('[znight] types.shape(): unknown target')
     }

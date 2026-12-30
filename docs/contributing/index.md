@@ -32,7 +32,7 @@ bun install
 | `bun run test:coverage`    | The same with coverage                                                                     |
 | `bun run test:examples`    | The `test` script of every example application                                             |
 | `bun run test:e2e`         | Builds the packages, then tests the examples, the generated modules and the CLI end to end |
-| `bun run test:integration` | Messaging drivers against real brokers (needs Docker)                                      |
+| `bun run test:integration` | Messaging drivers and Redis cache store, real servers (Docker)                             |
 | `bun run typecheck`        | `tsc --noEmit` for every workspace (sources and tests) and `tests/`                        |
 | `bun run check`            | Biome lint + format check                                                                  |
 | `bun run check:fix`        | Biome with fixes                                                                           |
@@ -70,14 +70,14 @@ znight/
 │  ├─ graphql/        # decorators, compiler extension (code-first, schema-first), GraphQLPlugin, engine, Yoga and Apollo drivers
 │  ├─ websocket/      # decorators, compiler extension, WebSocketPlugin, ws and Bun transports
 │  ├─ events/         # @OnEvent, compiler extension, EventsPlugin, EventPublisher
-│  ├─ cache/          # createCache, @Cacheable, @CacheEvict, compiler extension, CachePlugin, memory store
+│  ├─ cache/          # createCache, @Cacheable, @CacheEvict, compiler extension, CachePlugin, memory and Redis stores
 │  ├─ config/         # decorators, compiler extension, ConfigPlugin, loaders
 │  ├─ observability/  # logger (pino), metrics (prom-client), tracing (OpenTelemetry)
 │  ├─ cloudflare/     # createWorker(), CloudflarePlugin, WorkerContext (no compiler extension)
 │  ├─ testing/        # TestBed, TestApp, mock helpers
 │  └─ cli/            # the znight binary
 ├─ examples/          # runnable applications with their tests: rest-api, secure-api, storefront-api,
-│                     # uptime-monitor, graphql-api, realtime-chat, microservice, worker, monorepo
+│                     # uptime-monitor, product-catalog, graphql-api, realtime-chat, microservice, worker, monorepo
 ├─ benchmarks/        # performance benchmarks, run by hand (not in CI): one application per
 │                     # framework, the runner, the results of the benchmarks page
 ├─ rfcs/              # design documents of significant features, with their status

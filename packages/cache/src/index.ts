@@ -20,6 +20,7 @@ export {
 } from './decorators.ts'
 export { CacheTimeoutError } from './errors.ts'
 export { CacheableInterceptor, CacheEvictInterceptor } from './interceptors.ts'
+export { jsonCodec } from './json.ts'
 export { CacheManager } from './manager.ts'
 export { DEFAULT_MAX_ENTRIES, type MemoryCacheStoreOptions, memoryCacheStore } from './memory.ts'
 export { type CacheOverride, type CachePluginOptions, DEFAULT_TIMEOUT_MS } from './options.ts'
