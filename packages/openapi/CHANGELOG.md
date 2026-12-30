@@ -1,5 +1,18 @@
 # @znight/openapi
 
+## 0.9.4
+
+### Patch Changes
+
+- Updated dependencies [0a9cb7a]
+- Updated dependencies [5693c09]
+- Updated dependencies [fa4b8dd]
+- Updated dependencies [714a9ce]
+- Updated dependencies [0a9cb7a]
+  - @znight/http@0.9.4
+  - @znight/core@0.9.4
+  - @znight/compiler@0.9.4
+
 ## 0.9.3
 
 ### Patch Changes

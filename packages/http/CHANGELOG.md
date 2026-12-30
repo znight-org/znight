@@ -1,5 +1,18 @@
 # @znight/http
 
+## 0.9.4
+
+### Patch Changes
+
+- 0a9cb7a: Add `bunAdapter()` (`@znight/http/bun`): Znight routes on `Bun.serve()` directly, without dependency nor framework in between. Same behaviour as the other adapters, WebSocket gateways included. A route injecting `@Res()` is refused at boot, since Bun has no response object.
+- 714a9ce: Cloudflare Workers (RFC 0016, milestone 1): `honoAdapter().fetch` takes the execution context of the Worker, so that request-scoped providers are disposed of after the response instead of being cut (`c.executionCtx` works in Hono middleware too), and the client address for `ctx.ip`. Adapters can implement `AdapterRequest.waitUntil()`. Calling `app.start()` on Workers and opening a connection in a singleton there now fail with an explicit message.
+- 0a9cb7a: `honoAdapter()` on Bun 1.3 releases a streamed reply whose client left before it was ready. Its request scope and in-flight count stayed open, so the shutdown waited for `drainTimeoutMs`.
+- Updated dependencies [5693c09]
+- Updated dependencies [fa4b8dd]
+- Updated dependencies [714a9ce]
+  - @znight/core@0.9.4
+  - @znight/compiler@0.9.4
+
 ## 0.9.3
 
 ### Patch Changes
