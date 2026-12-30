@@ -4,6 +4,7 @@
  */
 import { fileURLToPath } from 'node:url'
 
+import { adapterNames } from './helpers.ts'
 import { describe, expect, it } from 'bun:test'
 
 const SCRIPT = fileURLToPath(new URL('./fixtures/cookies-sse-check.ts', import.meta.url))
@@ -35,7 +36,7 @@ for (const runtime of ['node', 'bun']) {
     it('answers the same on every adapter, over the network and in memory', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
       outcomes[runtime] = results
-      expect(Object.keys(results)).toEqual(['node', 'fastify', 'express', 'hono'])
+      expect(Object.keys(results)).toEqual(adapterNames(runtime))
       const reference = results['node']?.network ?? []
       expect(reference.map(entry => entry.status)).toEqual([
         200, 200, 400, 204, 200, 200, 400, 204, 200, 401, 302, 200, 500, 200, 200, 404,
@@ -76,6 +77,7 @@ for (const runtime of ['node', 'bun']) {
 describe('Node.js and Bun', () => {
   it('give the same responses', () => {
     if (outcomes['node'] === undefined || outcomes['bun'] === undefined) return
-    expect(outcomes['bun']).toEqual(outcomes['node'])
+    const { bun: _bun, ...bun } = outcomes['bun'] // the Bun adapter only listens on Bun
+    expect(bun).toEqual(outcomes['node'])
   })
 })

@@ -64,7 +64,7 @@ export type WsProviderRef<T> = (abstract new (...args: never[]) => T) | T
 
 /** Options of `WebSocketPlugin.configure()`. */
 export interface WebSocketPluginOptions {
-  /** `'auto'` (default): Bun's native transport with `honoAdapter()` on Bun, `ws` otherwise. */
+  /** `'auto'` (default): Bun's native transport with `bunAdapter()`, or `honoAdapter()` on Bun; `ws` otherwise. */
   readonly transport?: 'auto' | WebSocketTransport
   /** Allowed `Origin`s of handshakes. Default: `'same-origin'` (and requests without `Origin`). */
   readonly origins?: WsOrigins

@@ -16,7 +16,7 @@ function createNode<T>(): RouteNode<T> {
 /**
  * A segment trie mapping `(method, route path)` to values. Lookups prefer static segments over
  * parameters over the wildcard, with backtracking (the same semantics as find-my-way), and are
- * case-sensitive on the raw request path. Used by the built-in Node adapter for routing and by the
+ * case-sensitive on the raw request path. Used by the built-in Node and Bun adapters for routing and by the
  * plugin to tell `404 Not Found` from `405 Method Not Allowed`.
  */
 export class RouteTable<T> {

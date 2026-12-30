@@ -1,3 +1,4 @@
+import * as bun from '../src/adapters/bun.ts'
 import * as express from '../src/adapters/express.ts'
 import * as fastify from '../src/adapters/fastify.ts'
 import * as hono from '../src/adapters/hono.ts'
@@ -132,6 +133,7 @@ describe('public entries', () => {
 
   it('exports one factory per adapter subpath', () => {
     expect(Object.keys(node)).toEqual(['nodeAdapter'])
+    expect(Object.keys(bun)).toEqual(['bunAdapter'])
     expect(Object.keys(fastify)).toEqual(['fastifyAdapter'])
     expect(Object.keys(express)).toEqual(['expressAdapter'])
     expect(Object.keys(hono)).toEqual(['honoAdapter'])
@@ -152,6 +154,7 @@ describe('public entries', () => {
       '.',
       './path',
       './node',
+      './bun',
       './fastify',
       './express',
       './hono',

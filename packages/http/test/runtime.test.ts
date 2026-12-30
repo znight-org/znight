@@ -5,6 +5,7 @@
  */
 import { fileURLToPath } from 'node:url'
 
+import { adapterNames } from './helpers.ts'
 import { describe, expect, it } from 'bun:test'
 
 const SCRIPT = fileURLToPath(new URL('./fixtures/runtime-check.ts', import.meta.url))
@@ -60,7 +61,7 @@ for (const runtime of ['node', 'bun']) {
   describe(`${runtime} runtime`, () => {
     it('serves the same responses on every adapter, over the network and in memory', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
-      expect(Object.keys(results)).toEqual(['node', 'fastify', 'express', 'hono'])
+      expect(Object.keys(results)).toEqual(adapterNames(runtime))
       const reference = normalise(results['node']?.network ?? [])
       const expectations = expected(runtime)
       expect(reference).toHaveLength(expectations.length)

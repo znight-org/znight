@@ -46,7 +46,8 @@ for (const runtime of ['node', 'bun']) {
   describe(`${runtime} runtime`, () => {
     it('aborts ctx.signal when the client leaves during a handshake, never after', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
-      expect(results).toEqual({ node: EXPECTED, fastify: EXPECTED, express: EXPECTED, hono: EXPECTED })
+      const adapters = ['node', 'fastify', 'express', 'hono', ...(runtime === 'bun' ? ['bun'] : [])]
+      expect(results).toEqual(Object.fromEntries(adapters.map(name => [name, EXPECTED])))
     }, 60_000)
   })
 }

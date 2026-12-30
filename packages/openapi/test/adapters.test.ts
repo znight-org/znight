@@ -1,12 +1,13 @@
 /**
- * The docs routes behave the same on every adapter (node, Fastify, Express, Hono), in memory and
- * over a real socket (Hono listens with `Bun.serve()` on Bun).
+ * The docs routes behave the same on every adapter (node, Fastify, Express, Hono, Bun), in memory
+ * and over a real socket (Hono listens with `Bun.serve()` on Bun).
  */
 import type { ZnightMetadata } from '@znight/core'
 import type { HttpAdapter, HttpPlugin } from '@znight/http'
 
 import { silentLogger } from '@znight/core'
 import { HttpPlugin as Http, nodeAdapter } from '@znight/http'
+import { bunAdapter } from '@znight/http/bun'
 import { expressAdapter } from '@znight/http/express'
 import { fastifyAdapter } from '@znight/http/fastify'
 import { honoAdapter } from '@znight/http/hono'
@@ -21,6 +22,7 @@ const ADAPTERS: readonly { readonly name: string; readonly create: () => HttpAda
   { name: 'fastify', create: () => fastifyAdapter() },
   { name: 'express', create: () => expressAdapter() },
   { name: 'hono', create: () => honoAdapter() },
+  { name: 'bun', create: () => bunAdapter() },
 ]
 
 let metadata: ZnightMetadata

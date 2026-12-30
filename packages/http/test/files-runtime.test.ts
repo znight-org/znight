@@ -5,6 +5,7 @@
  */
 import { fileURLToPath } from 'node:url'
 
+import { adapterNames } from './helpers.ts'
 import { describe, expect, it } from 'bun:test'
 
 const SCRIPT = fileURLToPath(new URL('./fixtures/files-check.ts', import.meta.url))
@@ -47,7 +48,7 @@ for (const runtime of ['node', 'bun']) {
     it('answers the same on every adapter, over the network and in memory', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
       outputs.set(runtime, results)
-      expect(Object.keys(results)).toEqual(['node', 'fastify', 'express', 'hono'])
+      expect(Object.keys(results)).toEqual(adapterNames(runtime))
       const reference = results['node'] as AdapterResult
       expect(reference.network.map(entry => entry.status)).toEqual(STATUSES)
       expect(reference.network[0]?.body).toBe(
@@ -102,7 +103,7 @@ for (const runtime of ['node', 'bun']) {
 describe('Node.js and Bun', () => {
   it('give identical results', () => {
     const node = outputs.get('node')
-    const bun = outputs.get('bun')
+    const { bun: _bun, ...bun } = outputs.get('bun') ?? {} // the Bun adapter only listens on Bun
     expect(node).toBeDefined()
     expect(bun).toEqual(node as Record<string, AdapterResult>)
   })

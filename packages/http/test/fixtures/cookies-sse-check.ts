@@ -8,6 +8,7 @@ import type { HttpAdapter, InjectRequest, InjectResponse, SseItem } from '../../
 
 import { Application, silentLogger } from '@znight/core'
 
+import { bunAdapter } from '../../src/adapters/bun.ts'
 import { expressAdapter } from '../../src/adapters/express.ts'
 import { fastifyAdapter } from '../../src/adapters/fastify.ts'
 import { honoAdapter } from '../../src/adapters/hono.ts'
@@ -186,6 +187,7 @@ for (const [name, create] of [
   ['fastify', () => fastifyAdapter()],
   ['express', () => expressAdapter()],
   ['hono', () => honoAdapter()],
+  ...('Bun' in globalThis ? [['bun', () => bunAdapter()] as const] : []),
 ] as const) {
   results[name] = await check(create())
 }

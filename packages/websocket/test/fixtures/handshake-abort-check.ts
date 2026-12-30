@@ -15,6 +15,7 @@ import { Buffer } from 'node:buffer'
 import net from 'node:net'
 import { Application, silentLogger } from '@znight/core'
 import { HttpPlugin } from '@znight/http'
+import { bunAdapter } from '@znight/http/bun'
 import { expressAdapter } from '@znight/http/express'
 import { fastifyAdapter } from '@znight/http/fastify'
 import { honoAdapter } from '@znight/http/hono'
@@ -129,6 +130,7 @@ const ADAPTERS: readonly (readonly [string, () => HttpAdapter])[] = [
   ['fastify', () => fastifyAdapter()],
   ['express', () => expressAdapter()],
   ['hono', () => honoAdapter()],
+  ...('Bun' in globalThis ? [['bun', () => bunAdapter()] as const] : []),
 ]
 
 function sleep(ms: number): Promise<void> {

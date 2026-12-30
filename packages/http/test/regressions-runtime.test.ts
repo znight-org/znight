@@ -5,6 +5,7 @@
  */
 import { fileURLToPath } from 'node:url'
 
+import { adapterNames } from './helpers.ts'
 import { describe, expect, it } from 'bun:test'
 
 const SCRIPT = fileURLToPath(new URL('./fixtures/regressions-check.ts', import.meta.url))
@@ -55,8 +56,8 @@ const EXPECTED = {
   drainInfinity: 'slow done',
 }
 
-/** `Bun.serve()` hands the Hono adapter the WHATWG-normalised URL only (see the README). */
-const HONO_ON_BUN = {
+/** `Bun.serve()` hands its adapters (Bun, Hono) the WHATWG-normalised URL only (see the README). */
+const BUN_SERVE = {
   routing: [
     '200 {"path":"/echo/b","rest":"b"}',
     '200 {"slug":"x"}', // `/echo/%2e%2e/x` is `/x`
@@ -82,10 +83,10 @@ for (const runtime of ['node', 'bun']) {
   describe(`${runtime} runtime`, () => {
     it('answers the same on every adapter', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
-      expect(Object.keys(results)).toEqual(['node', 'fastify', 'express', 'hono', 'expressBodyParser'])
-      for (const adapter of ['node', 'fastify', 'express', 'hono']) {
-        const expected =
-          adapter === 'hono' ? { ...EXPECTED, ...(runtime === 'bun' ? HONO_ON_BUN : HONO_ON_NODE) } : EXPECTED
+      expect(Object.keys(results)).toEqual([...adapterNames(runtime), 'expressBodyParser'])
+      for (const adapter of adapterNames(runtime)) {
+        const web = adapter === 'hono' || adapter === 'bun'
+        const expected = web ? { ...EXPECTED, ...(runtime === 'bun' ? BUN_SERVE : HONO_ON_NODE) } : EXPECTED
         expect({ adapter, ...results[adapter] }).toEqual({ adapter, ...expected })
       }
       // a body parser consumed the body before the Znight route: an explicit 500, not an empty body

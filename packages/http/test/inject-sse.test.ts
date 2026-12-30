@@ -9,6 +9,7 @@ import type { InjectStreamOptions, InjectStreamResponse } from '../src/index.ts'
 import { fileURLToPath } from 'node:url'
 
 import { openInjectSse } from '../src/inject-sse.ts'
+import { adapterNames } from './helpers.ts'
 import { describe, expect, it } from 'bun:test'
 
 const ENCODER = new TextEncoder()
@@ -179,7 +180,7 @@ for (const runtime of ['node', 'bun']) {
   describe(`${runtime} runtime`, () => {
     it('opens quiet event streams after a bounded wait on every adapter, then reads them', async () => {
       const results = await run(runtime === 'node' ? 'node' : process.execPath)
-      expect(Object.keys(results)).toEqual(['node', 'fastify', 'express', 'hono'])
+      expect(Object.keys(results)).toEqual(adapterNames(runtime))
       for (const [adapter, observed] of Object.entries(results)) {
         expect({ adapter, observed }).toEqual({ adapter, observed: EXPECTED })
       }

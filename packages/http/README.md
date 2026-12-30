@@ -1,7 +1,7 @@
 # @znight/http
 
 HTTP controllers for [Znight](../../README.md), resolved at build time and served by the built-in
-`node:http` server, Fastify, Express or Hono.
+`node:http` server, `Bun.serve()`, Fastify, Express or Hono.
 
 Controllers, routing, parameter coercion, validation with any
 [Standard Schema](https://standardschema.dev) library (Zod, Valibot, ArkType...), file uploads and
@@ -9,8 +9,8 @@ downloads, streaming, cookies (signed or not), Server-Sent Events, guards, inter
 mappers, request scopes and graceful shutdown.
 Security is built in: access decisions on every route checked at build time and at boot, CORS,
 security headers and trusted proxies.
-It ships a zero-dependency server on `node:http` and adapters for **Fastify**, **Express** and
-**Hono**, and behaves the same on every one of them (on Node.js and Bun).
+It ships zero-dependency servers on `node:http` and `Bun.serve()` and adapters for **Fastify**,
+**Express** and **Hono**, and behaves the same on every one of them (on Node.js and Bun).
 
 Like the rest of Znight, routes are resolved **at build time**: `@znight/http/compiler` reads your
 decorators and generates the route table and one `invoke` function per handler (argument
@@ -167,9 +167,9 @@ Static segments accept letters, digits and `- . _ ~ ! $ & ' + , ; = @`. Anything
 at boot for hand-written metadata). Matching is case-sensitive, on the raw (percent-encoded)
 request path: dot segments are not resolved (`GET /files/a/../b` gives `ctx.params['*']` = `a/../b`,
 `/files/%2e%2e/x` gives `../x`), so never build file paths from parameters without `root` (see
-[Downloads](#downloads)). The Hono adapter is the exception, on Bun and as soon as your `app` has
-middleware or routes of its own: it routes the WHATWG-normalised URL (`/files/a/../b` arrives as
-`/files/b`), the one Hono selects its middleware with. A request target holding a `#` is answered
+[Downloads](#downloads)). The exceptions route the WHATWG-normalised URL (`/files/a/../b` arrives as
+`/files/b`): the Bun and Hono adapters on `Bun.serve()`, which gives no other, and the Hono adapter as
+soon as your `app` has middleware or routes of its own, since Hono selects its middleware with it. A request target holding a `#` is answered
 `400` on every adapter: it is never valid, and native routers and Znight would not see the same path.
 
 When several routes match a path, the most specific one wins on every adapter: static segments
@@ -381,6 +381,7 @@ promise settles. Returning a Web `Response` is portable and usually better.
 | `fastify` | `FastifyRequest`       | `FastifyReply` (return `reply.send(...)`)            |
 | `express` | Express `Request`      | Express `Response`                                   |
 | `hono`    | Web `Request`          | Hono `Context` (return `c.text(...)`, `c.json(...)`) |
+| `bun`     | Web `Request`          | None: refused at boot (ZNIGHT005)                    |
 
 ## Cookies
 
@@ -840,8 +841,8 @@ export class CoverController {
   gone, rather than sending other bytes under the old validators: a resumed download (`Range` +
   `If-Range`) would otherwise mix two versions. `examples/rest-api` answers `503` with
   `Retry-After` in that case.
-- A stream is sent with the declared `Content-Length`, except by `Bun.serve()` (Hono on Bun), which
-  sends streams chunked (see the Hono adapter); bytes and `Blob`s keep it everywhere.
+- A stream is sent with the declared `Content-Length`, except by `Bun.serve()` (the Bun adapter,
+  Hono on Bun), which sends streams chunked (see the Hono adapter); bytes and `Blob`s keep it everywhere.
 
 ### Streaming responses
 
@@ -1211,7 +1212,7 @@ instances (Redis, NATS...) is application code.
 | Caching proxies, CDNs                 | `cache-control: no-cache, no-transform`. Cloudflare streams `text/event-stream`; its 100 s idle limit is covered by heartbeats                                                                                                                                                                                                         |
 | Compression middleware                | `no-transform` is honoured by Express `compression()` and `hono/compress` (which also skips `text/event-stream`). Fastify sends event streams through `reply.hijack()`: no `onSend` hook (`@fastify/compress`, ETag) ever touches them; headers set by `onRequest` hooks are kept                                                      |
 | Hand-written and proxied streams      | Any streamed `text/event-stream` body (`return fetch(upstream)`, `HttpResponse.stream(body, { contentType: 'text/event-stream' })`) is sent as an event stream: headers at once (even before a quiet stream's first byte, on Fastify too), no socket timeout, no `onSend` hook. `@Sse` adds the framing, heartbeats and graceful close |
-| `Bun.serve()` `idleTimeout` (10 s)    | `honoAdapter().listen()` lifts it while the stream is sent. With `adapter.fetch` in your own `Bun.serve()`, keep `heartbeat` below `idleTimeout` (the 8 s default does)                                                                                                                                                                |
+| `Bun.serve()` `idleTimeout` (10 s)    | `bunAdapter()` and `honoAdapter().listen()` lift it while the stream is sent. With `adapter.fetch` in your own `Bun.serve()`, keep `heartbeat` below `idleTimeout` (the 8 s default does)                                                                                                                                              |
 | Node.js socket timeouts               | `server.timeout` / `setTimeout()` / Fastify `connectionTimeout` (and Bun's `node:http` emulation) never cut a quiet event stream: the adapters call `response.setTimeout(0)` for it                                                                                                                                                    |
 | HTTP/1.1 browser limit (6 per origin) | Serve HTTP/2 at the edge, or multiplex topics on one stream. Nothing connection-specific is sent: streams work through h2 proxies                                                                                                                                                                                                      |
 
@@ -1958,6 +1959,28 @@ export default {
 A database client must be request-scoped on Workers: see the
 [Cloudflare Workers guide](../../docs/guide/cloudflare-workers.md).
 
+### `bunAdapter()` — `@znight/http/bun`
+
+```ts
+import { bunAdapter } from '@znight/http/bun'
+
+HttpPlugin.configure({ adapter: bunAdapter() })
+```
+
+Zero dependencies, `Bun.serve()` without a framework in between: the fastest adapter on Bun. Router:
+the segment trie of `nodeAdapter()`. Bun only: `listen()` rejects on Node.js.
+
+| Option         | Description                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| `serveOptions` | Options of `Bun.serve()` (`tls`, `idleTimeout`, `development`...; Znight sets `port`, `hostname`, `fetch`) |
+
+- Bun serves the `routes` of `serveOptions` itself, before Znight: no guard, hook nor log sees them.
+- `Bun.serve()` has no response object: a route with `@Res()` is refused at boot (ZNIGHT005). Return a
+  `Response` or an `HttpResponse` instead.
+- Body limits, `idleTimeout`, streamed bodies, files and normalised URLs work like
+  [`honoAdapter()`](#honoadapter--znighthttphono) on Bun.
+- WebSocket gateways use Bun's native WebSocket.
+
 ### Optional peer dependencies
 
 | Package             | Needed for                                        |
@@ -2607,6 +2630,7 @@ interface HttpAdapter {
   inject(request: InjectRequest): Promise<InjectResponse>
   injectStream?(request: InjectStreamRequest): Promise<InjectStreamResponse> // optional
   trustsEveryProxy?(): string | undefined // optional: the setting trusting every proxy hop, when one is set
+  readonly nativeResponse?: boolean // optional: false without a native response (@Res() is then refused at boot)
 }
 ```
 

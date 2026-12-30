@@ -6,6 +6,7 @@ import type { HttpAdapter } from '@znight/http'
 import type { GraphQLPluginOptions, MemoryPubSub } from '../src/index.ts'
 
 import { HttpPlugin } from '@znight/http'
+import { bunAdapter } from '@znight/http/bun'
 import { expressAdapter } from '@znight/http/express'
 import { fastifyAdapter } from '@znight/http/fastify'
 import { honoAdapter } from '@znight/http/hono'
@@ -174,6 +175,7 @@ const TRANSPORTS: readonly [string, () => Promise<TestApp>][] = [
   ['fastify', () => createTestApp({}, true, fastifyAdapter())],
   ['express', () => createTestApp({}, true, expressAdapter())],
   ['hono', () => createTestApp({}, true, honoAdapter())],
+  ['bun', () => createTestApp({}, true, bunAdapter())],
   ['in memory', () => createTestApp({ http: false }, false)],
 ]
 

@@ -17,7 +17,7 @@ Standard Schemas (Zod, Valibot, ArkType...). A few `@Api*` decorators add what c
   and in tests: the served document and the committed `openapi.json` are byte-identical.
 - **Served everywhere.** `OpenApiPlugin` serves `/openapi.json` (precomputed bytes, strong ETag),
   an optional YAML twin and, opt-in, an API reference UI (Scalar, or Swagger UI) with a strict CSP,
-  the same way on the node, Fastify, Express and Hono adapters, on Node.js and Bun.
+  the same way on the node, Bun, Fastify, Express and Hono adapters, on Node.js and Bun.
 
 ```sh
 # bun

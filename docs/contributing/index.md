@@ -63,7 +63,7 @@ znight/
 ├─ packages/
 │  ├─ core/           # runtime: container, application, plugins, hooks, AOP, scopes, decorators, errors
 │  ├─ compiler/       # Vite plugin, programmatic API, Bun preload: analysis, binding, validation, codegen
-│  ├─ http/           # decorators, compiler extension, HttpPlugin, adapters (node, fastify, express, hono)
+│  ├─ http/           # decorators, compiler extension, HttpPlugin, adapters (node, fastify, express, hono, bun)
 │  ├─ openapi/        # decorators, compiler extension, OpenApiPlugin (Scalar, Swagger UI), build-time emit
 │  ├─ messaging/      # decorators, compiler extension, MessagingPlugin, drivers
 │  ├─ schedule/       # decorators, compiler extension, SchedulePlugin, distributed locks

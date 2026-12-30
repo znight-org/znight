@@ -144,7 +144,8 @@ Names are static, schemas are values. Forms without a name take everything at on
 
 - Values are [coerced](/packages/http#coercion) to the declared type of the parameter: `number`, `boolean`,
   `Date`, literal unions...
-- `@Res()` is a warning, because the handler then writes the native response itself.
+- `@Res()` is a warning, because the handler then writes the native response itself. With `bunAdapter()`, which has
+  none, it is an error at boot.
 - A body, a whole query or every cookie injected without schema into a structured type is
   [`ZNIGHT017`](/reference/error-codes#znight017): a warning, or an error with `strictValidation`.
 - Other mistakes are [`ZNIGHT005`](/reference/error-codes#znight005).
