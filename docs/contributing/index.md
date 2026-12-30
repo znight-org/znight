@@ -176,6 +176,10 @@ bun run docs:build   # production build, fails on dead links
 - When you rename or move a section, keep its anchor (`{#old-anchor}`): other pages may link to it.
 - Mark a section describing an API that is not implemented yet with an HTML comment starting with
   `TODO(api): verify against implementation`. The docs tests reject any other `TODO` comment.
+- The build also writes the site for AI agents ([llms.txt](https://llmstxt.org)): `llms.txt` and `llms-full.txt`,
+  made from the sidebars and the descriptions, and the Markdown version of each page (`/guide/scopes.md`).
+  There is nothing to maintain by hand, except the notes at the top of `llms.txt` (`llmsNotes()` in
+  `docs/.vitepress/config.ts`).
 - The brand assets (logo, mark, favicons, social preview) live in `docs/public`.
 
 ## Releases

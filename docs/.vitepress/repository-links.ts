@@ -15,7 +15,18 @@ export interface RepositoryLinksOptions {
   readonly branch?: string
 }
 
-const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
+/** An absolute URL (`https://...`, `mailto:...`, `//host`). */
+export const SCHEME: RegExp = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
+
+/** The GitHub URL of a relative link of a file of `dir` leaving the documentation, `undefined` for any other link. */
+export function repositoryUrl(href: string, dir: string, options: RepositoryLinksOptions): string | undefined {
+  if (href === '' || href.startsWith('#') || href.startsWith('/') || SCHEME.test(href)) return undefined
+  const [, pathname = '', suffix = ''] = /^([^?#]*)(.*)$/.exec(href) ?? []
+  const target = resolve(dir, decodeURI(pathname))
+  if (isInside(options.docsDir, target) || !isInside(options.repoRoot, target)) return undefined
+  const path = relative(options.repoRoot, target).split(sep).join('/')
+  return `${options.githubUrl}/blob/${options.branch ?? 'main'}/${path}${suffix}`
+}
 
 /**
  * markdown-it plugin turning relative links that leave the documentation (`../../packages/core/src/errors.ts`,
@@ -25,7 +36,6 @@ const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
  * (and to its dead link check).
  */
 export function repositoryLinks(md: MarkdownRenderer, options: RepositoryLinksOptions): void {
-  const branch = options.branch ?? 'main'
   md.core.ruler.push('znight_repository_links', state => {
     const env = state.env as { readonly path?: string; readonly realPath?: string }
     // `realPath` is the file on disk (before `rewrites`): relative links are relative to it
@@ -39,13 +49,8 @@ export function repositoryLinks(md: MarkdownRenderer, options: RepositoryLinksOp
 
   function rewrite(token: Token, dir: string): void {
     if (token.type !== 'link_open') return
-    const href = token.attrGet('href')
-    if (href === null || href === '' || href.startsWith('#') || href.startsWith('/') || SCHEME.test(href)) return
-    const [, pathname = '', suffix = ''] = /^([^?#]*)(.*)$/.exec(href) ?? []
-    const target = resolve(dir, decodeURI(pathname))
-    if (isInside(options.docsDir, target) || !isInside(options.repoRoot, target)) return
-    const path = relative(options.repoRoot, target).split(sep).join('/')
-    token.attrSet('href', `${options.githubUrl}/blob/${branch}/${path}${suffix}`)
+    const url = repositoryUrl(token.attrGet('href') ?? '', dir, options)
+    if (url !== undefined) token.attrSet('href', url)
   }
 }
 

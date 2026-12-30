@@ -409,3 +409,6 @@ Then pick what your application needs:
 - [Data access](./data-access): replace the in-memory repository with a database.
 - [Security](./security): access rules checked at build time.
 - [Testing](./testing): unit tests with automatic mocks, HTTP tests without a network.
+
+Working with an AI assistant? Give it [llms.txt](/llms.txt): the index of this documentation, with what
+makes Znight different from NestJS. Every page also exists as Markdown, at its address followed by `.md`.
