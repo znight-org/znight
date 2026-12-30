@@ -194,6 +194,7 @@ function sidebarGuide(): DefaultTheme.SidebarItem[] {
         { text: 'Observability', link: '/guide/observability' },
         { text: 'Testing', link: '/guide/testing' },
         { text: 'Deployment', link: '/guide/deployment' },
+        { text: 'Cloudflare Workers', link: '/guide/cloudflare-workers' },
       ],
     },
     {
