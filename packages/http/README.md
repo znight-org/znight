@@ -1940,7 +1940,8 @@ encoded dot segment such as `/files/%2e%2e/x` (2.2.0+).
 
 #### Cloudflare Workers
 
-`adapter.fetch(request, env?, executionContext?, connection?)` takes the arguments of the `fetch` handler of a
+Use `createWorker(app)` of [`@znight/cloudflare`](../cloudflare/README.md): it calls `adapter.fetch` for you. Without
+it, `adapter.fetch(request, env?, executionContext?, connection?)` takes the arguments of the `fetch` handler of a
 Worker: export it, and do not call `app.start()` (`listen()` fails there, nothing listens on a port).
 
 - `env` and `executionContext` are given to Hono (`c.env`, `c.executionCtx`).

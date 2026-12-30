@@ -69,6 +69,7 @@ Every change must keep these. A change that bends one starts with an RFC (see [R
 | `@znight/websocket`     | WebSocket gateways on the HTTP server (RFC 0003): handshakes through the HTTP pipeline, validated events, replies, rooms, backpressure; `/ws`, `/bun`                                                                    |
 | `@znight/config`        | Typed config classes loaded from env, `.env`, JSON/YAML, Vault, AWS, GCP, Azure and OCI secret managers                                                                                                                  |
 | `@znight/observability` | Pino logger, Prometheus metrics (prom-client), OpenTelemetry tracing, `@Logged`, `@Traced`, `@Metric`                                                                                                                    |
+| `@znight/cloudflare`    | Cloudflare Workers (RFC 0016): `createWorker(app)` (requests and Cron Triggers), `CloudflarePlugin` and the injectable `WorkerContext` (bindings, `waitUntil()`); no compiler extension                                  |
 | `@znight/testing`       | `TestBed` (auto-mocked dependencies), `TestApp` (in-memory end-to-end tests), mocks and spies                                                                                                                            |
 | `@znight/cli`           | The `znight` binary: `new`, `generate`, `g`, `dev`, `build`, `start`, `openapi`                                                                                                                                          |
 
@@ -101,7 +102,7 @@ Respect them; do not reopen them in passing.
 ### Roadmap
 
 The roadmap page is [`docs/roadmap.md`](docs/roadmap.md): what is planned without a date
-(`@znight/cache`, RFC 0017 proposed, the Service Bus sessions of RFC 0014 and `@znight/cloudflare`, RFC
+(`@znight/cache`, RFC 0017 proposed, the Service Bus sessions of RFC 0014 and the Cron Trigger check of RFC
 0016), what is considered, what is not planned, then what each release brought. RFC statuses live in
 [`rfcs/README.md`](rfcs/README.md). There is no TODO list in this file: read the roadmap, the RFCs
 and the GitHub issues before starting a feature, and keep the roadmap page up to date when a
@@ -284,7 +285,7 @@ Affects, Decision) and a row in `rfcs/README.md`. Implement it only once it is a
   `packages/core/src/errors.ts`, shared by compiler diagnostics and runtime `ZnightError`s.
 - Ranges (`rfcs/README.md`): `ZNIGHT001`–`029` core, compiler and the 0.1 features (http, messaging,
   config, observability); `030`–`039` openapi; `040`–`049` schedule; `050`–`059` websocket and
-  `060`–`069` graphql (`060`–`068` allocated, RFCs 0005 and 0007), `070`–`079` events (`070` allocated, RFC 0011). Codes are allocated in order without gaps inside a block
+  `060`–`069` graphql (`060`–`068` allocated, RFCs 0005 and 0007), `070`–`079` events (`070` allocated, RFC 0011), `080`–`089` cloudflare (`080` allocated, RFC 0016). Codes are allocated in order without gaps inside a block
   and never change meaning. Reuse a lower code when the meaning is the same (a decorator on the
   wrong target is always ZNIGHT005); one catch-all code per package for invalid usage and options;
   third-party packages get no code.

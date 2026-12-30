@@ -10,7 +10,7 @@ import type { JobKind } from './validate.ts'
 
 import { ErrorCode, resolveOptions, ZnightError } from '@znight/core'
 
-import { compileExpression } from './cron.ts'
+import { compileExpression, instant } from './cron.ts'
 import { duplicateJobError, notAvailableError, unknownJobError } from './errors.ts'
 import { prepareJobs, resolvePluginOptions } from './prepare.ts'
 import { SchedulerRegistry } from './registry.ts'
@@ -252,6 +252,14 @@ class RegistryImpl extends SchedulerRegistry {
           runtime.jobs().map(entry => entry.name),
         )
       return job.handle.trigger()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  runDue(at: Date | number): Promise<JobRunResult[]> {
+    try {
+      return this.#require('runDue()').runDue(instant(at, 'runDue'))
     } catch (error) {
       return Promise.reject(error)
     }

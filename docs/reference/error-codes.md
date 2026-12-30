@@ -1,5 +1,5 @@
 ---
-description: Every Znight error code (ZNIGHT001 to ZNIGHT070) with its meaning, an example that triggers it and how to fix it.
+description: Every Znight error code (ZNIGHT001 to ZNIGHT080) with its meaning, an example that triggers it and how to fix it.
 outline: [ 2, 2 ]
 ---
 
@@ -18,6 +18,7 @@ Each package owns a block of codes, so the numbering has gaps:
 | `ZNIGHT050` – `ZNIGHT059` | [`@znight/websocket`](/packages/websocket)             |
 | `ZNIGHT060` – `ZNIGHT069` | [`@znight/graphql`](/packages/graphql)                 |
 | `ZNIGHT070` – `ZNIGHT079` | [`@znight/events`](/packages/events)                   |
+| `ZNIGHT080` – `ZNIGHT089` | [`@znight/cloudflare`](/packages/cloudflare)           |
 
 ## All codes {#all-codes}
 
@@ -71,6 +72,7 @@ Each package owns a block of codes, so the numbering has gaps:
 | [ZNIGHT067](#znight067) | Invalid GraphQL SDL                                 | error, warning                                       | build                      |
 | [ZNIGHT068](#znight068) | GraphQL schema mismatch                             | error                                                | build                      |
 | [ZNIGHT070](#znight070) | Invalid event listener                              | error / warning                                      | build                      |
+| [ZNIGHT080](#znight080) | Invalid Cloudflare Workers setup                    | error                                                | startup                    |
 
 ## Reading an error
 
@@ -1689,3 +1691,21 @@ request values of the publisher (`HttpContext`, `InboundMessage`, `JobContext`) 
 
 Coming from `@nestjs/event-emitter`? Replace the string name with the class, as the
 [migration guide](/guide/migrating-from-nestjs#application-events) shows.
+
+## ZNIGHT080: Invalid Cloudflare Workers setup {#znight080}
+
+The application cannot run on [Cloudflare Workers](/guide/cloudflare-workers) as it is set up. The error is raised
+while the Worker loads, so a deployment fails instead of losing requests or jobs.
+
+| Situation                                                                              | Fix                                                                          |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `CloudflarePlugin.configure()` on Node.js or Bun, where `cloudflare:workers` is absent | In a test, give the bindings: `CloudflarePlugin.configure({ env: { ... } })` |
+| `createWorker(app)` without `HttpPlugin` nor `SchedulePlugin`                          | Add the plugin of what the Worker serves                                     |
+| An HTTP adapter without `fetch`: `node:http`, Fastify, Express                         | Use `honoAdapter()` of `@znight/http/hono`                                   |
+| `@Interval()` or `@Timeout()` jobs: no timer runs between two requests                 | Make it a `@Cron()` job with a Cron Trigger, or disable it for the Worker    |
+
+```txt
+ZNIGHT080: createWorker(): 'cache.refresh' (every 1m) would never run: Cloudflare Workers has no timer between two requests
+  hint: Make it a @Cron() job, run by a Cron Trigger of wrangler.jsonc (every minute at most)
+  hint: Or disable it there: SchedulePlugin.configure({ jobs: { 'cache.refresh': { enabled: false } } })
+```

@@ -1,0 +1,70 @@
+{
+  "name": "@znight/cloudflare",
+  "version": "0.9.3",
+  "description": "Znight on Cloudflare Workers: the Worker entry, injectable bindings and waitUntil(), @Cron jobs run by Cron Triggers",
+  "license": "MIT",
+  "author": "Ugho STEPHAN",
+  "homepage": "https://znight-org.github.io/znight/packages/cloudflare",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/znight-org/znight.git",
+    "directory": "packages/cloudflare"
+  },
+  "bugs": "https://github.com/znight-org/znight/issues",
+  "keywords": ["znight", "cloudflare", "cloudflare-workers", "workers", "workerd", "cron-triggers", "serverless"],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "@znight/source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.mts",
+  "files": ["dist", "src"],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "bun test --conditions=@znight/source test"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@znight/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@znight/http": "workspace:^",
+    "@znight/schedule": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@znight/http": {
+      "optional": true
+    },
+    "@znight/schedule": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@znight/compiler": "workspace:*",
+    "@znight/http": "workspace:*",
+    "@znight/schedule": "workspace:*",
+    "@znight/testing": "workspace:*",
+    "hono": "5.0.6"
+  },
+  "znight": {
+    "apiVersion": 1,
+    "provides": [
+      {
+        "export": "WorkerContext",
+        "plugin": "CloudflarePlugin",
+        "scope": "singleton"
+      }
+    ]
+  }
+}

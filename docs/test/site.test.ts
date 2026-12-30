@@ -105,6 +105,7 @@ describe('error reference', () => {
     ['@znight/websocket', 50, 59],
     ['@znight/graphql', 60, 69],
     ['@znight/events', 70, 79],
+    ['@znight/cloudflare', 80, 89],
   ]
   const numberOf = (code: string): number => Number(code.slice('ZNIGHT'.length))
 

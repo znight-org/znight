@@ -269,6 +269,7 @@ function sidebarPackages(): DefaultTheme.SidebarItem[] {
         { text: '@znight/events', link: '/packages/events' },
         { text: '@znight/config', link: '/packages/config' },
         { text: '@znight/observability', link: '/packages/observability' },
+        { text: '@znight/cloudflare', link: '/packages/cloudflare' },
       ],
     },
     {

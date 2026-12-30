@@ -313,6 +313,7 @@ export class MonitorScheduler implements OnReady {
 | `addInterval(...)`, `addTimeout(...)`          | Same, with a duration (a timeout added while running fires `delay` after the call)               |
 | `remove(name, { abort? })`                     | Stops future runs and runs not started yet; a running run goes on unless `abort` (ZNIGHT042)     |
 | `trigger(name)`                                | Runs the job now through the whole pipeline; never rejects for a job failure                     |
+| `runDue(at)`                                   | Runs the cron jobs due in the minute of `at`, for an [external scheduler](#external-schedulers)  |
 | `idle()`                                       | Resolves once no run is in flight (queued runs included)                                         |
 
 Each `ScheduledJob` exposes `name`, `kind`, `origin`, `schedule` (`'0 8 * * MON-FRI (Europe/Paris)'`,
@@ -370,6 +371,27 @@ export class JobsController {
   }
 }
 ```
+
+## External schedulers
+
+Some platforms have no process that stays up between two runs (Cloudflare Workers, functions), or already have a
+scheduler (a Kubernetes `CronJob`, Cloud Scheduler, EventBridge). Let it wake the application up, and call `runDue()`:
+
+```ts
+const results = await registry.runDue(new Date())
+```
+
+It runs the cron jobs whose **own** schedule, in their own time zone, has an occurrence in the minute of the given
+date. The caller may fire more often than needed, but not less: a trigger every minute covers every job.
+
+- The whole pipeline applies (overlap, lock, scope, hooks), and `ctx.scheduledAt` is the occurrence, on the minute.
+- It works without `app.start()` and with `enabled: false`. Paused and disabled jobs, intervals and timeouts are left
+  out. `runOnStart` has no effect. A job with a seconds field runs once, for its first occurrence of the minute.
+- It resolves with the result of each due job, sorted by name, and never rejects for a job failure: check `outcome`.
+- An occurrence runs once per process: a second call for the same minute, or for an earlier one, gives `skipped`. When
+  several processes may be called for the same minute, use a [lock store](#one-runner-across-instances).
+
+On Cloudflare Workers, `createWorker()` of [`@znight/cloudflare`](../cloudflare/README.md) calls it for you.
 
 ## Overlap and maxDuration
 

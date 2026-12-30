@@ -230,6 +230,23 @@ export class MonitorScheduler implements OnReady {
 `registry.trigger(name)` runs a job now, through the whole pipeline: overlap, lock, scope and hooks. It
 resolves with the result of the run, so an admin endpoint takes a few lines.
 
+### External schedulers {#external-schedulers}
+
+`registry.runDue(date)` lets another scheduler drive your `@Cron()` jobs: a Kubernetes `CronJob`, Cloud Scheduler, or
+the Cron Triggers of [Cloudflare Workers](/guide/cloudflare-workers#cron-triggers), where `createWorker()` calls it for
+you. It runs the jobs whose own schedule, in their own time zone, falls in the minute of `date`:
+
+```ts
+const results = await registry.runDue(new Date())
+const failed = results.filter(result => result.outcome === 'failed')
+```
+
+- It works without `app.start()` and with `enabled: false`. Paused and disabled jobs do not run, and intervals and
+  timeouts are never due.
+- It resolves with one result per due job, and never rejects because a job failed.
+- An occurrence runs once per process. When several processes may be called for the same minute, use a
+  [lock store](#one-runner-across-instances).
+
 ## Observability and testing
 
 Every occurrence goes through the `schedule:run` hook of `@znight/core`.

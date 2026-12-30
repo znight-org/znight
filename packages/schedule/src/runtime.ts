@@ -98,6 +98,7 @@ export interface JobInit {
 export type RuntimeState = 'bootstrapped' | 'running' | 'stopping' | 'stopped'
 
 const RESYNC_MS = 60_000
+const MINUTE = 60_000
 const DAY = 86_400_000
 const MAX_DRAIN_MS = 2 ** 31 - 1
 /** {@link ScheduleRuntime} `#acquire()`: the run was aborted before the store answered. */
@@ -365,6 +366,40 @@ export class ScheduleRuntime {
       return Promise.reject(error)
     }
     return this.#dispatch(job, this.clock.now(), 'manual')
+  }
+
+  /** Runs the cron jobs with an occurrence in the minute of `at` (see `SchedulerRegistry.runDue()`). */
+  runDue(at: number): Promise<JobRunResult[]> {
+    try {
+      this.assertOpen('runDue()')
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    const minute = Math.floor(at / MINUTE) * MINUTE
+    const runs: Promise<JobRunResult>[] = []
+    for (const job of this.jobs()) {
+      if (job.schedule.kind !== 'cron' || job.state !== 'scheduled') continue
+      const occurrence = job.schedule.engine.next(minute - 1)
+      if (occurrence === undefined || occurrence >= minute + MINUTE) continue
+      if (job.lastOccurrence !== undefined && occurrence <= job.lastOccurrence) {
+        runs.push(Promise.resolve(this.#alreadyRun(job, occurrence)))
+        continue
+      }
+      job.lastOccurrence = occurrence
+      runs.push(this.#dispatch(job, occurrence, 'schedule'))
+    }
+    return Promise.all(runs)
+  }
+
+  /** An occurrence given to {@link runDue} twice, or after a later one: it never runs again. */
+  #alreadyRun(job: JobRecord, occurrence: number): JobRunResult {
+    const runId = randomUUID()
+    this.#services.logger.debug(`Schedule: job '${job.name}' not run: this occurrence or a later one already ran`, {
+      job: job.name,
+      runId,
+      scheduledAt: new Date(occurrence).toISOString(),
+    })
+    return this.#notExecuted(job, runId, occurrence, 'schedule', 'skipped', performance.now())
   }
 
   remove(name: string, abort: boolean): void {

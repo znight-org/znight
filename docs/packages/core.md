@@ -233,6 +233,7 @@ Augment `ZnightHooks` to declare your own hooks. See [Plugins & hooks](/guide/pl
 | `ZNIGHT050` – `ZNIGHT059` | [`@znight/websocket`](/packages/websocket)             |
 | `ZNIGHT060` – `ZNIGHT069` | [`@znight/graphql`](/packages/graphql)                 |
 | `ZNIGHT070` – `ZNIGHT079` | [`@znight/events`](/packages/events)                   |
+| `ZNIGHT080` – `ZNIGHT089` | [`@znight/cloudflare`](/packages/cloudflare)           |
 
 Third-party packages get no `ZNIGHT` code. Every code is in the
 [error reference](/reference/error-codes).

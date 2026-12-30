@@ -292,6 +292,7 @@ are optional peer dependencies.
 | [`@znight/schedule`](./packages/schedule)           | Scheduled jobs, with locks across instances                                               |
 | [`@znight/config`](./packages/config)               | Typed config classes from env, files, Vault and AWS, GCP, Azure, OCI secrets              |
 | [`@znight/observability`](./packages/observability) | Pino logging, Prometheus metrics, OpenTelemetry tracing                                   |
+| [`@znight/cloudflare`](./packages/cloudflare)       | Cloudflare Workers: the Worker entry, bindings, Cron Triggers                             |
 | [`@znight/testing`](./packages/testing)             | `TestBed` and `TestApp` (dev)                                                             |
 | [`@znight/cli`](./packages/cli)                     | `znight new`, `g`, `generate`, `dev`, `build`, `start`, `openapi` (dev)                   |
 
