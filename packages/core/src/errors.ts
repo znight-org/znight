@@ -7,7 +7,8 @@
  *   messaging, config, observability).
  * - From `ZNIGHT030`, each first-party package reserves a block of ten: `ZNIGHT030`–`039`
  *   `@znight/openapi`, `ZNIGHT040`–`049` `@znight/schedule`, `ZNIGHT050`–`059` `@znight/websocket`,
- *   `ZNIGHT060`–`069` `@znight/graphql`, `ZNIGHT070`–`079` `@znight/events`.
+ *   `ZNIGHT060`–`069` `@znight/graphql`, `ZNIGHT070`–`079` `@znight/events`, `ZNIGHT080`–`089`
+ *   `@znight/cloudflare`.
  *
  * Within a range, codes are allocated in order without gaps. A package uses its block for its own
  * failure modes, with one catch-all code for invalid usage and options, and reuses a lower code
@@ -158,6 +159,14 @@ export const ErrorCode = {
    * options, the NestJS string form, a detached listener depending on a request-scoped external.
    */
   InvalidEventListener: 'ZNIGHT070',
+
+  // ZNIGHT080–089: @znight/cloudflare (RFC 0016)
+  /**
+   * The application cannot run on Cloudflare Workers as it is set up: `CloudflarePlugin` away from
+   * Workers without `env`, or `createWorker()` without `HttpPlugin` nor `SchedulePlugin`, with an HTTP
+   * adapter that has no `fetch`, or with `@Interval` / `@Timeout` jobs.
+   */
+  InvalidCloudflareSetup: 'ZNIGHT080',
 } as const
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -212,6 +221,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ErrorCode, string>> = {
   ZNIGHT067: 'Invalid GraphQL SDL: the schema-first .graphql files cannot be read, parsed or validated',
   ZNIGHT068: 'GraphQL schema mismatch: schema-first resolvers do not cover or conform to the SDL',
   ZNIGHT070: 'Invalid event listener: an @OnEvent method does not listen to a class, or its options are invalid',
+  ZNIGHT080: 'Invalid Cloudflare Workers setup',
 }
 
 export interface ZnightErrorOptions extends ErrorOptions {

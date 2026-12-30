@@ -1,26 +1,26 @@
 ---
-description: Run a Znight application on Cloudflare Workers - the Worker entry, one database client per request, bindings, waitUntil, Cron Triggers, tests outside the Workers runtime, and what does not work there.
+description: Run a Znight application on Cloudflare Workers - the Worker entry with createWorker, bindings, one database client per request, waitUntil, Cron Triggers, tests outside the Workers runtime, and what does not work there.
 ---
 
 # Cloudflare Workers
 
-A Znight application can run on [Cloudflare Workers](https://developers.cloudflare.com/workers/), with the
-[Hono adapter](/packages/http#adapters) and the Vite plugin of Cloudflare. Workers are not servers, so three things
-change:
+A Znight application can run on [Cloudflare Workers](https://developers.cloudflare.com/workers/), with
+[`@znight/cloudflare`](/packages/cloudflare), the [Hono adapter](/packages/http#adapters) and the Vite plugin of
+Cloudflare. Workers are not servers, so three things change:
 
-- nothing listens on a port: you export a `fetch` function, and you never call `app.start()`;
+- nothing listens on a port: you export `createWorker(app)`, and you never call `app.start()`;
 - a **connection belongs to the request that opened it**: a database client cannot be a singleton;
 - the Worker may stop as soon as the response is sent.
 
 ::: warning Young support
 The samples of this page were run in `workerd`, the runtime of Workers, on a local machine. The test suite of Znight
-does not start this runtime yet. Try your application there before you rely on it. The page needs Znight 0.9.4.
+does not start this runtime yet. Try your application there before you rely on it.
 :::
 
 ## Set up the project {#setup}
 
 ```sh
-npm install @znight/core @znight/http hono
+npm install @znight/core @znight/http @znight/cloudflare hono
 npm install -D @znight/compiler @cloudflare/vite-plugin vite wrangler
 ```
 
@@ -32,13 +32,8 @@ import { znight } from '@znight/compiler'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  plugins: [
-    znight({
-      app: false, // the Cloudflare plugin configures the build
-      externals: ['src/worker-context.ts#WorkerContext'], // supplied by src/worker.ts
-    }),
-    cloudflare(),
-  ],
+  // app: false, since the Cloudflare plugin configures the build
+  plugins: [znight({ app: false }), cloudflare()],
 })
 ```
 
@@ -55,7 +50,7 @@ export default defineConfig({
 :::
 
 `vite dev` then runs your application in `workerd`, and reloads it when a file changes. `wrangler types` generates the
-type of your bindings, `Cloudflare.Env`.
+type of your bindings, `Cloudflare.Env`. Run it again when you change `wrangler.jsonc`.
 
 ::: details A front-end in the same project
 The compiler scans `src/**` by default. If `src/` holds your front-end, put the Worker in its own folder and tell the
@@ -66,7 +61,6 @@ znight({
   app: false,
   include: ['worker/**/*.ts'],
   outFile: 'worker/.znight/container.generated.ts',
-  externals: ['worker/worker-context.ts#WorkerContext'],
 })
 ```
 
@@ -74,48 +68,25 @@ znight({
 
 ## The Worker entry {#entry}
 
-`cloudflare:workers` exports your bindings (`env`) and `waitUntil()`. Import it **in the entry only**, and give both to
-your providers through a class of your own. The rest of the application then never depends on the Workers runtime:
-
-::: code-group
-
 ```ts [src/worker.ts]
-import { env, waitUntil } from 'cloudflare:workers'
+import { CloudflarePlugin, createWorker } from '@znight/cloudflare'
 import { HttpPlugin } from '@znight/http'
 import { honoAdapter } from '@znight/http/hono'
 
 import { createApplication } from './.znight/container.generated.js'
-import { WorkerContext } from './worker-context.js'
 
-const adapter = honoAdapter()
-
-await createApplication({
-  plugins: [HttpPlugin.configure({ adapter })],
-  providers: [[WorkerContext, { env, waitUntil }]],
+const app = await createApplication({
+  plugins: [CloudflarePlugin.configure(), HttpPlugin.configure({ adapter: honoAdapter() })],
 })
 
-export default {
-  // Cloudflare always sets cf-connecting-ip: it becomes ctx.ip
-  fetch: (request, env, context) =>
-    adapter.fetch(request, env, context, { remoteAddress: request.headers.get('cf-connecting-ip') ?? undefined }),
-} satisfies ExportedHandler<Cloudflare.Env>
+export default createWorker(app)
 ```
 
-```ts [src/worker-context.ts]
-/** What Cloudflare gives to the Worker: supplied by `worker.ts`, and by a fake in the tests. */
-export abstract class WorkerContext {
-  abstract readonly env: Cloudflare.Env
-  abstract waitUntil(promise: Promise<unknown>): void
-}
-```
+- `CloudflarePlugin` lets your providers inject the [bindings](#bindings).
+- `createWorker(app)` returns the handlers that Cloudflare calls: `fetch` for the requests, and `scheduled` for the
+  [Cron Triggers](#cron-triggers). `ctx.ip` is the address of the client, as Cloudflare gives it.
 
-:::
-
-`WorkerContext` is an [external](./plugins#supplying-values-to-the-container): the compiler knows its type from the
-`externals` option, and the entry supplies its value.
-
-Pass the three arguments of the Worker to `adapter.fetch`. The third one, the execution context, lets Znight finish a
-request [after its response](#wait-until).
+To add another handler, spread the result: `export default { ...createWorker(app), email }`.
 
 **Create the application at the top level of the module**, as above. It is created once, when Cloudflare loads the
 Worker, and it does not use the CPU time of a request. In return, Cloudflare forbids I/O, timers and random values at
@@ -129,6 +100,31 @@ within global scope.
 
 Create such a value in a request-scoped provider, or on first use.
 
+## Bindings {#bindings}
+
+Inject `WorkerContext` to read your bindings, variables and secrets. The compiler knows this class from the package:
+there is nothing to configure.
+
+```ts [src/files/receipt.storage.ts]
+import type { WorkerContext } from '@znight/cloudflare'
+
+import { Injectable } from '@znight/core'
+
+@Injectable()
+export class ReceiptStorage {
+  constructor(private readonly worker: WorkerContext) {}
+
+  async save(name: string, content: ArrayBuffer): Promise<void> {
+    await this.worker.env.RECEIPTS.put(name, content) // an R2 bucket
+  }
+}
+```
+
+Do not import `cloudflare:workers` in your providers: that module only exists on Workers, so your
+[tests](#tests) could not load them.
+
+`vars` and secrets are also in `process.env`, where [`@znight/config`](./configuration) reads them.
+
 ## One database client per request {#database}
 
 On a server, the database client is a singleton. On Workers, a client shared between two requests fails with
@@ -141,7 +137,7 @@ read the client of the current request through [`Lazy<T>`](./scopes#using-reques
 ::: code-group
 
 ```ts [src/database.ts]
-import type { WorkerContext } from './worker-context.js'
+import type { WorkerContext } from '@znight/cloudflare'
 
 import { Factory, Provides } from '@znight/core'
 import postgres, { type Sql } from 'postgres'
@@ -193,83 +189,101 @@ The bindings of Cloudflare, such as an R2 bucket, are not connections: a singlet
 
 ## Work after the response {#wait-until}
 
-Once the response is sent, Cloudflare may cancel what is still running. Pass this work to the `waitUntil()` of
-`WorkerContext`, which keeps the Worker alive for up to 30 seconds.
+Once the response is sent, Cloudflare may cancel what is still running. Pass this work to
+`WorkerContext.waitUntil()`, which keeps the Worker alive for up to 30 seconds:
 
-Znight does it for you for the **disposal of the request-scoped providers**, such as the client above. It runs after
-the response, and Cloudflare waits for it because `adapter.fetch` received the execution context.
+```ts
+this.worker.waitUntil(this.mailer.send(receipt))
+```
+
+A request-scoped provider is disposed of when its request ends, so work that goes on after the response must not use
+the database client of the request.
+
+Znight waits for you for the **disposal of the request-scoped providers**, such as the client above: it runs after the
+response, and `createWorker()` tells Cloudflare to wait for it.
 
 ## Cron Triggers {#cron-triggers}
 
-`@Cron()` jobs rely on timers, which do not exist between two requests. Let a
-[Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) call the job, through
-[`SchedulerRegistry`](./scheduling):
+Between two requests, a Worker has no timer to run your [`@Cron()` jobs](./scheduling). A
+[Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of Cloudflare wakes it up
+instead. Add `SchedulePlugin` to the entry, and declare when to wake up:
 
 ::: code-group
+
+```ts [src/jobs/closing.job.ts]
+import { Cron } from '@znight/schedule'
+
+import { AccountRepository } from '../accounts/account.repository.js'
+
+export class ClosingJob {
+  constructor(private readonly accounts: AccountRepository) {}
+
+  @Cron('0 18 * * MON-FRI', { name: 'closing', timeZone: 'Europe/Paris' })
+  async run(): Promise<void> {
+    console.log(`Closing ${await this.accounts.count()} accounts`)
+  }
+}
+```
 
 ```ts [src/worker.ts (excerpt)]
 import { SchedulePlugin } from '@znight/schedule'
 
-const schedule = SchedulePlugin.configure()
-
-await createApplication({
-  plugins: [schedule, HttpPlugin.configure({ adapter })],
-  providers: [[WorkerContext, { env, waitUntil }]],
+const app = await createApplication({
+  plugins: [CloudflarePlugin.configure(), SchedulePlugin.configure(), HttpPlugin.configure({ adapter: honoAdapter() })],
 })
-
-export default {
-  fetch: (request, env, context) => adapter.fetch(request, env, context),
-  async scheduled() {
-    const run = await schedule.registry.trigger('closing') // the name given to @Cron()
-    if (run.outcome === 'failed') throw run.error // Cloudflare reports the failure
-  },
-} satisfies ExportedHandler<Cloudflare.Env>
 ```
 
 ```jsonc [wrangler.jsonc (excerpt)]
 {
-  "triggers": { "crons": ["0 17 * * MON-FRI"] }
+  // 18:00 in Paris is 16:00 UTC in summer, and 17:00 UTC in winter
+  "triggers": { "crons": ["0 16,17 * * MON-FRI"] }
 }
 ```
 
 :::
 
-The job runs in its own request scope, with its own database client. With several triggers, `controller.cron`, the
-first argument of `scheduled()`, tells which one fired.
+**The trigger wakes the Worker, `@Cron()` decides what runs.** On each trigger, Znight runs the jobs whose own schedule,
+in their own time zone, falls in the current minute. Cron Triggers only know UTC, so list every UTC hour that may match:
+here the trigger fires twice a day, and the job runs once.
+
+A job that no trigger covers never runs, and nothing warns you yet. When in doubt, `* * * * *` covers every job.
 
 ::: warning Write the days with letters
-For Cloudflare, `1` is **Sunday**. For Znight and most cron tools, it is Monday. `1-5` therefore runs from Sunday to
-Thursday on Workers. `MON-FRI` means the same everywhere.
+For Cloudflare, `1` is **Sunday**. For Znight and most cron tools, it is Monday. In `wrangler.jsonc`, `1-5` therefore
+means from Sunday to Thursday. `MON-FRI` means the same everywhere.
 :::
 
-Cron Triggers use UTC. The schedule and the `timeZone` of `@Cron()` have no effect on Workers: only the triggers of
-`wrangler.jsonc` count.
+Each job runs in its own request scope, with its own database client. When a job fails, Cloudflare reports the trigger
+as failed. `@Interval()` and `@Timeout()` jobs would never run: `createWorker()` refuses them with
+[`ZNIGHT080`](/reference/error-codes#znight080).
+
+To try a trigger with `vite dev`, give the time of the job in `time`, in milliseconds (here a Monday at 17:00 UTC):
+
+```sh
+curl "http://localhost:5173/cdn-cgi/handler/scheduled?cron=0+16,17+*+*+MON-FRI&time=1799082000000"
+```
 
 ## Tests {#tests}
 
-Since only `worker.ts` imports `cloudflare:workers`, the tests run on Node.js or Bun, without the Workers runtime. Give
-them a fake `WorkerContext`:
+Give the bindings to `CloudflarePlugin`, and your tests run on Node.js or Bun, without the Workers runtime. A binding
+only needs the members that your code uses:
 
 ::: code-group
 
 ```ts [test/accounts.test.ts]
+import { CloudflarePlugin } from '@znight/cloudflare'
 import { HttpPlugin } from '@znight/http'
 import { TestApp } from '@znight/testing'
 import { expect, it } from 'vitest'
 
 import { metadata } from '../src/.znight/container.generated.js'
-import { WorkerContext } from '../src/worker-context.js'
 
-const worker = {
-  env: { HYPERDRIVE: { connectionString: 'postgres://postgres:postgres@localhost:5432/test' } },
-  waitUntil: () => {},
-}
+const env = { HYPERDRIVE: { connectionString: 'postgres://postgres:postgres@localhost:5432/test' } }
 
 it('counts the accounts', async () => {
   await using app = await TestApp.create({
     metadata,
-    plugins: [HttpPlugin.configure({ port: 0 })],
-    providers: [[WorkerContext, worker]],
+    plugins: [CloudflarePlugin.configure({ env }), HttpPlugin.configure({ port: 0 })],
   })
 
   const response = await app.inject({ method: 'GET', url: '/accounts/count' })
@@ -283,16 +297,18 @@ import { defineConfig } from 'vitest/config'
 
 // the options of vite.config.ts, without the cloudflare() plugin
 export default defineConfig({
-  plugins: [znight({ app: false, externals: ['src/worker-context.ts#WorkerContext'] })],
+  plugins: [znight({ app: false })],
 })
 ```
 
 :::
 
+The promises given to `waitUntil()` are awaited when the test application stops.
+
 ## What does not work there {#limits}
 
-- **Everything that `app.start()` starts**: the `onStart` and `onReady` hooks, `@Interval()` and `@Timeout()` jobs,
-  message consumers and WebSocket gateways.
+- **Everything that `app.start()` starts**: the `onStart` and `onReady` hooks, `runOnStart`, `@Interval()` and
+  `@Timeout()` jobs, message consumers and WebSocket gateways.
 - **`HttpResponse.file()`**: a Worker has no disk. Serve your files with
   [static assets](https://developers.cloudflare.com/workers/static-assets/), or stream them from R2 with
   `HttpResponse.stream()`.

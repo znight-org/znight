@@ -436,6 +436,28 @@
         "vite",
       ],
     },
+    "packages/cloudflare": {
+      "name": "@znight/cloudflare",
+      "version": "0.9.3",
+      "dependencies": {
+        "@znight/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@znight/compiler": "workspace:*",
+        "@znight/http": "workspace:*",
+        "@znight/schedule": "workspace:*",
+        "@znight/testing": "workspace:*",
+        "hono": "5.0.6",
+      },
+      "peerDependencies": {
+        "@znight/http": "workspace:^",
+        "@znight/schedule": "workspace:^",
+      },
+      "optionalPeers": [
+        "@znight/http",
+        "@znight/schedule",
+      ],
+    },
     "packages/compiler": {
       "name": "@znight/compiler",
       "version": "0.9.3",
@@ -1621,6 +1643,8 @@
     "@znight-examples/worker": ["@znight-examples/worker@workspace:examples/worker"],
 
     "@znight/cli": ["@znight/cli@workspace:packages/cli"],
+
+    "@znight/cloudflare": ["@znight/cloudflare@workspace:packages/cloudflare"],
 
     "@znight/compiler": ["@znight/compiler@workspace:packages/compiler"],
 

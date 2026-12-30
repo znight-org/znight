@@ -22,11 +22,11 @@ Until then, use the [cache recipe](/guide/aop#cache). Its `CacheStore` interface
 `@znight/graphql/apollo` will serve your GraphQL schema with Apollo Server, once Apollo accepts graphql-js 17. The
 engine and the GraphQL Yoga driver are already there ([RFC 0009](../rfcs/0009-graphql-drivers.md), milestone 3).
 
-### `@znight/cloudflare`
+### Cron Triggers checked at build time {#znight-cloudflare}
 
-A small package for [Cloudflare Workers](/guide/cloudflare-workers): `createWorker(app)`, injectable bindings, and `@Cron`
-jobs run by Cron Triggers ([RFC 0016](../rfcs/0016-cloudflare-workers.md), milestones 2 and 3). Today, the guide shows
-the code to write.
+[`@znight/cloudflare`](/packages/cloudflare) runs your application on [Cloudflare Workers](/guide/cloudflare-workers). The
+compiler will read `wrangler.jsonc`, and report a `@Cron()` job that no trigger covers
+([RFC 0016](../rfcs/0016-cloudflare-workers.md), milestone 3).
 
 ### Messaging drivers
 
@@ -180,4 +180,4 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0013](../rfcs/0013-config-secret-managers.md)      | Secret-store loaders (`@znight/config`)   | Implemented (0.8.0)                               |
 | [0014](../rfcs/0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Service Bus sessions planned |
 | [0015](../rfcs/0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                               |
-| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers                        | Milestone 1 implemented (0.9.4), 2 and 3 planned  |
+| [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Milestones 1 and 2 implemented, 3 planned         |

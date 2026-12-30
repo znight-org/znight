@@ -9,6 +9,7 @@ const RANGES: readonly (readonly [owner: string, first: number, last: number])[]
   ['@znight/websocket (reserved)', 50, 59],
   ['@znight/graphql', 60, 69],
   ['@znight/events', 70, 79],
+  ['@znight/cloudflare', 80, 89],
 ]
 
 const numberOf = (code: string): number => Number(code.slice('ZNIGHT'.length))
@@ -62,6 +63,7 @@ describe('ErrorCode', () => {
       InvalidGraphQLSdl: 'ZNIGHT067',
       GraphQLSchemaMismatch: 'ZNIGHT068',
       InvalidEventListener: 'ZNIGHT070',
+      InvalidCloudflareSetup: 'ZNIGHT080',
     })
   })
 

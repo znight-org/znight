@@ -143,7 +143,8 @@ class Schedule implements CronSchedule {
   }
 }
 
-function instant(value: Date | number, method: string): number {
+/** Internal: the epoch milliseconds of a date given to `method` (ZNIGHT040). */
+export function instant(value: Date | number, method: string): number {
   const time = value instanceof Date ? value.getTime() : value
   if (typeof time !== 'number' || !Number.isFinite(time)) {
     throw new InvalidScheduleError(`${method}(): expected a valid Date or epoch milliseconds, got ${String(value)}`)

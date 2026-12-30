@@ -2,9 +2,9 @@
 
 |          |     |
 | -------- | --- |
-| Status   | Accepted (2026-12-30), milestone 1 implemented (0.9.4) |
+| Status   | Accepted (2026-12-30), milestones 1 and 2 implemented |
 | Date     | 2026-12-30 |
-| Affects  | `@znight/http` (optional `AdapterRequest.waitUntil`, two more arguments for `honoAdapter().fetch`, a clear error when an application listens on Workers), `@znight/schedule` (`SchedulerRegistry.runDue()`), a new package `@znight/cloudflare`. Specification §7, §9.1, §9.6 and a new §9.10. No change to the compiler, the metadata or the container. One new error code in the last milestone (`ZNIGHT080`) |
+| Affects  | `@znight/http` (optional `AdapterRequest.waitUntil`, two more arguments for `honoAdapter().fetch`, a clear error when an application listens on Workers), `@znight/schedule` (`SchedulerRegistry.runDue()`), a new package `@znight/cloudflare`. Specification §7, §9.1, §9.6 and a new §9.10. No change to the compiler, the metadata or the container. One new error code (`ZNIGHT080`), and another one in the last milestone |
 | Decision | **Znight supports Cloudflare Workers with a small package on top of the Hono adapter.** `createWorker(app)` returns the `fetch` and `scheduled` handlers, `CloudflarePlugin` lets providers inject the bindings and `waitUntil()`, and `@Cron` jobs run from Cron Triggers. The database client stays a request-scoped provider written by the application |
 
 ## 1. Summary
@@ -120,8 +120,9 @@ export abstract class SchedulerRegistry {
   occurrence in that minute. The dialects do not have to agree: for Cloudflare, `1` is Sunday, for Znight it is Monday.
 - **Time zones work, although Cron Triggers use UTC.** For a job at 18:00 in Paris, declare the two possible hours,
   `0 16,17 * * MON-FRI`. The trigger fires twice a day, and the job runs once, in winter as in summer.
-- `ctx.scheduledAt` is the occurrence. With a lock store, two triggers that fire in the same minute run the job once,
-  since the store refuses an occurrence already claimed. Without a store, triggers must not overlap.
+- `ctx.scheduledAt` is the occurrence, and it runs once per process: a second call for the same minute gives `skipped`.
+  Cloudflare may use several processes: with a lock store, two triggers that fire in the same minute still run the job
+  once, since the store refuses an occurrence already claimed. Without a store, triggers must not overlap.
 - It works with `enabled: false` and without `app.start()`. Paused and disabled jobs do not run.
 - Intervals and timeouts are never due. A cron job with a seconds field runs at most once per call.
 
@@ -171,8 +172,8 @@ export class DatabaseFactory {
   adapter without `fetch` (Fastify, Express, `node:http`) is an error that names `honoAdapter()`;
 - `scheduled`, with `SchedulePlugin`: calls `runDue(controller.scheduledTime)`, then throws when a job failed, so that
   Cloudflare reports the invocation as failed;
-- it refuses `@Interval` and `@Timeout` jobs, which would never run, and names them. The error is raised when the Worker
-  loads, so a deployment fails instead of losing a job.
+- it refuses `@Interval` and `@Timeout` jobs, which would never run, and names them (a job disabled in the options of
+  `SchedulePlugin` is accepted). The error is raised when the Worker loads, so a deployment fails instead of losing a job.
 
 `@znight/http` and `@znight/schedule` are optional peers: a Worker may only serve HTTP, or only run jobs. To add another
 handler, spread the result: `export default { ...createWorker(app), email }`.
@@ -184,10 +185,12 @@ constructors and factories, the rest in request-scoped providers.
 
 - **ZNIGHT015** gets a hint when the message of the runtime says "global scope": make the provider request-scoped and
   inject it with `Lazy<T>`.
-- **ZNIGHT080** (milestone 3, new range `080`–`089`): the compiler extension of `@znight/cloudflare` reads
-  `wrangler.jsonc` through `ctx.inputFiles()`, and reports a `@Cron` job that no trigger covers, with the trigger to add.
-  It compares occurrences over a fixed reference year, so that a build never depends on the date. `@Interval` and
-  `@Timeout` jobs are reported at build time too.
+- **ZNIGHT080** (new range `080`–`089`): the errors of `createWorker()` and `CloudflarePlugin` above. Their hints are
+  part of the message, the only thing that Cloudflare prints when a Worker fails to load.
+- **ZNIGHT081** (milestone 3): the compiler extension of `@znight/cloudflare` reads `wrangler.jsonc` through
+  `ctx.inputFiles()`, and reports a `@Cron` job that no trigger covers, with the trigger to add. It compares occurrences
+  over a fixed reference year, so that a build never depends on the date. `@Interval` and `@Timeout` jobs are reported
+  at build time too (ZNIGHT080).
 
 A singleton that opens a connection by itself cannot be detected at build time. The guide says so.
 
@@ -196,8 +199,8 @@ A singleton that opens a connection by itself cannot be detected at build time. 
 | Milestone | Content | Release |
 | --------- | ------- | ------- |
 | M1 | 4.1: `waitUntil`, the arguments of `fetch`, the error of `listen()`, the hint of ZNIGHT015 | `patch`: optional additions |
-| M2 | 4.2 and 4.3: `runDue()`, `@znight/cloudflare`, the guide rewritten on top of them | `patch`, and a new package on npm |
-| M3 | 4.4: ZNIGHT080 | `patch` |
+| M2 | 4.2 and 4.3: `runDue()`, `@znight/cloudflare`, ZNIGHT080, the guide rewritten on top of them | `patch`, and a new package on npm |
+| M3 | 4.4: ZNIGHT081 | `patch` |
 
 M1 is useful alone, on any Fetch platform. Decide on M3 after a real application has used M2.
 
@@ -234,7 +237,7 @@ minified. Cloudflare allows 64 MiB, uncompressed.
 
 1. **A new package or a subpath of `@znight/http`?** The package, `@znight/cloudflare` (2026-12-30). It has to be created
    on npm, with its trusted publisher, before its first release.
-2. **Should the `workerd` test run in CI?** Open, to decide with milestone 2. It is the only way to notice a regression,
-   since no other test loads this runtime. It adds `miniflare` to the dev dependencies.
+2. **Should the `workerd` test run in CI?** Open. Milestone 2 was checked by hand in `workerd`, on a local machine. A
+   test in CI is the only way to notice a regression, since no other test loads this runtime. It adds `miniflare` to the dev dependencies.
 3. **A template in `znight new`?** Open. It would help more than the package itself for a first try, but it adds a second
    project layout to the CLI.

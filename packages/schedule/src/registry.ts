@@ -105,6 +105,22 @@ export abstract class SchedulerRegistry {
   abstract remove(name: string, options?: { readonly abort?: boolean }): void
   /** `get(name).trigger()`; unknown name: ZNIGHT042. */
   abstract trigger(name: string): Promise<JobRunResult>
+  /**
+   * Runs the cron jobs that have an occurrence in the minute of `at`, for an external scheduler
+   * (a Cron Trigger of Cloudflare Workers, a Kubernetes `CronJob`...) calling at most once a minute.
+   * The schedule and the time zone of each job decide, whatever the expression of the caller.
+   *
+   * The whole pipeline applies (overlap, lock, scope, hooks), with `trigger: 'schedule'` and the
+   * occurrence as `scheduledAt`. Works without `app.start()` and with `enabled: false`. Paused and
+   * disabled jobs, intervals and timeouts are left out. A job with several occurrences in the minute
+   * (a seconds field) runs once, for the first one. An occurrence already run in this process, or
+   * older than the last one, is `skipped`.
+   *
+   * Resolves with the result of every due job, sorted by name, and never rejects because a job failed;
+   * rejects with ZNIGHT021 when the scheduler is stopping or not bootstrapped, ZNIGHT040 for an
+   * invalid date.
+   */
+  abstract runDue(at: Date | number): Promise<JobRunResult[]>
   /** Resolves once no run is in flight (queued runs included). */
   abstract idle(): Promise<void>
 }

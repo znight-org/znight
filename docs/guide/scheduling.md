@@ -395,6 +395,7 @@ as a fencing token for your own writes.
 | One instance                                    | No store                                                           |
 | Several replicas that all run jobs              | A store. The simplest choice                                       |
 | Some replicas for HTTP, and others for the jobs | A store, and `enabled: false` on the HTTP replicas. For heavy jobs |
+| An external scheduler that calls your app       | `enabled: false`, and [`runDue()`](#external-schedulers)           |
 
 - **During a deployment**, old and new versions run together. With a store, no job runs twice.
 - **With `enabled: false`**, jobs are not scheduled, but you can still run them with `trigger()`. Keep the store on
@@ -403,6 +404,15 @@ as a fencing token for your own writes.
   redeploy.
 - **The default `ttl` of 30 s suits most jobs.** A shorter one gives a faster takeover after a crash, with more
   requests to the store.
+
+### External schedulers {#external-schedulers}
+
+A serverless platform has no process to keep the time between two runs. Let its scheduler (Cloud Scheduler,
+EventBridge, a Kubernetes `CronJob`) call a protected route every minute, and call `registry.runDue(new Date())` there.
+Your `@Cron()` jobs run as usual, each on its own schedule and in its own time zone.
+See the [reference](/packages/schedule#external-schedulers).
+
+On [Cloudflare Workers](./cloudflare-workers#cron-triggers), `createWorker()` does it for you.
 
 ### Postgres lock store {#postgres-lock-store}
 

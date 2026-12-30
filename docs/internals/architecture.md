@@ -53,6 +53,7 @@ packages/
                   helpers (/testing) (RFC 0011)
   websocket/      decorators, compiler extension, WebSocketPlugin, gateways, rooms, transports (/ws, /bun),
                   test helpers (/testing) (RFC 0003)
+  cloudflare/     createWorker(), CloudflarePlugin, WorkerContext: an application on Cloudflare Workers (RFC 0016)
   testing/        TestBed (auto-mocking), TestApp (e2e), mocks and spies
   cli/            `znight` binary: new, generate, g, dev, build, start, openapi
 examples/         runnable example applications: rest-api, microservice, worker, secure-api, storefront-api,
@@ -604,13 +605,14 @@ application provider, e.g. `class AppLogger implements CoreLogger`) nor package-
 | ZNIGHT067 | Invalid GraphQL SDL (schema-first, RFC 0007): no `.graphql` file matches the `schema` globs, a syntax error, a type defined twice, a duplicate field, value or argument, an unknown type or directive, an extension of a missing type or of another kind, a graphql-js schema validation error, `@oneOf` inputs, a scalar without `scalar()` definition; a custom directive, a description or `@specifiedBy` on a built-in scalar (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | error / warning                                |
 | ZNIGHT068 | GraphQL schema mismatch (schema-first, RFC 0007): a root field without resolver, a resolver method naming no field, `@Resolver('X')` naming no object type, `@Args('x')` naming no argument, an object field neither a resolver nor the returned TypeScript type provides, a signature not conforming to the SDL types (nullability, lists, scalars, enums, union and interface members, input objects)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | error                                          |
 | ZNIGHT070 | Invalid event listener (`@znight/events`, RFC 0011): an `@OnEvent` method without exactly one undecorated parameter, a parameter that is not a class or a union of classes (interface, type alias, primitive, `object`, `unknown`, `any`, inline type, no annotation), a class with type arguments, an optional or nullable event, an event class the generated module cannot import, options that are not static or unknown, `order` not a finite integer, `detached` not a boolean, a string argument (the `@nestjs/event-emitter` form), a detached listener whose host reaches a request-scoped external; warnings: union members overlapping by inheritance (registered once), `@OnEvent` on an abstract class no concrete provider extends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | error / warning                                |
+| ZNIGHT080 | Invalid Cloudflare Workers setup (`@znight/cloudflare`, RFC 0016), at startup: `CloudflarePlugin` without `env` where `cloudflare:workers` cannot be loaded, an `env` that is not an object; `createWorker()` on an application without `HttpPlugin` nor `SchedulePlugin`, with an HTTP adapter that has no `fetch`, or with `@Interval` / `@Timeout` jobs that are not disabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | error                                          |
 
 Codes are allocated by range (`rfcs/README.md`): `ZNIGHT001`–`029` belong to the core, the
 compiler and the features shipped in 0.1 (http, messaging, config, observability); from
 `ZNIGHT030`, each first-party package reserves a block of ten in the `@znight/core` catalogue
 (`030`–`039` `@znight/openapi`, `040`–`049` `@znight/schedule`, `050`–`059` `@znight/websocket`,
-reserved by RFC 0003, `060`–`069` `@znight/graphql`, RFC 0005, and `070`–`079` `@znight/events`,
-RFC 0011). Codes are allocated in order
+reserved by RFC 0003, `060`–`069` `@znight/graphql`, RFC 0005, `070`–`079` `@znight/events`,
+RFC 0011, and `080`–`089` `@znight/cloudflare`, RFC 0016). Codes are allocated in order
 inside a block and never change meaning. A package uses its block for its own failure modes, with
 one catch-all code for invalid usage and options, and reuses a lower code when the meaning is the
 same (a decorator on the wrong target is always ZNIGHT005). Third-party packages get no `ZNIGHT`
@@ -1399,6 +1401,7 @@ Manifests of the `@znight/*` packages:
 | `@znight/graphql`       | `@znight/graphql/compiler`   | `GraphQLContext` (request), `PubSub`, `GraphQLPlugin` (singleton) → `GraphQLPlugin`                                                      | —                                                                                              |
 | `@znight/websocket`     | `@znight/websocket/compiler` | `WsConnection` (request), `WsServer`, `WebSocketPlugin` (singleton) → `WebSocketPlugin`                                                  | —                                                                                              |
 | `@znight/events`        | `@znight/events/compiler`    | `EventPublisher` → `EventsPlugin` (singleton)                                                                                            | —                                                                                              |
+| `@znight/cloudflare`    | —                            | `WorkerContext` → `CloudflarePlugin` (singleton)                                                                                         | —                                                                                              |
 
 `@znight/compiler`, `@znight/testing` and `@znight/cli` have no manifest. Subpath exports:
 `@znight/http` (`/node`, `/fastify`, `/express`, `/hono`, `/path`, `/compiler`), `@znight/messaging`
@@ -3378,11 +3381,21 @@ interface ScheduleMetadata {
   `addTimeout(name, schedule, handler, options?)` (validated at once: ZNIGHT040, ZNIGHT041,
   ZNIGHT043), `remove(name, { abort? })` (runs not started yet are dropped, a running run goes on
   unless `abort`), `trigger(name)` (the whole pipeline, its own scope, even
-  with `enabled: false`; resolves with the `JobRunResult`, never rejects for a job failure), `idle()`;
+  with `enabled: false`; resolves with the `JobRunResult`, never rejects for a job failure),
+  `runDue(at)` (below), `idle()`;
   each `ScheduledJob` has `pause()`, `resume()`, `reschedule()` (same kind; a timeout is armed
   again at `max(now + delay, last occurrence + 1 ms)`, also from its own run, and a `done` job is
   scheduled again), `trigger()`, `nextRun`, `lastRun`, `nextRuns(count)`. Reschedules and dynamic
   jobs are not persisted.
+- **External schedulers (normative, RFC 0016).** `runDue(at)` runs every cron job in state
+  `scheduled` whose schedule, in its own time zone, has an occurrence in the minute of `at`
+  (`[minute, minute + 60 s)`; the first one when the job has a seconds field), through the whole
+  pipeline, with `trigger: 'schedule'` and the occurrence as `scheduledAt`. It MUST work without
+  `app.start()` and with `enabled: false`. Paused and disabled jobs, intervals and timeouts are
+  left out. An occurrence that already ran in the process, or older than the last one, is `skipped`
+  (logged at `debug`). It resolves with one `JobRunResult` per due job, sorted by name, and never
+  rejects for a job failure; it rejects with ZNIGHT021 when the scheduler is not bootstrapped or
+  stopping, and with ZNIGHT040 for an invalid date.
 - `parseCron(expression, { timeZone? })` (`next`, `nextRuns`, `matches`) and `parseDuration` expose
   the engine (ZNIGHT040 as `InvalidScheduleError` with `field`, `start`, `end`). `next`, `nextRuns`
   and `matches` MUST reject an instant outside the `Date` range (±8.64e15 epoch ms) with ZNIGHT040,
@@ -4062,6 +4075,30 @@ are ZNIGHT050):
 `@znight/websocket/testing` provides `createTestConnection()` (a `WsConnection` recording
 `emitted`, `sent` and `broadcasts`) and `createTestServer({ paths? })` (a `WsServer` recording
 broadcasts).
+
+### 9.10 Cloudflare Workers (`@znight/cloudflare`)
+
+RFC 0016. The package has no compiler extension: its manifest declares the external `WorkerContext`
+(§7). It depends on `@znight/core` only; `@znight/http` and `@znight/schedule` are optional peers, of
+which it imports types (their plugins are found with `app.getPlugin()`).
+
+- `WorkerContext` is an abstract class: `env` (`Cloudflare.Env`, a global interface that the package
+  declares empty and that `wrangler types` completes) and `waitUntil(promise)`.
+- `CloudflarePlugin.configure({ env? })` (name `cloudflare`) supplies it in `register`. Without
+  `env`, it loads `cloudflare:workers` at that time, never when the package is imported; a failure is
+  ZNIGHT080. With `env` (tests), that module MUST NOT be loaded: `waitUntil()` tracks the promises,
+  logs the rejected ones at `error`, and `onStop` (`onDispose` for an application that never started)
+  waits for them, within the shutdown timeouts of §8.2.
+- `createWorker(app)` takes an application that is created and **not started**, and returns an object
+  with only the handlers that the application can serve:
+  - `fetch(request, env, context)`, with `HttpPlugin`: the `fetch` of the adapter (§9.1), given the
+    execution context and the `cf-connecting-ip` header as `connection.remoteAddress`;
+  - `scheduled(controller)`, with `SchedulePlugin`: `runDue(controller.scheduledTime)` (§9.6). It MUST
+    reject when a run failed, once every run is over: with the error of the run, or an
+    `AggregateError` when several failed. A trigger without a due job is not an error (`debug` log).
+- `createWorker()` throws ZNIGHT080 without either plugin, when the adapter has no `fetch`, and when an
+  interval or a timeout is not `disabled`: no timer runs between two requests. The hints of these
+  errors are part of their message, the only thing that Cloudflare prints when a Worker fails to load.
 
 ## 10. Testing (`@znight/testing`)
 
