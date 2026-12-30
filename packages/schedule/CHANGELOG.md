@@ -1,5 +1,13 @@
 # @znight/schedule
 
+## 0.9.7
+
+### Patch Changes
+
+- Updated dependencies [aba59c9]
+  - @znight/compiler@0.9.7
+  - @znight/core@0.9.7
+
 ## 0.9.6
 
 ### Patch Changes
