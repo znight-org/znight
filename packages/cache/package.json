@@ -1,6 +1,6 @@
 {
   "name": "@znight/cache",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "Znight cache: the results of methods cached with typed caches checked at build time, evictions that hold, memory store",
   "license": "MIT",
   "author": "Ugho STEPHAN",

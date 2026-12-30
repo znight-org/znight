@@ -1,5 +1,13 @@
 # @znight/http
 
+## 0.9.6
+
+### Patch Changes
+
+- 2e67ed8: `bunAdapter()` and `honoAdapter()` on Bun no longer cut a request whose handler takes more than 10 s to answer: the `idleTimeout` of `Bun.serve()` is lifted while a request is handled, like on the other adapters. It still closes unused connections and requests whose body stops coming.
+- @znight/compiler@0.9.6
+  - @znight/core@0.9.6
+
 ## 0.9.5
 
 ### Patch Changes

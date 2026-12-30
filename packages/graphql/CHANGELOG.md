@@ -1,5 +1,15 @@
 # @znight/graphql
 
+## 0.9.6
+
+### Patch Changes
+
+- Updated dependencies [2e67ed8]
+  - @znight/http@0.9.6
+  - @znight/compiler@0.9.6
+  - @znight/core@0.9.6
+  - @znight/testing@0.9.6
+
 ## 0.9.5
 
 ### Patch Changes
