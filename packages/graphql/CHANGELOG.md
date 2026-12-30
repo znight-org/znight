@@ -1,5 +1,21 @@
 # @znight/graphql
 
+## 0.9.4
+
+### Patch Changes
+
+- 95923b9: Add the Apollo Server driver: `apolloDriver()` of `@znight/graphql/apollo` serves the schema with Apollo Server 6, its plugins and Apollo Sandbox, on every adapter (RFC 0009).
+- b7029a4: Fix the GraphiQL page of `yogaDriver()`, which the default `content-security-policy` of `HttpPlugin` blocked: that page now has its own policy.
+- Updated dependencies [0a9cb7a]
+- Updated dependencies [5693c09]
+- Updated dependencies [fa4b8dd]
+- Updated dependencies [714a9ce]
+- Updated dependencies [0a9cb7a]
+  - @znight/http@0.9.4
+  - @znight/core@0.9.4
+  - @znight/compiler@0.9.4
+  - @znight/testing@0.9.4
+
 ## 0.9.3
 
 ### Patch Changes

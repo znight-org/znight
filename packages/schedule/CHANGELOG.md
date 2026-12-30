@@ -1,5 +1,16 @@
 # @znight/schedule
 
+## 0.9.4
+
+### Patch Changes
+
+- 5693c09: New package `@znight/cloudflare` (RFC 0016, milestone 2): `createWorker(app)` returns the `fetch` and `scheduled` handlers of a Cloudflare Worker, and `CloudflarePlugin` lets providers inject its bindings and `waitUntil()` as `WorkerContext`. `SchedulerRegistry.runDue(date)` runs the `@Cron()` jobs due in a minute, for Cron Triggers and any other external scheduler. New error code `ZNIGHT080`.
+- Updated dependencies [5693c09]
+- Updated dependencies [fa4b8dd]
+- Updated dependencies [714a9ce]
+  - @znight/core@0.9.4
+  - @znight/compiler@0.9.4
+
 ## 0.9.3
 
 ### Patch Changes
