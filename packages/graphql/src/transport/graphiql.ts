@@ -51,6 +51,11 @@ export interface GraphiQLPage {
   readonly csp: string
 }
 
+/** The `content-security-policy` source that allows an inline script: the hash of its text. */
+export function scriptHash(code: string): string {
+  return `'sha256-${createHash('sha256').update(code).digest('base64')}'`
+}
+
 /** `<`, `>` and `&` escaped: JSON safe inside a `<script>` element. */
 function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
@@ -71,7 +76,6 @@ export function renderGraphiQL(endpoint: string): GraphiQLPage {
     `const fetcher = GraphiQL.createFetcher({ url: ${scriptJson(endpoint)} })`,
     `ReactDOM.createRoot(document.getElementById('graphiql')).render(React.createElement(GraphiQL, { fetcher }))`,
   ].join('\n')
-  const hash = `'sha256-${createHash('sha256').update(inline).digest('base64')}'`
   const html = [
     '<!doctype html>',
     '<html lang="en">',
@@ -92,7 +96,7 @@ export function renderGraphiQL(endpoint: string): GraphiQLPage {
   ].join('\n')
   const csp = [
     "default-src 'none'",
-    `script-src ${GRAPHIQL_CDN} ${hash}`,
+    `script-src ${GRAPHIQL_CDN} ${scriptHash(inline)}`,
     // GraphiQL and CodeMirror set inline styles
     `style-src 'unsafe-inline' ${GRAPHIQL_CDN}`,
     `font-src data: ${GRAPHIQL_CDN}`,

@@ -25,7 +25,7 @@ import type { GraphQLContext } from './types.ts'
 import { ErrorCode, ZnightError } from '@znight/core'
 import { HttpResponse, parseByteSize } from '@znight/http'
 import { GraphQLError } from 'graphql'
-import { createYoga } from 'graphql-yoga'
+import { createYoga, renderGraphiQL } from 'graphql-yoga'
 
 import {
   acceptsHtml,
@@ -36,6 +36,7 @@ import {
   shuttingDown,
 } from './transport/driver.ts'
 import { fetchRequest, type RequestClass } from './transport/fetch.ts'
+import { scriptHash } from './transport/graphiql.ts'
 import { isJsonRequest, notJson } from './transport/http.ts'
 
 /** The server context the driver gives Yoga: the `HttpContext` of the route, as `znight`. */
@@ -186,6 +187,13 @@ type Yoga = YogaServerInstance<YogaServerContext, Record<string, unknown>>
 const SSE: EngineExecuteOptions = Object.freeze({ transport: 'sse' })
 const DEFAULT_BODY_LIMIT = 1024 * 1024
 
+/** What Yoga's GraphiQL page loads its scripts, styles and workers from. */
+const GRAPHIQL_SOURCE = 'https://unpkg.com/@graphql-yoga/'
+
+/** The request a GraphiQL page answers, in the options Yoga hands to its renderer. */
+const PAGE_OF: unique symbol = Symbol('znight.graphiql')
+type PageOptions = GraphiQLOptions & { readonly [PAGE_OF]?: HttpContext }
+
 class Driver implements YogaDriver {
   readonly name = 'yoga' as const
   readonly #options: YogaDriverOptions
@@ -195,6 +203,8 @@ class Driver implements YogaDriver {
   #get = true
   #ide = false
   #limit = DEFAULT_BODY_LIMIT
+  /** The policy of the GraphiQL page Yoga rendered for a request. */
+  readonly #policies = new WeakMap<HttpContext, string>()
 
   constructor(options: YogaDriverOptions) {
     this.#options = options
@@ -230,7 +240,8 @@ class Driver implements YogaDriver {
       logging,
       schema: engine.schema,
       graphqlEndpoint: settings.path,
-      graphiql: settings.ide ? (graphiql ?? true) : false,
+      graphiql: settings.ide ? (_request, server): PageOptions => ({ ...graphiql, [PAGE_OF]: server.znight }) : false,
+      renderGraphiQL: this.#renderPage,
       landingPage: false,
       healthCheckEndpoint: UNREACHABLE,
       // the engine masked its errors (kept as they are); those thrown outside of it are masked here
@@ -268,7 +279,29 @@ class Driver implements YogaDriver {
     const server: YogaServerContext = { znight: ctx }
     // Yoga may answer synchronously, or with a thenable of its own: settled as a native promise
     if (request instanceof Promise) return request.then(built => yoga.fetch(built, server)).then(httpReply)
-    return Promise.resolve(yoga.fetch(request, server)).then(httpReply)
+    const reply = Promise.resolve(yoga.fetch(request, server)).then(httpReply)
+    return this.#ide && ctx.method === 'GET' ? reply.then(page => this.#allowPage(ctx, page)) : reply
+  }
+
+  /** Yoga's page, or the one of the `renderGraphiQL` option, whose policy waits for the response. */
+  readonly #renderPage = async (options: PageOptions): Promise<string> => {
+    const custom = this.#options.renderGraphiQL
+    const body = await (custom ?? renderGraphiQL)(options)
+    const html = typeof body === 'string' ? body : await new Response(body).text()
+    const ctx = options[PAGE_OF]
+    // a custom page loads GraphiQL from the CDN of its choice
+    if (ctx !== undefined) this.#policies.set(ctx, pagePolicy(html, custom ? 'https:' : GRAPHIQL_SOURCE))
+    return html
+  }
+
+  /**
+   * The default policy of `HttpPlugin` (`default-src 'none'`) would block the GraphiQL page: that
+   * response gets its own, unless a plugin of Yoga set one.
+   */
+  readonly #allowPage = (ctx: HttpContext, page: HttpResponse<unknown>): HttpResponse<unknown> => {
+    const policy = this.#policies.get(ctx)
+    if (policy === undefined || page.headers['content-security-policy'] !== undefined) return page
+    return page.withHeader('content-security-policy', policy)
   }
 
   /** `POST`: JSON bodies only (the 415 of the built-in transport otherwise: no CSRF). */
@@ -283,6 +316,30 @@ class Driver implements YogaDriver {
     if (this.#get || (this.#ide && acceptsHtml(ctx))) return this.#handle(ctx)
     return getNotAllowed()
   }
+}
+
+/** An inline script of an HTML page, and its text. */
+const INLINE_SCRIPT = /<script\b(?![^>]*\ssrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi
+
+/**
+ * The `content-security-policy` of a GraphiQL page: its inline scripts by hash, what it loads from
+ * `source`, Monaco's workers (blobs) and styles, and requests to this server only.
+ */
+function pagePolicy(html: string, source: string): string {
+  // a browser hashes the text it parsed, whose line ends are normalised
+  const scripts = Array.from(html.matchAll(INLINE_SCRIPT), ([, code = '']) => scriptHash(code.replace(/\r\n?/g, '\n')))
+  return [
+    "default-src 'none'",
+    `script-src ${[source, ...scripts].join(' ')}`,
+    'worker-src blob:',
+    `connect-src 'self' ${source}`,
+    `style-src 'unsafe-inline' ${source}`,
+    `font-src data: ${source}`,
+    "img-src 'self' data: https:", // the logo and favicon options
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ')
 }
 
 /** A path no request reaches: the driver's routes only serve the GraphQL endpoint. */

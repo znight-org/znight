@@ -3850,7 +3850,10 @@ interface GraphQLDriver {
   text body in UTF-8 (no `charset`, or `utf-8`) and not content-encoded (no `content-encoding`, or
   `identity`) as its text (with its `content-length`); any other body (GraphQL over SSE, incremental
   delivery, a body compressed by a Yoga plugin, another charset) as its bytes, in a native
-  `ReadableStream` reading it as the client receives it, cancelled when the client leaves. `GET` without `http.get` answers 405 (`allow: POST`) unless it asks for GraphiQL (`accept: text/html`)
+  `ReadableStream` reading it as the client receives it, cancelled when the client leaves. The
+  GraphiQL page (Yoga's, or the one of `renderGraphiQL`), and no other response, MUST be sent with a
+  `content-security-policy` that lets it run (its inline scripts by hash), unless a Yoga plugin set one.
+  `GET` without `http.get` answers 405 (`allow: POST`) unless it asks for GraphiQL (`accept: text/html`)
   with `graphiql` on; a mutation over `GET` is Yoga's 405 (`allow: POST`). A `POST` whose
   `content-type` is not JSON (the built-in transport's test: `application/json`, UTF-8) MUST be
   answered with the built-in transport's 415 before Yoga parses it, so that no form, multipart or

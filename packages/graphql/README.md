@@ -1060,6 +1060,11 @@ GraphQLPlugin.configure({ driver: yogaDriver({ plugins: [usePersistedOperations(
   content type (a form, `multipart/form-data`, `text/plain`, `application/graphql`) is the built-in
   transport's 415, before Yoga parses it, so a cross-site page cannot run a mutation with the
   user's cookies (no CSRF: a JSON body always needs a CORS preflight).
+- **The GraphiQL page** has its own `content-security-policy`, since the default one of `HttpPlugin`
+  would block it: its inline scripts by hash, `unpkg.com/@graphql-yoga/` for the rest, and requests to
+  your server only. With the `renderGraphiQL` option (`@graphql-yoga/render-graphiql` embeds
+  everything in the page), any `https:` source is allowed instead. A policy that one of your Yoga
+  plugins sets on the response is kept.
 - **Errors.** The engine's errors (masked already) and `GraphQLError`s thrown on purpose (a plugin's
   rate limit, Yoga's request errors) are sent as they are. Any other error thrown outside the engine
   (an Envelop plugin's hook, Yoga itself) is logged once by Znight and masked like the engine masks
