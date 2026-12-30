@@ -27,8 +27,14 @@ import { HttpResponse, parseByteSize } from '@znight/http'
 import { GraphQLError } from 'graphql'
 import { createYoga } from 'graphql-yoga'
 
-import { GraphQLErrorCode } from './errors.ts'
-import { MEDIA, Media, type MediaKind, negotiate } from './transport/accept.ts'
+import {
+  acceptsHtml,
+  getNotAllowed,
+  isOriginalGraphQLError,
+  jsonMedia,
+  maskOutsideError,
+  shuttingDown,
+} from './transport/driver.ts'
 import { fetchRequest, type RequestClass } from './transport/fetch.ts'
 import { isJsonRequest, notJson } from './transport/http.ts'
 
@@ -360,31 +366,6 @@ function requestIdOf(payload: { readonly context: Partial<YogaServerContext> }):
   return payload.context.znight?.requestId ?? crypto.randomUUID()
 }
 
-function acceptsHtml(ctx: HttpContext): boolean {
-  return ctx.headers['accept']?.includes('text/html') === true
-}
-
-/** The JSON type a refusal is written in, like the built-in transport: `application/json` unless the client prefers `application/graphql-response+json`. */
-function jsonMedia(accept: string | undefined): MediaKind {
-  const media = (negotiate(accept, (1 << Media.GraphQLJson) | (1 << Media.Json)) & MEDIA) as MediaKind
-  return media === Media.None ? Media.Json : media
-}
-
-/** A request reaching the driver once it stopped (after `HttpPlugin` drained): 503. */
-function shuttingDown(): Response {
-  return Response.json(
-    {
-      errors: [
-        {
-          message: 'The server is shutting down, retry later',
-          extensions: { code: GraphQLErrorCode.ServiceUnavailable },
-        },
-      ],
-    },
-    { status: 503 },
-  )
-}
-
 /**
  * Yoga's `maskError`: the errors of the engine (masked already) and the `GraphQLError`s thrown on
  * purpose (by Yoga or a plugin, with a code) are kept; any other error, thrown outside the engine
@@ -394,31 +375,8 @@ function shuttingDown(): Response {
 function outsideErrors(expose: boolean, logger: CoreLogger): (error: unknown, message: string) => Error {
   return (error, message) => {
     if (isOriginalGraphQLError(error)) return error
-    logger.error('GraphQL: an error was thrown outside the engine (by Yoga or an Envelop plugin)', { err: error })
-    const original = error instanceof Error ? error : new Error(String(error))
-    return new GraphQLError(expose ? original.message : message, {
-      originalError: original,
-      extensions: { code: GraphQLErrorCode.InternalServerError },
-    })
+    return maskOutsideError(error, { expose, message, by: 'Yoga or an Envelop plugin', logger })
   }
-}
-
-/** A `GraphQLError` that wraps no other error: the engine's, or thrown on purpose. */
-function isOriginalGraphQLError(error: unknown): error is GraphQLError {
-  if (!(error instanceof GraphQLError)) return false
-  const original = error.originalError
-  return original === undefined || original === null || isOriginalGraphQLError(original)
-}
-
-function getNotAllowed(): Response {
-  return Response.json(
-    {
-      errors: [
-        { message: 'GraphQL operations are sent with POST on this endpoint', extensions: { code: 'BAD_REQUEST' } },
-      ],
-    },
-    { status: 405, headers: { allow: 'POST' } },
-  )
 }
 
 /** Envelop's onExecute payload (the part the driver reads). */

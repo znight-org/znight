@@ -354,6 +354,20 @@ describe('execute', () => {
     await scope.close()
   })
 
+  it("carries the server context's own symbols, where a server keeps its instrumentation of the resolvers", async () => {
+    await using booted = await boot(metadata())
+    const { engine } = booted.plugin
+    const hook = Symbol('server.willResolveField')
+    // like Apollo Server: a non-enumerable property of its context value
+    const server = Object.defineProperty({ tenant: 'acme' }, hook, { value: () => 'resolving' })
+    await engine.execute({ schema: engine.schema, document: engine.parse('{ context }'), contextValue: server })
+    const ctx = seen as unknown as Record<string | symbol, unknown>
+    expect((ctx[hook] as () => string)()).toBe('resolving')
+    // the other properties stay on serverContext
+    expect(ctx['tenant']).toBeUndefined()
+    expect(seen?.serverContext).toBe(server)
+  })
+
   it('aborts an asynchronous execution with its signal', async () => {
     await using booted = await boot(metadata())
     const engine = booted.plugin.engine

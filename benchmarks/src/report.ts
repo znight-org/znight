@@ -16,7 +16,7 @@ import { dirname, join, relative } from 'node:path'
 
 import { barChart, highlightsCard } from './charts.ts'
 import { GRAPHQL_OPERATIONS } from './graphql-operations.ts'
-import { GRAPHQL_VARIANTS, graphqlVariantLabel } from './graphql-variants.ts'
+import { GRAPHQL_VARIANTS, type GraphqlVariant, graphqlVariantLabel } from './graphql-variants.ts'
 import { formatCount, graphqlSummary, highlights } from './highlights.ts'
 import { readResults, toJson } from './results.ts'
 import { ADAPTER_NAMES, FRAMEWORK_NAMES, RUNTIME_NAMES, VARIANTS, variantLabel } from './variants.ts'
@@ -208,7 +208,7 @@ export function renderCharts(results: Results): Map<string, string> {
   if (graphql !== undefined) {
     const series = seriesNames(results, 'graphql')
     for (const operation of GRAPHQL_OPERATIONS) {
-      const rows: BarRow[] = GRAPHQL_VARIANTS.map(variant => ({
+      const rows: BarRow[] = measuredGraphql(graphql).map(variant => ({
         group: variant.server,
         label: variant.label,
         highlight: variant.framework === 'znight',
@@ -240,6 +240,11 @@ export function renderCharts(results: Results): Map<string, string> {
 // ---------------------------------------------------------------------------------------------
 // Tables
 // ---------------------------------------------------------------------------------------------
+
+/** The GraphQL applications of a run: one added since the last published run has no row until the next one. */
+function measuredGraphql(suite: NonNullable<Results['graphql']>): readonly GraphqlVariant[] {
+  return GRAPHQL_VARIANTS.filter(({ id }) => [...suite.results, ...suite.skipped].some(entry => entry.variant === id))
+}
 
 function environmentBlock(results: Results): string {
   const environment = results.http?.environment ?? results.boot?.environment ?? results.di?.environment
@@ -387,7 +392,7 @@ function graphqlBlock(results: Results): string {
     graphql.skipped.some(s => s.variant === variant && s.runtime === runtime)
   for (const operation of GRAPHQL_OPERATIONS) {
     if (!graphql.results.some(r => r.operation === operation)) continue
-    const rows = GRAPHQL_VARIANTS.map(variant => {
+    const rows = measuredGraphql(graphql).map(variant => {
       const bold = variant.framework === 'znight'
       const label = bold ? `**${graphqlVariantLabel(variant)}**` : graphqlVariantLabel(variant)
       return [

@@ -186,20 +186,27 @@ describe('repository boundaries (architecture §2)', () => {
     expect(forbidden.map(({ specifier, chain }) => `${specifier} (${show(chain)})`)).toEqual([])
   })
 
-  it('@znight/graphql never loads a driver: graphql-yoga only through @znight/graphql/yoga (RFC 0009 §4.15)', () => {
+  it('@znight/graphql never loads a driver: each server only through its entry (RFC 0009 §4.15)', () => {
     const graphql = packages.find(pkg => pkg.manifest.name === '@znight/graphql')
-    const yoga = graphql?.entries.get('./yoga')
-    expect(yoga).toBeDefined()
+    const drivers = { './yoga': 'graphql-yoga', './apollo': '@apollo/server' }
+    const servers = Object.values(drivers)
+    const serverOf = (specifier: string) =>
+      servers.find(server => specifier === server || specifier.startsWith(`${server}/`))
+    const entries = Object.keys(drivers).map(subpath => graphql?.entries.get(subpath))
+    expect(entries).not.toContain(undefined)
     for (const subpath of ['.', './testing']) {
       const { files, bare } = closure(graphql?.entries.get(subpath) ?? '')
-      expect(files.filter(({ file }) => file === yoga).map(({ chain }) => show(chain))).toEqual([])
-      const servers = bare.filter(
-        ({ specifier }) => specifier === 'graphql-yoga' || specifier.startsWith('@znight/graphql/'),
+      expect(files.filter(({ file }) => entries.includes(file)).map(({ chain }) => show(chain))).toEqual([])
+      const loaded = bare.filter(
+        ({ specifier }) => serverOf(specifier) !== undefined || specifier.startsWith('@znight/graphql/'),
       )
-      expect(servers.map(({ specifier, chain }) => `${specifier} (${show(chain)})`)).toEqual([])
+      expect(loaded.map(({ specifier, chain }) => `${specifier} (${show(chain)})`)).toEqual([])
     }
-    const { bare } = closure(yoga ?? '')
-    expect(bare.map(({ specifier }) => specifier)).toContain('graphql-yoga')
+    for (const [subpath, server] of Object.entries(drivers)) {
+      const { bare } = closure(graphql?.entries.get(subpath) ?? '')
+      // a driver loads its server, never another one's
+      expect([...new Set(bare.map(({ specifier }) => serverOf(specifier)))].filter(Boolean)).toEqual([server])
+    }
   })
 
   it('@znight/graphql/compiler loads lazily only the build-time modules of graphql-js (RFC 0007 §7)', () => {
