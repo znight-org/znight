@@ -44,8 +44,8 @@ npm install -D @znight/compiler vite
 
 Runs on Node.js >= 24 and Bun >= 1.3 (ESM only). `@znight/http` and `graphql` 17 are required peer
 dependencies, `dataloader` is a dependency, `@znight/testing` an optional peer (for
-`@znight/graphql/testing`), `graphql-yoga` 6 an optional peer (for the Yoga driver,
-`@znight/graphql/yoga`).
+`@znight/graphql/testing`), `graphql-yoga` 6 and `@apollo/server` 6 optional peers (for the Yoga
+driver, `@znight/graphql/yoga`, and the Apollo driver, `@znight/graphql/apollo`).
 
 ## Contents
 
@@ -562,7 +562,7 @@ throws fails the field like the method would (`errors[]`, or a result mapper). A
 is not a GraphQL argument: it never appears in the schema. Resolver classes implementing
 `ParamResolver` are resolved in the operation scope. Custom parameters belong to the field
 resolvers of the schema, so they work the same through the built-in transport, `plugin.execute()`
-and a driver such as `yogaDriver()` (RFC 0009).
+and a driver such as `yogaDriver()` or `apolloDriver()` (RFC 0009).
 
 ## Authorization
 
@@ -842,7 +842,7 @@ requestId? }`. A direct execution has no HTTP guards of its own: inside a contro
 route's request scope, after the route's guards. With `http: false`, a controller can hand its
 requests to another GraphQL server that delegates the execution to `execute()` and `subscribe()`;
 a [driver](#drivers-and-the-engine) does it without the copying, on the parsed document (GraphQL
-Yoga: [`yogaDriver()`](#graphql-yoga)).
+Yoga: [`yogaDriver()`](#graphql-yoga); Apollo Server: [`apolloDriver()`](#apollo-server)).
 
 ```ts
 const plugin = app.getPlugin<GraphQLPlugin>('graphql')
@@ -912,9 +912,9 @@ GraphQLPlugin.configure({ guards: [AccessGuard], driver: yogaDriver() })
 
 Resolvers, guards, loaders, result mappers, request-scoped providers and tests do not change: the
 server calls `plugin.engine`, which runs the compiled schema with everything this README describes.
-**GraphQL Yoga** is the first driver ([`@znight/graphql/yoga`](#graphql-yoga)); **Apollo Server**
-follows once it accepts graphql-js 17. Any other graphql-js-shaped server takes the engine as it
-is: a driver is a small object, checked with the [conformance suite](#driver-conformance).
+Two drivers are included: **GraphQL Yoga** ([`@znight/graphql/yoga`](#graphql-yoga)) and **Apollo
+Server** ([`@znight/graphql/apollo`](#apollo-server)). Any other graphql-js-shaped server takes the
+engine as it is: a driver is a small object, checked with the [conformance suite](#driver-conformance).
 
 **The engine.** `plugin.engine` (after bootstrap, and the first argument of `driver.start()`):
 
@@ -929,8 +929,10 @@ is: a driver is a small object, checked with the [conformance suite](#driver-con
 | `subscribe(args, options?)`     | A validated subscription: a stream of results (loaders renewed per event), or a single error result; the `maxActive` cap is shared with every transport, and the plugin ends the stream when the application stops          |
 
 `options` is `{ transport?: 'http' | 'sse' | 'ws', signal?, requestId? }`; the signal defaults to
-`args.abortSignal`, then to the HTTP request's. The functions are bound and have graphql-js's
-signatures, so they fit `graphql-http`, `graphql-sse`, `graphql-ws` and Envelop's `useEngine` as
+`args.abortSignal`, then to the HTTP request's. The own symbol properties of `args.contextValue` are
+copied to the `GraphQLContext`: a server that instruments the fields through symbols of its context
+value (the `willResolveField` hooks of Apollo Server) finds them there. The functions are bound and
+have graphql-js's signatures, so they fit `graphql-http`, `graphql-sse`, `graphql-ws` and Envelop's `useEngine` as
 they are. Every operation produces one `graphql:operation` event with the driver's name, and
 documents rejected by `parse` or `validate` are observed too.
 
@@ -1006,8 +1008,10 @@ export function graphqlHttpDriver(): GraphQLDriver {
   internal executor directly: an application without driver pays nothing for the abstraction.
 
 `executeOperation()` and `subscribeOperation()` of `@znight/graphql/testing` send their requests to
-the driver's routes like to the built-in endpoint. The repository's tests run the `graphql-http`
-audits against the driver above and the Yoga driver on the four adapters, on Node.js and Bun.
+the driver's routes like to the built-in endpoint; `subscribeOperation()` falls back to
+`plugin.subscribe()` when the driver has no event stream (Apollo Server). The repository's tests run
+the `graphql-http` audits against the driver above, the Yoga driver and the Apollo driver on the
+four adapters, on Node.js and Bun.
 
 ### GraphQL Yoga
 
@@ -1078,6 +1082,79 @@ GraphQLPlugin.configure({ driver: yogaDriver({ plugins: [usePersistedOperations(
 - **Cost.** Yoga's request parsing, its plugin chain and the Web objects cost about 13 to 18 µs per
   request on Bun and 27 to 45 µs on Node.js in the in-process benchmark (`test/bench/http.bench.ts`),
   against about 1.6 µs and 5.5 µs for the built-in transport.
+
+### Apollo Server
+
+`@znight/graphql/apollo` serves the schema with [Apollo Server](https://www.apollographql.com/docs/apollo-server)
+6 (`@apollo/server`, an optional peer dependency loaded by this entry only; it needs `graphql`
+17.1 or later). No Apollo integration package is needed, on any adapter:
+
+```ts
+import { ApolloServerPluginUsageReporting } from '@apollo/server/plugin/usageReporting'
+import { GraphQLPlugin } from '@znight/graphql'
+import { apolloDriver } from '@znight/graphql/apollo'
+
+GraphQLPlugin.configure({ driver: apolloDriver({ plugins: [ApolloServerPluginUsageReporting()] }) })
+```
+
+| Export                   | What                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `apolloDriver(options?)` | The driver (`name: 'apollo'`); `driver.apollo` is the `ApolloServer` once started                                        |
+| `ApolloDriverOptions`    | Apollo Server's options without those Znight owns (below)                                                                |
+| `apolloContext(ctx)`     | Apollo Server's context value of an operation (`znight`: the `HttpContext`, and what plugins added), ZNIGHT066 otherwise |
+| `ApolloServerContext`    | Its type                                                                                                                 |
+
+- **Apollo Server parses and validates, the engine executes.** The driver gives the engine to Apollo
+  Server through its `gateway` option, its supported way to run a schema executed elsewhere. Apollo
+  Server keeps its own document cache (`documentStore`) and receives the engine's limits
+  (`maxTokens`), rules and introspection switch; your `validationRules` are added to them. A valid
+  operation gives one `graphql:operation` event with `driver: 'apollo'`. A document that Apollo Server
+  rejects never reaches the engine, so the hook does not see it: use a plugin (`didEncounterErrors`).
+- **Owned options**, refused with ZNIGHT066 (a type error first): `schema`, `typeDefs`, `resolvers`,
+  `gateway`, `rootValue`, `fieldResolver`, `executionOptions` and `dangerouslyDisableValidation` (the
+  engine's), `parseOptions` (`limits.maxTokens`), `introspection`,
+  `includeStacktraceInErrorResponses` (`exposeErrors`), `allowBatchedHttpRequests` (one operation per
+  request: the operations of a batch would share the request scope, where each one's
+  `GraphQLContext` would replace the other's), `stopOnTerminationSignals` (the application stops
+  Apollo Server) and `nodeEnv` (`introspection`, `graphiql` and `exposeErrors` decide).
+  Apollo Server logs through the application logger unless `logger` is set.
+- **Plugins.** Apollo Server's plugins work, the field hooks (`willResolveField`), cache control and
+  automatic persisted queries included. `ApolloServerPluginDrainHttpServer` is not needed:
+  `HttpPlugin` drains the requests. The field hooks have a cost, and the cache control plugin that
+  Apollo Server installs by default uses them: add `ApolloServerPluginCacheControlDisabled()` if you
+  do not set cache hints. The subscription callback plugin
+  (`ApolloServerPluginSubscriptionCallback`) is not supported: it executes the events itself, without
+  the engine.
+- **Response cache.** A hit of `@apollo/server-plugin-response-cache` answers without the engine:
+  guards, loaders, error mappers, request-scoped providers and the hook do not run for that request.
+  A `PUBLIC` response is shared by every client, even with a `sessionId`: give what a guard protects
+  the `PRIVATE` scope, and return from `sessionId` the credential that the guards authenticate.
+- **Environment variables.** Apollo Server reads its own: with `APOLLO_KEY` and `APOLLO_GRAPH_REF`, it
+  reports usage to GraphOS; with `APOLLO_SCHEMA_REPORTING=true`, it also sends the schema.
+- **Routes.** `GET` and `POST` on `path`. A `POST` body is `application/json` only, like the built-in
+  transport (415 otherwise), read under `http.bodyLimit`. A query over `GET` needs one of the headers
+  of Apollo Server's CSRF prevention (`apollo-require-preflight`, `x-apollo-operation-name`, or
+  `content-type: application/json`), 400 otherwise; `csrfPrevention` configures it. With `http.get`
+  off, `GET` is a 405 (`allow: POST`), and so is a mutation over `GET`.
+- **The landing page.** With `graphiql` on, a browser opening `path` gets Apollo Sandbox, which Apollo
+  loads from its own servers. The page keeps the content security policy that Apollo Server writes in
+  it, and the driver replaces the default policy of `HttpPlugin` by `frame-ancestors 'none'` on that
+  response. A landing page plugin of `plugins` is served whatever `graphiql` says.
+- **Errors.** The engine's errors (masked already) and `GraphQLError`s thrown on purpose (a plugin's
+  rate limit, Apollo Server's request errors) are sent as they are. Any other error thrown outside
+  the engine (a plugin's hook, Apollo Server itself) is logged and masked like the engine masks one:
+  `Unexpected error.` with code `INTERNAL_SERVER_ERROR` (its message with `exposeErrors`).
+  `formatError` runs last, on masked errors; if it throws, its error is logged and masked. The codes
+  and statuses of request errors are Apollo Server's: `OPERATION_RESOLUTION_FAILURE` for an unknown
+  operation name, `PERSISTED_QUERY_NOT_FOUND`, and a 400 even with `accept: application/json`, where
+  the built-in transport answers 200. An `http` extension on an error (`{ status, headers }`) sets
+  the response, as in any Apollo Server.
+- **Subscriptions.** Apollo Server has none over HTTP: a subscription is a 400 (`BAD_REQUEST`), and a
+  request that only accepts `text/event-stream` a 406. Use the built-in transport or Yoga if you need
+  them. `plugin.subscribe()` works, and so does `subscribeOperation()` in tests.
+- **Shutdown.** Requests in flight are served until the drain is over, then the driver awaits
+  `ApolloServer.stop()` (the plugins' `serverWillStop`); a request reaching the stopped driver gets a
+  503.
 
 ### Driver conformance
 
@@ -1605,8 +1682,9 @@ are emitted by schema-first only: code-first sections, hashes and artifacts are 
   custom internal enum values (an enum value is its SDL name).
 - **Subscriptions over SSE only.** No `graphql-ws` (WebSocket), no SSE single connection mode, no
   multipart subscriptions.
-- **Drivers**: the built-in transport and GraphQL Yoga (`@znight/graphql/yoga`); Apollo Server once it
-  accepts graphql-js 17. Yoga plugins that replace the execution (`useGraphQlJit`) are refused.
+- **Drivers**: the built-in transport, GraphQL Yoga (`@znight/graphql/yoga`) and Apollo Server
+  (`@znight/graphql/apollo`, without subscriptions). Yoga plugins that replace the execution
+  (`useGraphQlJit`) are refused.
 - No `@defer` / `@stream`, no persisted or trusted documents, no query cost analysis, no response
   cache, no federation or schema stitching, no file uploads (use an HTTP upload route), no operation
   batching.

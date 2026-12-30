@@ -8,6 +8,7 @@
     "typecheck": "znight generate && tsc --noEmit"
   },
   "dependencies": {
+    "@apollo/server": "6.0.1",
     "@znight/core": "workspace:*",
     "@znight/graphql": "workspace:*",
     "@znight/http": "workspace:*",

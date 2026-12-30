@@ -6,6 +6,7 @@ export default defineConfig({
     compiler: 'src/compiler/index.ts',
     testing: 'src/testing.ts',
     yoga: 'src/yoga.ts',
+    apollo: 'src/apollo.ts',
   },
   format: 'esm',
   platform: 'node',

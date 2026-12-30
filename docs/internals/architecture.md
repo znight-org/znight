@@ -48,7 +48,7 @@ packages/
                   stores, test clock and lock store scenarios (/testing) (RFC 0004)
   graphql/        decorators, compiler extension (schema derived from TypeScript types, or schema-first
                   SDL checked at build time), GraphQLPlugin (graphql-js 17, GraphQL over HTTP and SSE,
-                  or a driver: /yoga, RFC 0009), loaders, PubSub, test helpers (/testing) (RFCs 0005, 0007)
+                  or a driver: /yoga, /apollo, RFC 0009), loaders, PubSub, test helpers (/testing) (RFCs 0005, 0007)
   events/         decorators (@OnEvent), compiler extension, EventsPlugin, EventPublisher, dispatcher, test
                   helpers (/testing) (RFC 0011)
   websocket/      decorators, compiler extension, WebSocketPlugin, gateways, rooms, transports (/ws, /bun),
@@ -1407,8 +1407,8 @@ Manifests of the `@znight/*` packages:
 `@znight/http` (`/node`, `/fastify`, `/express`, `/hono`, `/path`, `/compiler`), `@znight/messaging`
 (`/memory`, `/rabbitmq`, `/sqs`, `/kafka`, `/pubsub`, `/nats`, `/azure-service-bus`, `/redis`, `/testing`, `/compiler`), `@znight/config` (`/compiler`),
 `@znight/openapi` (`/compiler`, `/emit`, `/vite`, `/testing`; RFC 0002), `@znight/schedule`
-(`/compiler`, `/testing`; RFC 0004), `@znight/graphql` (`/compiler`, `/testing`, `/yoga`; RFCs 0005,
-0009), `@znight/events` (`/compiler`, `/testing`; RFC 0011), `@znight/websocket` (`/ws`, `/bun`,
+(`/compiler`, `/testing`; RFC 0004), `@znight/graphql` (`/compiler`, `/testing`, `/yoga`,
+`/apollo`; RFCs 0005, 0009), `@znight/events` (`/compiler`, `/testing`; RFC 0011), `@znight/websocket` (`/ws`, `/bun`,
 `/testing`, `/compiler`; RFC 0003); `@znight/compiler` has `/bun` (the preload), the CLI the `znight`
 bin and `/orphan-guard`.
 
@@ -1746,7 +1746,7 @@ turns an error into a failure emits it, so that one listener covers every transp
 | `events`    | an error of a detached listener or of `emit()` (inline errors of `publish()` reject it: its caller reports them), whatever `onError` does                                                                                                                      | `UserCreated WelcomeMail.send`                                 | `event`, `listener?`, `detached`, `mode`                                                       | the published object                                                       |
 | `lifecycle` | a failed `Application.create()` (before the rollback) or `start()`, and each failed shutdown step (before the plugins' `onDispose`)                                                                                                                            | `Application.start()`, the step label (`Plugin "db" onStop()`) | `phase` (`bootstrap` / `start` / `stop`)                                                       | `undefined`                                                                |
 
-Impl.: errors thrown outside the engine by a GraphQL driver (Yoga, an Envelop plugin) and
+Impl.: errors thrown outside the engine by a GraphQL driver (Yoga, Apollo Server, one of their plugins) and
 `uncaughtException` / `unhandledRejection` are not reported.
 
 ### 8.4 AOP
@@ -3674,8 +3674,8 @@ below; absent: the built-in transport); unknown keys and invalid values are ZNIG
   `invoke` directly, with no extra closure nor `await`. Root subscription guards run once, when the
   subscription starts.
 - **Execution:** one operation per request scope (no batching, on every driver: the Yoga driver
-  refuses Yoga's `batching`, since the operations of a batch would share the request scope and its
-  `GraphQLContext` entry); `plugin.execute()` /
+  refuses Yoga's `batching` and the Apollo driver `allowBatchedHttpRequests`, since the operations of
+  a batch would share the request scope and its `GraphQLContext` entry); `plugin.execute()` /
   `subscribe()` run in the current scope or open one. A document is parsed with `maxTokens`,
   checked against `maxDepth` (introspection fields exempt), `maxAliases` and `maxDirectives` in one
   pass (aliases as written, and as each operation executes them: a fragment spread several times
@@ -3756,13 +3756,16 @@ below; absent: the built-in transport); unknown keys and invalid values are ZNIG
   that closes on overflow, ending that subscription with `SUBSCRIPTION_OVERFLOW`.
 - `@znight/graphql/testing` (optional peer `@znight/testing`): `executeOperation(app, request)`
   (`POST` through `app.inject()`, or `plugin.execute()` without HTTP transport),
-  `subscribeOperation(app, request)` (SSE through `app.injectStream()`, or `plugin.subscribe()`;
-  resolves once the subscription is established; `next()` times out, 2 s by default),
+  `subscribeOperation(app, request)` (SSE through `app.injectStream()`, or `plugin.subscribe()`
+  without HTTP transport and when the driver answers a subscription with a 406, having no event
+  stream; resolves once the subscription is established; `next()` times out, 2 s by default),
   `fakeLoader<L>(values)` and `describeDriverConformance({ driver, test, adapters?,
   subscriptions? })` (the driver conformance scenarios of RFC 0009 §12, with the caller's
   `describe` / `it` / `beforeAll` / `afterAll` and `node:assert`).
 - `@znight/graphql/yoga` (optional peer `graphql-yoga` 6, loaded by this entry only; the root and
   `/testing` entries never import it): `yogaDriver(options?)` and `yogaContext(ctx)`, see below.
+- `@znight/graphql/apollo` (optional peer `@apollo/server` 6, loaded by this entry only, like
+  `/yoga`): `apolloDriver(options?)` and `apolloContext(ctx)`, see below.
 
 **Engine and drivers (normative, RFC 0009).** `plugin.engine` (after bootstrap) is the
 `GraphQLEngine` of the plugin: graphql-js-shaped functions, bound, that any GraphQL server calls.
@@ -3806,7 +3809,9 @@ interface GraphQLDriver {
   (ZNIGHT066 otherwise). The operation runs in the current request scope (the HTTP scope of a
   route-mounted driver), else in a scope of its own (for a subscription, its whole life); the
   `GraphQLContext` is seeded in it and passed as `contextValue`; `args.contextValue` is
-  `GraphQLContext.serverContext`; `transport` defaults to `'http'`; the signal is
+  `GraphQLContext.serverContext`, and its own symbol properties are copied to the `GraphQLContext`
+  (servers instrument field resolvers through symbols of the context value: Apollo Server's
+  `willResolveField`); `transport` defaults to `'http'`; the signal is
   `options.signal`, else `args.abortSignal`, else the HTTP request's, or the plugin's outside a
   request (followed by an execution only while it is pending, like the built-in transport: no
   listener stays on the signal once the execution settles). Resolver pipelines, loaders (renewed per
@@ -3869,6 +3874,34 @@ interface GraphQLDriver {
   once through the application logger. `stop()` awaits `yoga.dispose()`; a request reaching the
   driver once stopped is a 503 (`SERVICE_UNAVAILABLE`). `yogaContext(ctx)` returns
   `ctx.serverContext` when it is Yoga's context of the driver (ZNIGHT066 otherwise).
+- **The Apollo driver** (`apolloDriver()`, `name: 'apollo'`) is route-mounted: `GET` and `POST` on
+  `path`. `start()` creates the `ApolloServer` and awaits its `start()`; the engine is its `gateway`
+  (`GatewayInterface`): `load()` gives `engine.schema` as the API schema and an executor calling
+  `engine.execute()` with the document, the variables and the operation name Apollo Server parsed
+  and validated, and its context value (`{ znight: HttpContext }`). Apollo Server validates with
+  `validationRules: [...engine.rules, ...options.validationRules]`, `parseOptions.maxTokens` from
+  `settings.maxTokens`, `hideSuggestions` when introspection is off, and `introspection: true` (the
+  engine's rule refuses it, once). The options Znight owns (`schema`, `typeDefs`, `resolvers`,
+  `gateway`, `rootValue`, `fieldResolver`, `executionOptions`, `parseOptions`, `introspection`,
+  `dangerouslyDisableValidation`, `includeStacktraceInErrorResponses`, `allowBatchedHttpRequests`,
+  `stopOnTerminationSignals`, `nodeEnv`) are ZNIGHT066 when `apolloDriver()` is called (absent from
+  `ApolloDriverOptions`: a type error first). Documents Apollo Server rejects are not observed by the
+  hook. A code set by an engine's rule (`QUERY_TOO_COMPLEX`) MUST reach the client, though Apollo
+  Server gives every validation error `GRAPHQL_VALIDATION_FAILED`.
+- A route handler of the Apollo driver calls `executeHTTPGraphQLRequest()` with the method, the
+  headers, the query string, the parsed body and `ctx.signal`; a complete body is returned as text, a
+  chunked one as a stream read as the client receives it and ended when the client leaves. A `POST`
+  whose `content-type` is not JSON MUST be answered with the built-in transport's 415, and its body is
+  read under `http.bodyLimit` like the built-in transport's. `GET` without `http.get` answers 405
+  (`allow: POST`) unless it asks for the landing page (`accept: text/html`) with `graphiql` on, whose
+  query string is then not handed over. `graphiql` serves Apollo Sandbox; off, Apollo Server's default
+  landing page is disabled, and one the application installs is still served. An HTML page is sent
+  with `content-security-policy: frame-ancestors 'none'` instead of `HttpPlugin`'s default, since it
+  carries its own policy in a `<meta>` tag. A subscription is refused with a `BAD_REQUEST` error (400).
+  An error thrown outside the engine is logged and masked as with the Yoga driver, before the
+  application's `formatError`, whose own failure is masked too. `stop()` awaits `ApolloServer.stop()`;
+  a request reaching the driver once stopped is a 503. `apolloContext(ctx)` returns
+  `ctx.serverContext` when it is Apollo Server's context value of the driver (ZNIGHT066 otherwise).
 
 **Impl.** Two concurrent `plugin.execute()` calls in one request scope share the scope's
 `GraphQLContext` entry (`@Ctx()` gets the right one). The SDL of a `GraphQLScalarType` definition

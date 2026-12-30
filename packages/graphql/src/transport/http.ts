@@ -60,6 +60,9 @@ const JSON_200 = Object.freeze({ status: 200 })
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true })
 
+const MISSING_BODY = 'Missing request body: send { query, variables?, operationName? }'
+const MALFORMED_BODY = 'Malformed JSON body'
+
 /** A request error before execution: `{ errors: [{ message, extensions: { code } }] }`. */
 function errorBody(message: string, code: string = GraphQLErrorCode.BadRequest): FormattedExecutionResult {
   return { errors: [{ message, extensions: { code } }] }
@@ -92,7 +95,7 @@ const GET_NOT_ALLOWED = errorReply(
 
 /**
  * Whether a `POST` body is JSON (`application/json`, UTF-8): the only body the endpoint takes (and
- * the Yoga driver), so that a cross-site request, which cannot send it without a CORS preflight,
+ * the drivers), so that a cross-site request, which cannot send it without a CORS preflight,
  * never executes an operation. `content-type` values seen most often are compared before parsing.
  */
 export function isJsonRequest(contentType: string | undefined): boolean {
@@ -106,6 +109,40 @@ export function isJsonRequest(contentType: string | undefined): boolean {
 /** The 415 of a `POST` body that is not JSON, in the negotiated JSON type. */
 export function notJson(media: MediaKind): HttpResponse<FormattedExecutionResult> {
   return errorReply(media, 415, errorBody('Send GraphQL requests as application/json (content-type: application/json)'))
+}
+
+/** The 415 of a compressed body, `undefined` when it is not encoded. */
+function encodedBody(
+  encoding: string | undefined,
+  media: MediaKind,
+): HttpResponse<FormattedExecutionResult> | undefined {
+  if (encoding === undefined || encoding.trim() === '' || encoding.trim().toLowerCase() === 'identity') return undefined
+  return errorReply(media, 415, errorBody(`Unsupported content encoding "${encoding}"`))
+}
+
+/**
+ * The JSON body of a `POST`, read under the route's limit, for a driver whose server takes a parsed
+ * body (Apollo Server): `{ body }`, or the reply of the built-in transport to a body that cannot be
+ * read (encoded: 415; empty or malformed: 400; past the limit: 413).
+ */
+export async function readJsonBody(
+  ctx: HttpContext,
+  media: MediaKind,
+): Promise<{ readonly body: unknown } | HttpResponse<FormattedExecutionResult>> {
+  const encoded = encodedBody(ctx.headers['content-encoding'], media)
+  if (encoded !== undefined) return encoded
+  let bytes: Uint8Array
+  try {
+    bytes = await ctx.rawBody()
+  } catch (error) {
+    return transportError(error, media)
+  }
+  if (bytes.byteLength === 0) return errorReply(media, 400, errorBody(MISSING_BODY))
+  try {
+    return { body: JSON.parse(UTF8.decode(bytes)) }
+  } catch {
+    return errorReply(media, 400, errorBody(MALFORMED_BODY))
+  }
 }
 
 /** Why the parameters of a request are invalid, `undefined` when they are valid. */
@@ -221,10 +258,8 @@ export class HttpTransport {
     const media = (negotiated & MEDIA) as MediaKind
     if (media === Media.None) return NOT_ACCEPTABLE
     if (!isJsonRequest(headers['content-type'])) return notJson(media)
-    const encoding = headers['content-encoding']
-    if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity' && encoding.trim() !== '') {
-      return errorReply(media, 415, errorBody(`Unsupported content encoding "${encoding}"`))
-    }
+    const encoded = encodedBody(headers['content-encoding'], media)
+    if (encoded !== undefined) return encoded
     return ctx.rawBody().then(
       bytes => this.#posted(ctx, bytes, media, negotiated >= STREAMABLE),
       (error: unknown) => transportError(error, media),
@@ -263,13 +298,13 @@ export class HttpTransport {
   /** A `POST` body read: parsed, checked, executed or streamed. */
   #posted(ctx: HttpContext, bytes: Uint8Array, media: MediaKind, streamable: boolean): unknown {
     if (bytes.byteLength === 0) {
-      return errorReply(media, 400, errorBody('Missing request body: send { query, variables?, operationName? }'))
+      return errorReply(media, 400, errorBody(MISSING_BODY))
     }
     let body: unknown
     try {
       body = JSON.parse(UTF8.decode(bytes))
     } catch {
-      return errorReply(media, 400, errorBody('Malformed JSON body'))
+      return errorReply(media, 400, errorBody(MALFORMED_BODY))
     }
     if (body === null || typeof body !== 'object') {
       return errorReply(media, 400, errorBody('The body must be a JSON object: { query, variables?, operationName? }'))
