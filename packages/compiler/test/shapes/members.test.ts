@@ -447,6 +447,21 @@ describe('DefinitionInfo.typeArgIdentities', () => {
     ])
   })
 
+  it('gives the shape of a type argument as it is written', () => {
+    const shape = (name: string, typeArgument = 0): string | undefined => {
+      const definition = definitions.find(candidate => candidate.name === name)
+      const found = seen.types?.shape({ definition: definition as DefinitionInfo, typeArgument })
+      return found && printShape(found.root)
+    }
+    expect(['Email', 'Inline', 'Qualified', 'Plain'].map(name => shape(name))).toEqual([
+      '@src/scalars.ts#EmailAddress',
+      '{ a: string }',
+      '@src/model.ts#Sort',
+      'opaque(missing-annotation: )',
+    ])
+    expect(shape('Email', 1)).toBe('opaque(missing-annotation: )')
+  })
+
   it('lets keep match a type by alias identity', () => {
     const contacts = seen.classes.get('Contacts') as ClassInfo
     const email = definitions.find(definition => definition.name === 'Email')

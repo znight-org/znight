@@ -9,7 +9,8 @@ import type { CacheData, CacheUse } from './data.ts'
 
 import { nameProblem } from '../names.ts'
 import { compareStrings, Ids, INVALID_CACHE } from './constants.ts'
-import { checkDefinitions, definitions } from './definitions.ts'
+import { checkDefinitions, definitions, valuesOf } from './definitions.ts'
+import { fingerprintOf } from './fingerprint.ts'
 
 type Context = ValidateContext<CacheData>
 
@@ -19,9 +20,17 @@ export interface ProviderUse {
   readonly use: CacheUse
 }
 
+/** An exported cache of the scanned files. */
+export interface DeclaredCache {
+  readonly identity: string
+  readonly name: string
+  /** Fingerprint of the type of its values. */
+  readonly fingerprint: string | undefined
+}
+
 /** The exported caches of the scanned files, for `generate`. */
 export interface CacheModel {
-  readonly declared: readonly { readonly identity: string; readonly name: string }[]
+  readonly declared: readonly DeclaredCache[]
 }
 
 const MODELS = new WeakMap<object, CacheModel>()
@@ -39,9 +48,12 @@ export function inlineName(provider: ProviderNode, method: string): string {
 /** Graph-wide checks. */
 export function validateCaches(ctx: Context): void {
   checkDefinitions(ctx)
-  const declared: { identity: string; name: string }[] = []
-  for (const [identity, { info, name }] of definitions(ctx)) {
-    if (info.exported && name !== undefined) declared.push({ identity, name })
+  const declared: DeclaredCache[] = []
+  for (const [identity, definition] of definitions(ctx)) {
+    const { info, name } = definition
+    if (!info.exported || name === undefined) continue
+    const values = valuesOf(definition, ctx)
+    declared.push({ identity, name, fingerprint: values && fingerprintOf(values) })
   }
   MODELS.set(ctx.graph.extensions, { declared })
   const uses = providerUses(ctx.graph.providers, ctx.stored)
@@ -69,13 +81,16 @@ export function providerUses(providers: readonly ProviderNode[], stored: readonl
 
 function checkNames(uses: readonly ProviderUse[], ctx: Context): void {
   const names = new Map<string, { readonly id: string; readonly location: Location; readonly what: string }>()
+  // the declaration of a cache, then each of its uses, claim the same name
+  const refused = new Set<string>()
   const claim = (name: string, id: string, location: Location, what: string, hint: string): void => {
     const first = names.get(name)
     if (first === undefined) {
       names.set(name, { id, location, what })
       return
     }
-    if (first.id === id) return
+    if (first.id === id || refused.has(id)) return
+    refused.add(id)
     ctx.report({
       code: INVALID_CACHE,
       severity: 'error',

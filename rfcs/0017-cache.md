@@ -2,7 +2,7 @@
 
 |          |     |
 | -------- | --- |
-| Status   | Milestone 1 implemented (0.9.5), milestone 2 planned |
+| Status   | Implemented: milestone 1 in 0.9.5, milestone 2 in 0.9.7 |
 | Date     | 2026-12-30 |
 | Affects  | New package `@znight/cache` (`createCache`, marker decorators `@Cacheable` and `@CacheEvict`, compiler extension, `CachePlugin`, injectable `CacheManager`, `/redis` and `/testing`). `@znight/compiler`: a decorator owned by an extension may add an interceptor (§6). `@znight/core`: one hook, one error code (`ZNIGHT090`, block `090`–`099`), the source `cache` of `error:report`. `@znight/observability`: metrics of the hook. Specification §4.8, §6.5, §7, §8.3 and a new §9.11. Docs |
 | Decision | **Typed caches, checked at build time.** A cache is an exported constant with a key type, a value type and a time to live; `@Cacheable(UserById)` and `@CacheEvict(UserById)` refer to it, so both sides always build the same key. Concurrent misses share one load, and a load that started before an eviction is never stored. Memory and Redis stores first; tags, stale values and two levels later, on demand |
@@ -378,3 +378,16 @@ What the implementation of M1 changed or made precise:
 - A load that asks for its own key, directly or not, runs the method instead of waiting for itself.
 - An eviction asked before the plugin has started, by a provider that starts, is done when it starts.
 - Until M2 brings `jsonCodec()`, a store of the format `'string'` needs a `codec` on each cache, checked at boot.
+
+What the implementation of M2 changed or made precise:
+
+- `jsonCodec()` is the default codec of the stores of the format `'string'`. It also keeps `NaN`, the infinities, and every kind
+  of binary data. Plain data is written as plain JSON.
+- `CacheStore` has an optional `open()`, called at boot. An application starts without its store, with one warning.
+- The Redis store always has a connection of its own, even with `{ client }`: the client of an application usually keeps the
+  commands of an outage and sends them later, which §4.8 forbids.
+- An eviction leaves a key without value for one minute, so that Redis refuses the write of a load that started before. An entry
+  with a shorter time to live also stays one minute, with its real end inside.
+- The type shapes of the compiler accept one more target, `{ definition, typeArgument }`: without it, the fingerprint would not
+  see inside a type alias (`type User = { ... }`).
+- A fingerprint is absent for a type that the compiler cannot read, a type parameter included, and does not see a codec.

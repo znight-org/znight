@@ -101,6 +101,11 @@ describe('createCache()', () => {
       'The cache Mine holds a Clock, which has methods (now()): a shared store cannot give it back',
     ],
     [
+      'a function behind an alias',
+      `type Report = { lines: string[]; print: () => void }\n${cache('[id: string], Report', `'mine', { ttl: '5m' }`)}`,
+      'The cache Mine holds a function: a shared store cannot give it back',
+    ],
+    [
       'a stream',
       cache('[id: string], Readable', `'mine', { ttl: '5m' }`),
       'The cache Mine holds a Readable: a shared store cannot give it back',
@@ -325,6 +330,21 @@ export class Reader {
       'ZNIGHT090 @Cacheable on Session.me(): Session is request-scoped, and its result would be served to other requests',
       'ZNIGHT090 @Cacheable on Cart.total(): Cart depends on Session, which is request-scoped, and its result would be served to other requests',
     ])
+  })
+
+  it('reports a name used twice once, whatever the number of uses', async () => {
+    expect(
+      await messages(`
+export const First = createCache<[id: string], string>('same', { ttl: '5m' })
+export const Second = createCache<[id: string], string>('same', { ttl: '5m' })
+@Injectable()
+export class Reader {
+  @Cacheable(First) async one(id: string): Promise<string> { return id }
+  @Cacheable(Second) async two(id: string): Promise<string> { return id }
+  @CacheEvict(Second) async three(id: string): Promise<void> {}
+}
+`),
+    ).toEqual(["ZNIGHT090 Two caches are named 'same': First and Second"])
   })
 
   it('reports the cache of a method that takes the name of another', async () => {

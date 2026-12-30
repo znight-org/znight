@@ -8,6 +8,11 @@ import type { CacheRef } from './cache.ts'
 export interface CacheMetadata {
   /** Every exported `createCache()` constant and the caches of `@Cacheable({ ttl })`, sorted by name. */
   readonly caches: readonly CacheRef[]
+  /**
+   * Fingerprint of the type of the values, by name of cache: the text written in a shared store starts
+   * with it (§4.6). A cache whose type cannot be read has none.
+   */
+  readonly fingerprints?: Readonly<Record<string, string>>
 }
 
 /** Reads the key from the arguments of a call. */

@@ -1,7 +1,7 @@
 {
   "name": "@znight/cache",
   "version": "0.9.6",
-  "description": "Znight cache: the results of methods cached with typed caches checked at build time, evictions that hold, memory store",
+  "description": "Znight cache: the results of methods cached with typed caches checked at build time, evictions that hold, memory and Redis stores",
   "license": "MIT",
   "author": "Ugho STEPHAN",
   "homepage": "https://znight-org.github.io/znight/packages/cache",
@@ -11,7 +11,7 @@
     "directory": "packages/cache"
   },
   "bugs": "https://github.com/znight-org/znight/issues",
-  "keywords": ["znight", "cache", "memoize", "cacheable", "ttl", "stampede"],
+  "keywords": ["znight", "cache", "memoize", "cacheable", "ttl", "stampede", "redis"],
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -22,6 +22,11 @@
       "@znight/source": "./src/index.ts",
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
+    },
+    "./redis": {
+      "@znight/source": "./src/redis.ts",
+      "types": "./dist/redis.d.mts",
+      "default": "./dist/redis.mjs"
     },
     "./testing": {
       "@znight/source": "./src/testing/index.ts",
@@ -40,7 +45,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test",
-    "test": "bun test --conditions=@znight/source test"
+    "test": "bun test --conditions=@znight/source test",
+    "test:integration": "ZNIGHT_INTEGRATION=1 bun test --conditions=@znight/source --timeout 180000 test/integration"
   },
   "publishConfig": {
     "access": "public"
@@ -49,16 +55,23 @@
     "@znight/core": "workspace:*"
   },
   "peerDependencies": {
-    "@znight/compiler": "workspace:^"
+    "@znight/compiler": "workspace:^",
+    "ioredis": "^5.4.0 || ^6.0.0"
   },
   "peerDependenciesMeta": {
+    "ioredis": {
+      "optional": true
+    },
     "@znight/compiler": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@testcontainers/redis": "12.2.4",
     "@znight/compiler": "workspace:*",
-    "@znight/testing": "workspace:*"
+    "@znight/testing": "workspace:*",
+    "ioredis": "6.2.0",
+    "testcontainers": "12.2.4"
   },
   "znight": {
     "apiVersion": 1,

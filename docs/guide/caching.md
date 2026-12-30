@@ -1,5 +1,5 @@
 ---
-description: Cache the results of methods with @znight/cache - typed caches, @Cacheable and @CacheEvict, keys checked at build time, evictions after a commit, per-environment settings, metrics and tests.
+description: Cache the results of methods with @znight/cache - typed caches, @Cacheable and @CacheEvict, keys checked at build time, evictions after a commit, a Redis store shared by every instance, metrics and tests.
 ---
 
 # Caching
@@ -188,8 +188,45 @@ The memory store belongs to one process. With several instances of your applicat
 the instance that ran it, and **the others keep the old value until its time to live ends**. That is fine for data that may
 be a few minutes late. Choose the `ttl` accordingly.
 
-Otherwise, share the entries in a store of your own: implement [`CacheStore`](/packages/cache#stores), and check it with the
-scenarios of `@znight/cache/testing`. A Redis store is [planned](/roadmap#znight-cache).
+Otherwise, share the entries in Redis or Valkey. Your methods do not change: only the plugin does.
+
+```sh
+npm install ioredis
+```
+
+```ts
+import { CachePlugin } from '@znight/cache'
+import { redisCacheStore } from '@znight/cache/redis'
+
+CachePlugin.configure({
+  store: redisCacheStore({ url: 'redis://localhost:6379' }),
+  prefix: 'shop:', // starts every key, when other applications use the same server
+})
+```
+
+Now an entry written by one instance is there for all, and so is an eviction. It still holds when another instance was
+reading the old row at that moment: its value is not stored.
+
+To use Redis in production and the memory on your machine, choose the store [from the configuration](#settings):
+
+```ts
+store: config.redisUrl === undefined ? memoryCacheStore() : redisCacheStore({ url: config.redisUrl })
+```
+
+The [`product-catalog`](/examples#product-catalog) example does this, with two instances behind the same Redis.
+
+## What a shared store can keep {#values}
+
+The memory store keeps your objects as they are. Redis keeps text, so each value is written as JSON, and read back. Dates,
+`bigint`, `Map`, `Set`, binary data and `undefined` survive, which plain JSON would lose.
+
+**An instance of a class with methods does not**: it would come back without them. The compiler reports it, as soon as it can
+read the type of the value. Cache plain data, and build your objects from it.
+
+**After a deployment**, Redis still has the entries of the previous version. If you changed the type of the values, they would
+have the wrong shape. So the compiler computes a fingerprint of this type, stored with each entry, and an entry with another
+fingerprint is ignored. You have nothing to do, as long as the type is written: in `createCache<K, V>()`, or as the return
+type of the method for `@Cacheable({ ttl })`.
 
 ## Change the settings per environment {#settings}
 
@@ -218,6 +255,9 @@ methods run without cache, and you get one warning.
 A lost **eviction** is different: the data changed, and the old value may stay until its time to live ends. The method still
 returns its result, but the error is logged, and sent to the
 [`error:report`](/guide/plugins#report-errors-error-report) hook.
+
+With Redis, the application also starts when the server is down, and uses it as soon as it answers. So leave Redis out of your
+health check: an instance without cache is slow, not broken.
 
 ## Metrics {#metrics}
 
@@ -254,5 +294,6 @@ It also warns you about an eviction that is useless, because no method fills the
 ## Next steps
 
 - [`@znight/cache`](/packages/cache): every option, the contract of a store, the limitations.
+- [`product-catalog`](/examples#product-catalog): a complete application, with its tests.
 - [Method interceptors](./aop): how the decorators run around your methods.
 - [Data access](./data-access): transactions and request-scoped clients.

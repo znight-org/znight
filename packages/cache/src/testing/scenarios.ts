@@ -6,8 +6,9 @@ import { randomUUID } from 'node:crypto'
 export interface CacheStoreScenario {
   readonly name: string
   /**
-   * Runs the scenario against a store built by `create` (called once per scenario). Keys and groups are
-   * random, so one store may serve every scenario. Takes up to about half a second (real expirations).
+   * Runs the scenario against a store built by `create` (called once per scenario), and opened. Keys and
+   * groups are random, so one store may serve every scenario. Closing it is up to the test. Takes up to
+   * about half a second (real expirations).
    */
   run(create: () => CacheStore | Promise<CacheStore>): Promise<void>
 }
@@ -170,6 +171,7 @@ function scenario(name: string, body: (cache: Probe, store: CacheStore) => Promi
     name,
     async run(create: () => CacheStore | Promise<CacheStore>): Promise<void> {
       const store = await create()
+      await store.open?.()
       try {
         await body(new Probe(store), store)
       } catch (error) {

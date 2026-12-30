@@ -18,6 +18,7 @@ it('exports the public runtime API', () => {
     'DEFAULT_TIMEOUT_MS',
     'EVICTION_MEMORY_MS',
     'createCache',
+    'jsonCodec',
     'memoryCacheStore',
   ])
 })

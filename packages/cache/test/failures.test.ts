@@ -1,8 +1,11 @@
 /** A store that fails or hangs never breaks a call (RFC 0017 §4.8). */
 import type { CacheCodec } from '../src/index.ts'
 
-import { createCache } from '../src/index.ts'
-import { boot, outcomes, RemoteStore } from './helpers.ts'
+import { Application } from '@znight/core'
+import { createMetadata } from '@znight/testing'
+
+import { CachePlugin, CacheTokens, createCache } from '../src/index.ts'
+import { boot, captureLogger, deferred, metadataWith, outcomes, RemoteStore, settle } from './helpers.ts'
 import { afterEach, describe, expect, test as it, spyOn } from 'bun:test'
 
 const Users = createCache<[id: string], string>('users', { ttl: '5m' })
@@ -75,6 +78,46 @@ describe('a store that does not answer', () => {
   })
 })
 
+describe('a store to connect', () => {
+  it('is opened before the first call, evictions of the providers that start included', async () => {
+    const store = new RemoteStore()
+    const opened = deferred()
+    const opening = Object.assign(store, {
+      async open(): Promise<void> {
+        store.operations.push('open')
+        await opened.promise
+        store.operations.push('opened')
+      },
+    })
+    const plugin = CachePlugin.configure({ store: opening })
+    const starting = Application.create({
+      metadata: metadataWith([Users]),
+      plugins: [plugin],
+      logger: captureLogger(),
+      shutdown: { signals: false },
+    })
+    while (store.operations.length === 0) await settle()
+    const evicted = plugin.caches.evict(Users, ['1'])
+    expect(await plugin.caches.getOrLoad(Users, ['1'], async () => 'Ada')).toBe('Ada')
+    opened.resolve()
+    const app = await starting
+    await evicted
+    expect(store.operations).toEqual(['open', 'opened', 'evict users:["1"]'])
+    await app.stop()
+  })
+
+  it('does not prevent the application from starting when it fails', async () => {
+    const store = Object.assign(new RemoteStore(), { open: () => Promise.reject(down) })
+    await using app = await boot({ caches: [Users], cache: { store } })
+    expect(app.logs.entries.find(entry => entry.level === 'warn')).toEqual({
+      level: 'warn',
+      message: "Cache store 'remote' failed: the methods run without cache",
+      context: { operation: 'open', err: down },
+    })
+    expect(await app.caches.getOrLoad(Users, ['1'], async () => 'Ada')).toBe('Ada')
+  })
+})
+
 describe('outages', () => {
   let clock: ReturnType<typeof spyOn> | undefined
   afterEach(() => {
@@ -139,9 +182,36 @@ describe('a store that keeps strings', () => {
     ])
   })
 
-  it('refuses at boot a cache without codec', async () => {
-    await expect(boot({ caches: [Users], cache: { store: new RemoteStore('string') } })).rejects.toThrow(
-      /ZNIGHT090.*The store 'remote' keeps strings: the cache 'users' needs a codec/,
-    )
+  it('uses jsonCodec() by default', async () => {
+    const Days = createCache<[id: string], Date>('days', { ttl: '5m' })
+    await using app = await boot({ caches: [Days], cache: { store: new RemoteStore('string') } })
+    await app.caches.set(Days, ['1'], new Date(0))
+    expect(await app.caches.get(Days, ['1'])).toEqual({ value: new Date(0) })
+  })
+
+  it('does not give a value of another type, written by another version of the application', async () => {
+    const store = new RemoteStore('string')
+    const version = (fingerprint?: string) => ({
+      metadata: createMetadata(
+        {},
+        {
+          externals: Object.values(CacheTokens),
+          extensions: {
+            cache: { caches: [Users], ...(fingerprint === undefined ? {} : { fingerprints: { users: fingerprint } }) },
+          },
+        },
+      ),
+      cache: { store },
+    })
+    let loads = 0
+    const load = async (): Promise<string> => `load ${++loads}`
+    await using before = await boot(version('aaa'))
+    expect(await before.caches.getOrLoad(Users, ['1'], load)).toBe('load 1')
+    await using after = await boot(version('bbb'))
+    expect(await after.caches.getOrLoad(Users, ['1'], load)).toBe('load 2')
+    expect(await after.caches.getOrLoad(Users, ['1'], load)).toBe('load 2')
+    await using unknown = await boot(version())
+    expect(await unknown.caches.get(Users, ['1'])).toBeUndefined()
+    expect(after.logs.messages('warn')).toEqual([])
   })
 })

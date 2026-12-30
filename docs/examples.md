@@ -1,26 +1,27 @@
 ---
-description: The example applications of the Znight repository - a REST API with Drizzle, a secured API, an OpenAPI storefront, an uptime monitor with scheduled jobs, a GraphQL API, a WebSocket chat, an event-driven microservice, a worker and a monorepo - what each one shows and how to run it.
+description: The example applications of the Znight repository - a REST API with Drizzle, a secured API, an OpenAPI storefront, an uptime monitor with scheduled jobs, a product catalog cached in Redis, a GraphQL API, a WebSocket chat, an event-driven microservice, a worker and a monorepo - what each one shows and how to run it.
 ---
 
 # Examples
 
-Nine applications live in [`examples/`](https://github.com/znight-org/znight/tree/main/examples). They are
+Ten applications live in [`examples/`](https://github.com/znight-org/znight/tree/main/examples). They are
 production-shaped rather than minimal: configuration validated at boot, structured logs, graceful shutdown, and
 tests at every level, end to end on Node.js **and** Bun.
 
 **New to Znight?** Start with [`rest-api`](#rest-api). Otherwise, pick the feature you need:
 
-| Example                             | What it shows                                                                      | HTTP adapter |
-| ----------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
-| [`rest-api`](#rest-api)             | The reference HTTP service: Drizzle on PostgreSQL, API keys, files, observability  | Fastify      |
-| [`secure-api`](#secure-api)         | Security end to end: JWT, API keys, cookie sessions, CSRF, rate limiting, webhooks | `node:http`  |
-| [`storefront-api`](#storefront-api) | OpenAPI generated from the code, committed, served and checked; a typed client     | Hono         |
-| [`uptime-monitor`](#uptime-monitor) | Scheduled and dynamic jobs, one runner across instances, live results over SSE     | Hono         |
-| [`graphql-api`](#graphql-api)       | A GraphQL schema derived from the types, loaders, subscriptions, per-field access  | Hono         |
-| [`realtime-chat`](#realtime-chat)   | WebSocket gateways: rooms, tickets, guards, a raw binary feed                      | `node:http`  |
-| [`microservice`](#microservice)     | HTTP and messaging in one service, retries, dead letters, distributed tracing      | Hono         |
-| [`worker`](#worker)                 | Message consumers without HTTP, request scope per message, draining on shutdown    | —            |
-| [`monorepo`](#monorepo)             | Two services sharing a provider library, overriding its providers                  | Express      |
+| Example                               | What it shows                                                                      | HTTP adapter |
+| ------------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
+| [`rest-api`](#rest-api)               | The reference HTTP service: Drizzle on PostgreSQL, API keys, files, observability  | Fastify      |
+| [`secure-api`](#secure-api)           | Security end to end: JWT, API keys, cookie sessions, CSRF, rate limiting, webhooks | `node:http`  |
+| [`storefront-api`](#storefront-api)   | OpenAPI generated from the code, committed, served and checked; a typed client     | Hono         |
+| [`uptime-monitor`](#uptime-monitor)   | Scheduled and dynamic jobs, one runner across instances, live results over SSE     | Hono         |
+| [`product-catalog`](#product-catalog) | Cached methods, evictions seen by every instance, Redis that may go down           | `node:http`  |
+| [`graphql-api`](#graphql-api)         | A GraphQL schema derived from the types, loaders, subscriptions, per-field access  | Hono         |
+| [`realtime-chat`](#realtime-chat)     | WebSocket gateways: rooms, tickets, guards, a raw binary feed                      | `node:http`  |
+| [`microservice`](#microservice)       | HTTP and messaging in one service, retries, dead letters, distributed tracing      | Hono         |
+| [`worker`](#worker)                   | Message consumers without HTTP, request scope per message, draining on shutdown    | —            |
+| [`monorepo`](#monorepo)               | Two services sharing a provider library, overriding its providers                  | Express      |
 
 ## Running an example {#running}
 
@@ -137,6 +138,23 @@ purge, and a public status page with live results. It is the reference example o
 Packages: [`@znight/http`](/packages/http) (`@znight/http/hono`), [`@znight/schedule`](/packages/schedule).
 Libraries: Hono, PGlite, Zod; Testcontainers for `bun run test:integration` (Docker).
 [Source on GitHub](https://github.com/znight-org/znight/tree/main/examples/uptime-monitor).
+
+## product-catalog
+
+**A product catalog on several instances**, whose reads are cached in Redis. It is the reference example of
+[`@znight/cache`](/packages/cache), next to the [Caching guide](/guide/caching).
+
+- `@Cacheable` on the reads and `@CacheEvict` on the writes: one product, the pages of the list, and figures that nobody
+  evicts. An import evicts its list of products with `CacheManager`.
+- One variable chooses between Redis and the memory of the process, another between PostgreSQL and PGlite: `bun run dev` needs
+  no server.
+- Tests that count the SQL statements, and prove that an instance reading an old product never puts it back after the update of
+  another one. They run in memory, then on Redis and PostgreSQL containers.
+- Redis may go down: the requests go to the database, and the health check stays green.
+
+Packages: [`@znight/cache`](/packages/cache) (`@znight/cache/redis`), [`@znight/http`](/packages/http).
+Libraries: `ioredis`, `pg`, PGlite, Zod; Docker for the two instances.
+[Source on GitHub](https://github.com/znight-org/znight/tree/main/examples/product-catalog).
 
 ## realtime-chat
 

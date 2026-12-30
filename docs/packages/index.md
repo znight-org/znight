@@ -87,6 +87,7 @@ Each package page says which version brought the package. These are the latest a
 | Since | What is new                                                                                                 |
 | ----- | ----------------------------------------------------------------------------------------------------------- |
 | 0.9.5 | [`@znight/cache`](./cache), and its metrics in `@znight/observability`                                      |
+| 0.9.7 | `@znight/cache/redis`                                                                                       |
 | 0.9.5 | The [`compression`](./http#compression) option of `HttpPlugin`                                              |
 | 0.9.4 | [`@znight/cloudflare`](./cloudflare), and [`runDue()`](./schedule#external-schedulers) for other schedulers |
 | 0.9.4 | [`bunAdapter()`](./http#adapters), which serves your routes with `Bun.serve()`                              |

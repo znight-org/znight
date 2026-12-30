@@ -5,7 +5,7 @@
  * ```ts
  * chain: [{ dep: 2, options: { ['cache']: UserById, ['key']: (a: Parameters<UserService['save']>) => [a[0]['id']] } }]
  * // metadata.extensions.cache
- * { ['caches']: [UserById] }
+ * { ['caches']: [UserById], ['fingerprints']: { ['users.by-id']: 'x4Qz0c1dVb' } }
  * ```
  *
  * A cache of one method is a constant of the module: `const UserService$top = createCache('UserService.top', {...})`.
@@ -36,23 +36,38 @@ export function cacheInterceptorOptions(use: InterceptorUse, ctx: Context): GenN
 
 /** The list of the caches; `undefined` (no section) when the application has none. */
 export function generateCaches(ctx: Context): GenNode | undefined {
-  const caches = new Map<string, { readonly id: string; readonly name: string | undefined; readonly node: GenNode }>()
-  for (const { identity, name } of modelOf(ctx.graph).declared) {
-    caches.set(identity, { id: identity, name, node: ctx.importValue(identity) })
+  const caches = new Map<string, GeneratedCache>()
+  for (const { identity, name, fingerprint } of modelOf(ctx.graph).declared) {
+    caches.set(identity, { id: identity, name, fingerprint, node: ctx.importValue(identity) })
   }
   for (const { provider, use } of providerUses(ctx.graph.providers, ctx.stored)) {
     if (use.cache === undefined) {
       if (use.decorator !== Ids.Cacheable) continue
       const name = inlineName(provider, use.method)
       const id = `${provider.token}.${use.method}`
-      caches.set(id, { id, name, node: cacheOf(use, provider, ctx) })
+      caches.set(id, { id, name, fingerprint: use.fingerprint, node: cacheOf(use, provider, ctx) })
       continue
     }
     const id = use.cache.identity ?? use.cache.text
-    if (!caches.has(id)) caches.set(id, { id, name: use.name, node: ctx.ref(use.cache) })
+    if (!caches.has(id)) {
+      caches.set(id, { id, name: use.name, fingerprint: use.fingerprint, node: ctx.ref(use.cache) })
+    }
   }
   if (caches.size === 0) return undefined
-  return ctx.obj([['caches', ctx.arr([...caches.values()].sort(byName).map(cache => cache.node))]])
+  const sorted = [...caches.values()].sort(byName)
+  const entries: [string, GenNode][] = [['caches', ctx.arr(sorted.map(cache => cache.node))]]
+  const fingerprints = sorted.flatMap(({ name, fingerprint }): [string, GenNode][] =>
+    name === undefined || fingerprint === undefined ? [] : [[name, ctx.lit(fingerprint)]],
+  )
+  if (fingerprints.length > 0) entries.push(['fingerprints', ctx.obj(fingerprints)])
+  return ctx.obj(entries)
+}
+
+interface GeneratedCache {
+  readonly id: string
+  readonly name: string | undefined
+  readonly fingerprint: string | undefined
+  readonly node: GenNode
 }
 
 function cacheOf(use: CacheUse, provider: ProviderNode, ctx: Context): GenNode {

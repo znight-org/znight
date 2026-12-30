@@ -1,0 +1,21 @@
+# What several instances of the catalog share: the database and the cache.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: catalog
+      POSTGRES_DB: catalog
+    ports: [ "5432:5432" ]
+    healthcheck:
+      test: [ "CMD", "pg_isready", "--username=postgres", "--dbname=catalog" ]
+      interval: 1s
+      retries: 30
+  redis:
+    image: redis:7.4-alpine
+    # a cache: nothing to persist, and the entries that nobody reads leave first when it is full
+    command: [ "redis-server", "--save", "", "--maxmemory", "100mb", "--maxmemory-policy", "allkeys-lru" ]
+    ports: [ "6379:6379" ]
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 1s
+      retries: 30
