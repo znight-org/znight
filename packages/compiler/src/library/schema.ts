@@ -48,6 +48,8 @@ export interface LibraryInterceptorLink {
 export interface LibraryInterceptedMethod {
   readonly method: string
   readonly async: boolean
+  /** Identity of the base class declaring the method; absent when the provider class declares it. */
+  readonly declaredBy?: string
   readonly chain: readonly LibraryInterceptorLink[]
 }
 

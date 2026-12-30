@@ -1,5 +1,5 @@
 ---
-description: Every Znight error code (ZNIGHT001 to ZNIGHT080) with its meaning, an example that triggers it and how to fix it.
+description: Every Znight error code (ZNIGHT001 to ZNIGHT090) with its meaning, an example that triggers it and how to fix it.
 outline: [ 2, 2 ]
 ---
 
@@ -19,6 +19,7 @@ Each package owns a block of codes, so the numbering has gaps:
 | `ZNIGHT060` – `ZNIGHT069` | [`@znight/graphql`](/packages/graphql)                 |
 | `ZNIGHT070` – `ZNIGHT079` | [`@znight/events`](/packages/events)                   |
 | `ZNIGHT080` – `ZNIGHT089` | [`@znight/cloudflare`](/packages/cloudflare)           |
+| `ZNIGHT090` – `ZNIGHT099` | [`@znight/cache`](/packages/cache)                     |
 
 ## All codes {#all-codes}
 
@@ -73,6 +74,7 @@ Each package owns a block of codes, so the numbering has gaps:
 | [ZNIGHT068](#znight068) | GraphQL schema mismatch                             | error                                                | build                      |
 | [ZNIGHT070](#znight070) | Invalid event listener                              | error / warning                                      | build                      |
 | [ZNIGHT080](#znight080) | Invalid Cloudflare Workers setup                    | error                                                | startup                    |
+| [ZNIGHT090](#znight090) | Invalid cache                                       | error, warning                                       | build, startup, runtime    |
 
 ## Reading an error
 
@@ -1709,3 +1711,49 @@ ZNIGHT080: createWorker(): 'cache.refresh' (every 1m) would never run: Cloudflar
   hint: Make it a @Cron() job, run by a Cron Trigger of wrangler.jsonc (every minute at most)
   hint: Or disable it there: SchedulePlugin.configure({ jobs: { 'cache.refresh': { enabled: false } } })
 ```
+
+## ZNIGHT090: Invalid cache {#znight090}
+
+A cache of [`@znight/cache`](/packages/cache), or a method that uses it, is not valid.
+
+| Situation                                                                                      | Severity |
+| ---------------------------------------------------------------------------------------------- | -------- |
+| Two caches with the same name: their entries would mix                                         | error    |
+| `createCache()` whose name or `ttl` is missing, invalid or not static                          | error    |
+| A `key` path that is not a parameter nor a property of it, or that may be empty                | error    |
+| A path or a parameter whose type does not fit the key of the cache                             | error    |
+| A parameter that cannot be a key, such as an `AbortSignal` or a class instance, without `key`  | error    |
+| Values that a shared store cannot keep (class with methods, function, stream), without `codec` | error    |
+| `@Cacheable` or `@CacheEvict` on a synchronous method or a generator                           | error    |
+| `@Cacheable` on a class that lives in a request: its result would go to other requests         | error    |
+| `@CacheEvict` of a cache that no method fills                                                  | warning  |
+| At startup: an invalid option of `CachePlugin`, or settings for a cache that does not exist    | error    |
+| At runtime: a key that contains a class instance, a function or a symbol                       | error    |
+
+```ts
+@Injectable()
+export class UserService {
+  @CacheEvict(UserById, { key: ['userId'] }) // ✗ ZNIGHT090
+  async save(user: User): Promise<void> {
+    await this.users.save(user)
+  }
+}
+```
+
+```txt
+✗ ZNIGHT090: @CacheEvict on UserService.save(): 'userId' is not a parameter of the method (did you mean 'user.id'?)
+ --> src/users/user.service.ts:8:33
+  |
+8 |   @CacheEvict(UserById, { key: ['userId'] })
+  |                                 ^^^^^^^^
+  = hint: Parameters: user
+```
+
+**How to fix**
+
+- Name a parameter of the method, or a property of it: `key: ['user.id']`. A destructured parameter needs a name.
+- Move a method of a request-scoped class to a singleton, and pass what it needs as parameters.
+- For a value that depends on the environment, use the `caches` option of the plugin:
+  `CachePlugin.configure({ caches: { 'users.by-id': { ttl: config.userTtl } } })`.
+
+The [caching guide](/guide/caching) explains keys, evictions and scopes.

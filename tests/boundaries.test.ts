@@ -111,6 +111,7 @@ describe('repository boundaries (architecture §2)', () => {
   it('finds the packages and their entries', () => {
     expect(packages.map(pkg => pkg.manifest.name)).toContain('@znight/core')
     expect(compilerEntries.map(({ pkg }) => pkg.manifest.name).sort()).toEqual([
+      '@znight/cache',
       '@znight/config',
       '@znight/events',
       '@znight/graphql',

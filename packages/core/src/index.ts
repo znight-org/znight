@@ -37,8 +37,12 @@ export {
   type ProvidesOptions,
 } from './decorators.ts'
 export { isProviderDefinition } from './definition.ts'
+export { checkDuration, type Duration, type DurationResult, formatDuration, MAX_DURATION_MS } from './duration.ts'
 export * from './errors.ts'
 export {
+  type CacheCallEvent,
+  type CacheCallOutcome,
+  type CacheOperation,
   type ErrorReportEvent,
   type ErrorReportSource,
   type EventListenerEvent,

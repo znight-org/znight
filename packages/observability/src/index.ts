@@ -1,6 +1,11 @@
 export type { Counter, Gauge, Histogram, LabelValues, PromClient, PromRegistry, Summary } from './metrics/prom.ts'
 export type { LoggingOptions, MetricsOptions, ObservabilityOptions, TracingOptions } from './plugin/options.ts'
 
+export {
+  type CacheMetricsOptions,
+  DEFAULT_CACHE_LOAD_BUCKETS,
+  measureCacheCalls,
+} from './cache/calls.ts'
 export { Logged, Metric, Traced } from './decorators.ts'
 export {
   DEFAULT_EVENT_LISTENER_BUCKETS,

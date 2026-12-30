@@ -602,8 +602,8 @@ The pattern is the same for any client. Only the details change:
 - **Prisma**: run `prisma generate` before `znight build`, since the client is generated code. Run
   `prisma migrate deploy` once per release.
 - **MongoDB**: validate the documents that you read with a schema, as you do for HTTP.
-- **Redis**: see the [cache recipe](./aop#cache) and the [lock store](./scheduling#redis-lock-store) for scheduled
-  jobs.
+- **Redis**: see the [lock store](./scheduling#redis-lock-store) for scheduled jobs. To cache the results of queries, see
+  [Caching](./caching).
 
 ### Several databases {#several-databases}
 

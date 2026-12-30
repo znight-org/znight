@@ -259,6 +259,7 @@ Hooks let a plugin observe or wrap what other plugins do, without depending on t
 | `websocket:connection` | `WebSocketConnectionEvent` | [`@znight/websocket`](/packages/websocket) (emitted only) |
 | `events:publish`       | `EventPublishEvent`        | [`@znight/events`](/packages/events)                      |
 | `events:listener`      | `EventListenerEvent`       | [`@znight/events`](/packages/events)                      |
+| `cache:call`           | `CacheCallEvent`           | [`@znight/cache`](/packages/cache) (emitted only)         |
 | `error:report`         | `ErrorReportEvent`         | every package above, and core (emitted only)              |
 
 ### Observe: `on`
@@ -368,7 +369,7 @@ error makes something fail, with the context of the failure:
 ```ts
 interface ErrorReportEvent {
   readonly error: unknown // what was thrown, as is
-  readonly source: 'http' | 'messaging' | 'schedule' | 'graphql' | 'websocket' | 'events' | 'lifecycle'
+  readonly source: 'http' | 'messaging' | 'schedule' | 'graphql' | 'websocket' | 'events' | 'cache' | 'lifecycle'
   readonly operation: string // 'GET /users/:id', 'orders order.created', 'digest.daily', 'query Shelf'...
   readonly requestId: string | undefined // HTTP, GraphQL and WebSocket
   readonly tags: Readonly<Record<string, string | number | boolean>> // route, status, queue, job...
@@ -384,6 +385,7 @@ interface ErrorReportEvent {
 | `graphql`   | An unexpected resolver error, the `cause` of a `GraphQLException`          |
 | `websocket` | An unexpected failure of a handler, `@OnConnect` or `@OnDisconnect`        |
 | `events`    | An error of a detached listener or of `emit()`                             |
+| `cache`     | An eviction that the store lost: the old value may stay until it expires   |
 | `lifecycle` | A failed `create()` or `start()`, each failed shutdown step (`tags.phase`) |
 
 Each error is reported once. These are **not** reported:

@@ -77,6 +77,14 @@ export interface DecoratorSpec {
    * Without it, extra arguments are ZNIGHT005.
    */
   readonly rest?: ArgKind
+  /**
+   * Canonical identity of the method interceptor the decorator adds (`'@znight/cache#CacheableInterceptor'`):
+   * a provider or an external of a manifest. The decorator then targets methods only, takes its place
+   * in the interceptor chain from the source, like `@Intercept`, and follows the same rules
+   * (inheritance, ZNIGHT005 on a static or `#private` method and on a class that is not a provider).
+   * The options are what {@link CompilerExtension.interceptorOptions} generates.
+   */
+  readonly interceptor?: string
 }
 
 /**
@@ -99,6 +107,26 @@ export interface CompilerExtension<TData = unknown> {
   validate?(ctx: ValidateContext<TData>): void
   /** Called by the code generator; returns the extension's `metadata.extensions[name]` value. */
   generate?(ctx: GenerateContext<TData>): GenNode | undefined
+  /**
+   * Called by the code generator for each use of a decorator declaring {@link DecoratorSpec.interceptor}
+   * on a method of a provider, compiled libraries included; returns the `options` the interceptor
+   * receives (`undefined`: none). The class and the decorator arguments are analysed in
+   * {@link analyzeClass}: store what this needs, keyed by `declaredBy`, `method` and `index`.
+   */
+  interceptorOptions?(use: InterceptorUse, ctx: GenerateContext<TData>): GenNode | undefined
+}
+
+/** One use of a decorator with {@link DecoratorSpec.interceptor}, on one provider. */
+export interface InterceptorUse {
+  /** Canonical identity of the decorator (`'@znight/cache#Cacheable'`). */
+  readonly decorator: string
+  /** The provider whose method is intercepted. A decorated base class gives one use per subclass. */
+  readonly provider: ProviderNode
+  /** Canonical identity of the class declaring the method: the provider class, or a base class. */
+  readonly declaredBy: string
+  readonly method: string
+  /** Position among the uses of the same decorator on the method, in source order (`0`: the first). */
+  readonly index: number
 }
 
 /** Member visibility. `#private` members are `private` with `privateName: true`. */

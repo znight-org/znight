@@ -457,6 +457,20 @@ listeners start inside the publication span, so their spans are its children (`t
 Logs: one `debug` entry `event published` per publication with at least one listener
 (`logging.events`). `traceEvents`, `measureEvents` and `logEvents` are exported for custom wiring.
 
+### Cache metrics
+
+With `@znight/cache` (hook `cache:call`; `metrics.cache: false` disables them):
+
+| Metric                        | Type      | Labels                                               |
+| ----------------------------- | --------- | ---------------------------------------------------- |
+| `cache_calls_total`           | counter   | `cache`, `operation`, `outcome`                      |
+| `cache_load_duration_seconds` | histogram | `cache` (time spent in the cached method, if it ran) |
+
+`operation` is `load` (a `@Cacheable` method or `getOrLoad()`), `get`, `set`, `evict` or `clear`.
+`outcome` is `hit`, `miss`, `shared` (the call joined a load in progress), `done` (`set`, `evict`,
+`clear`) or `error` (the store failed). Labels are cache names, never keys. `measureCacheCalls` is
+exported for custom wiring. There is no span nor log: `@znight/cache` logs its own failures.
+
 ### Scheduled job metrics
 
 | Metric                                    | Type      | Labels                                       |
@@ -528,6 +542,7 @@ guard refused it), `unhandled` or `timeout`; `initiator` is `client`, `server`, 
 | `graphql`        | `true`         | `false`, or `{ buckets?, ignore?(event), maxOperationNames? }`                                                            |
 | `websocket`      | `true`         | `false`, or `{ buckets?, ignore?(event), maxEvents? }`                                                                    |
 | `events`         | `true`         | `false`, or `{ ignore?(event) }` (the event's class name)                                                                 |
+| `cache`          | `true`         | `false`, or `{ buckets?, ignore?(event) }`                                                                                |
 | `registry`       | a new registry | An existing `prom-client` registry (e.g. `client.register`, the global one)                                               |
 | `client`         | loaded lazily  | The `prom-client` module, for exotic bundling setups                                                                      |
 
@@ -722,13 +737,13 @@ conflicting metric definition is reported once through the logger and the method
 
 `ObservabilityPlugin.configure(options)` (name `observability`):
 
-| Hook          | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `register`    | Validates decorator options, creates the logger, tracer and registry (object options), replaces the core logger, provides the externals, wraps `http:request`, `messaging:message`, `schedule:run`, `graphql:operation`, `events:publish` and `events:listener` (spans → metrics → logs) and `messaging:publish` (producer spans), listens to `schedule:run` (run counters, logs of runs that did not execute); a hook whose features are all disabled is not registered |
-| `onBootstrap` | Evaluates function options if nothing did yet, then removes the hooks of the features they disable                                                                                                                                                                                                                                                                                                                                                                       |
-| `onStart`     | Starts the `/metrics` server                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `onStop`      | Closes the `/metrics` server                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `onDispose`   | Removes the hook wrappers, flushes the tracer provider (`forceFlush`) and the logger transports; entries logged afterwards are flushed as soon as they are written                                                                                                                                                                                                                                                                                                       |
+| Hook          | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register`    | Validates decorator options, creates the logger, tracer and registry (object options), replaces the core logger, provides the externals, wraps `http:request`, `messaging:message`, `schedule:run`, `graphql:operation`, `events:publish` and `events:listener` (spans → metrics → logs) and `messaging:publish` (producer spans), listens to `schedule:run` (run counters, logs of runs that did not execute) and `cache:call` (cache metrics); a hook whose features are all disabled is not registered |
+| `onBootstrap` | Evaluates function options if nothing did yet, then removes the hooks of the features they disable                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `onStart`     | Starts the `/metrics` server                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `onStop`      | Closes the `/metrics` server                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `onDispose`   | Removes the hook wrappers, flushes the tracer provider (`forceFlush`) and the logger transports; entries logged afterwards are flushed as soon as they are written                                                                                                                                                                                                                                                                                                                                        |
 
 Options may be computed from the container, e.g. from a config class:
 

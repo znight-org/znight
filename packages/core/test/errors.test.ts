@@ -10,6 +10,7 @@ const RANGES: readonly (readonly [owner: string, first: number, last: number])[]
   ['@znight/graphql', 60, 69],
   ['@znight/events', 70, 79],
   ['@znight/cloudflare', 80, 89],
+  ['@znight/cache', 90, 99],
 ]
 
 const numberOf = (code: string): number => Number(code.slice('ZNIGHT'.length))
@@ -37,7 +38,7 @@ describe('ErrorCode', () => {
     for (const code of codes) expect(ERROR_DESCRIPTIONS[code].length).toBeGreaterThan(10)
   })
 
-  it('has the codes of the security, openapi, schedule and graphql RFCs', () => {
+  it('has the codes of the RFCs of the packages', () => {
     expect(ErrorCode).toMatchObject({
       MissingRouteDecision: 'ZNIGHT023',
       InvalidOpenApiDefinition: 'ZNIGHT030',
@@ -64,6 +65,7 @@ describe('ErrorCode', () => {
       GraphQLSchemaMismatch: 'ZNIGHT068',
       InvalidEventListener: 'ZNIGHT070',
       InvalidCloudflareSetup: 'ZNIGHT080',
+      InvalidCache: 'ZNIGHT090',
     })
   })
 

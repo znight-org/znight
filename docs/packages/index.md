@@ -1,5 +1,5 @@
 ---
-description: The Znight packages - core runtime, compiler, HTTP, OpenAPI, GraphQL, WebSocket, messaging, events, scheduling, config, observability, Cloudflare Workers, testing and CLI - and how they fit together.
+description: The Znight packages - core runtime, compiler, HTTP, OpenAPI, GraphQL, WebSocket, messaging, events, scheduling, cache, config, observability, Cloudflare Workers, testing and CLI - and how they fit together.
 ---
 
 # Packages
@@ -46,6 +46,7 @@ Every application needs these. `znight new` installs them for you.
 
 | Package                                    | What it gives you                                                         | Guide                                           |
 | ------------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------- |
+| [`@znight/cache`](./cache)                 | Results of methods in typed caches, their keys checked at build time      | [Caching](/guide/caching)                       |
 | [`@znight/config`](./config)               | Typed config classes from the environment, files and secret managers      | [Configuration](/guide/configuration)           |
 | [`@znight/observability`](./observability) | Pino logger, Prometheus metrics, OpenTelemetry tracing                    | [Observability](/guide/observability)           |
 | [`@znight/cloudflare`](./cloudflare)       | The entry of a Cloudflare Worker, its bindings, jobs run by Cron Triggers | [Cloudflare Workers](/guide/cloudflare-workers) |
@@ -56,7 +57,6 @@ Every application needs these. `znight new` installs them for you.
 | -------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Security             | Built into [`@znight/http`](./http), with tested recipes in the [Security guide](/guide/security)              |
 | A database or an ORM | The client of your choice, provided by a `@Factory()` ([Data access](/guide/data-access)); Drizzle recommended |
-| Caching              | A method interceptor ([recipe](/guide/aop#cache)); `@znight/cache` is on the [roadmap](/roadmap#znight-cache)  |
 
 ## How a feature package is built
 

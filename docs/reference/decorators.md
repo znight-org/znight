@@ -17,6 +17,7 @@ from the bundle. The compiler reads them from your source code.
 | [`@znight/messaging`](#znight-messaging)         | Consumers, retries                        |
 | [`@znight/events`](#znight-events)               | Listeners of application events           |
 | [`@znight/schedule`](#znight-schedule)           | Scheduled jobs                            |
+| [`@znight/cache`](#znight-cache)                 | Results kept in a cache, evictions        |
 | [`@znight/config`](#znight-config)               | Configuration classes                     |
 | [`@znight/observability`](#znight-observability) | Logs, spans and metrics around a method   |
 
@@ -353,6 +354,22 @@ Guide: [WebSockets](/guide/websockets) · Reference: [`@znight/websocket`](/pack
   ([`ZNIGHT005`](/reference/error-codes#znight005)).
 
 Guide: [Application events](/guide/events) · Reference: [`@znight/events`](/packages/events)
+
+## `@znight/cache`
+
+| Decorator                      | Target | Arguments                                                                                     |
+| ------------------------------ | ------ | --------------------------------------------------------------------------------------------- |
+| `@Cacheable(cache, options?)`  | method | value `cache` (a `createCache()` constant); static `{ key }`                                  |
+| `@Cacheable(options)`          | method | static `{ ttl, nullish?, key? }`, value `codec`; a cache of its own, named `<Class>.<method>` |
+| `@CacheEvict(cache, options?)` | method | value `cache`; static `{ key }` or `{ all: true }`                                            |
+
+- **`key`** lists parameters (`'id'`) or their properties (`'user.id'`). Without it, every parameter is part of the key.
+- **The method** is async, and public or not. A class that lives in a request cannot have `@Cacheable` methods.
+- **Order**: they are [method interceptors](/guide/aop), and the first decorator is the outermost.
+- **Diagnostics**: [`ZNIGHT090`](/reference/error-codes#znight090) for the cache, the key and the values,
+  [`ZNIGHT005`](/reference/error-codes#znight005) for a misplaced decorator or a cache that is not exported.
+
+Guide: [Caching](/guide/caching) · Reference: [`@znight/cache`](/packages/cache)
 
 ## `@znight/config`
 

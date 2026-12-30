@@ -54,6 +54,8 @@ packages/
   websocket/      decorators, compiler extension, WebSocketPlugin, gateways, rooms, transports (/ws, /bun),
                   test helpers (/testing) (RFC 0003)
   cloudflare/     createWorker(), CloudflarePlugin, WorkerContext: an application on Cloudflare Workers (RFC 0016)
+  cache/          createCache(), decorators (@Cacheable, @CacheEvict), compiler extension, CachePlugin,
+                  CacheManager, memory store, store scenarios (/testing) (RFC 0017)
   testing/        TestBed (auto-mocking), TestApp (e2e), mocks and spies
   cli/            `znight` binary: new, generate, g, dev, build, start, openapi
 examples/         runnable example applications: rest-api, microservice, worker, secure-api, storefront-api,
@@ -122,8 +124,8 @@ Bun types, decorators allowed). `typecheck` runs both.
     runtime lives in import-free modules (`@znight/config` `conventions.ts`/`coerce.ts`;
     `@znight/http` `path.ts`, `mime.ts`, `size.ts`; `@znight/openapi` `shared.ts`, the grammars of
     operation ids, header names and media types; `@znight/schedule` `cron/*` (parser, fields, time
-    zones, never-fires analysis: one cron engine for the build and the process), `duration.ts` and
-    `names.ts`; `@znight/graphql` `names.ts`, `schema-hash.ts` (`node:crypto` only), `sdl.ts`,
+    zones, never-fires analysis: one cron engine for the build and the process) and `names.ts`;
+    `@znight/cache` `names.ts`; `@znight/graphql` `names.ts`, `schema-hash.ts` (`node:crypto` only), `sdl.ts`,
     `type-ref.ts`, `metadata.ts`) or is duplicated in one and kept equal by a test
     (`@znight/messaging` retry constants). Other import-free runtime modules (`@znight/http`
     `cookies.ts`, `sse-parse.ts`) are safe to import anywhere;
@@ -161,7 +163,7 @@ interface ZnightMetadata {
   resolutionOrder: Token[] // topological (dependencies first), deterministic
   aliases?: Record<Token, Token> // provided-type identity / interface / base class -> provider token
   externals?: ExternalDefinition[] // tokens supplied at runtime by plugins
-  extensions?: ZnightExtensionsMetadata // { http?, messaging?, config?, openapi?, schedule?, graphql?, events?, websocket? }, augmented by each package
+  extensions?: ZnightExtensionsMetadata // { http?, messaging?, config?, openapi?, schedule?, graphql?, events?, websocket?, cache? }, augmented by each package
 }
 
 interface ProviderDefinition {
@@ -606,14 +608,15 @@ application provider, e.g. `class AppLogger implements CoreLogger`) nor package-
 | ZNIGHT068 | GraphQL schema mismatch (schema-first, RFC 0007): a root field without resolver, a resolver method naming no field, `@Resolver('X')` naming no object type, `@Args('x')` naming no argument, an object field neither a resolver nor the returned TypeScript type provides, a signature not conforming to the SDL types (nullability, lists, scalars, enums, union and interface members, input objects)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | error                                          |
 | ZNIGHT070 | Invalid event listener (`@znight/events`, RFC 0011): an `@OnEvent` method without exactly one undecorated parameter, a parameter that is not a class or a union of classes (interface, type alias, primitive, `object`, `unknown`, `any`, inline type, no annotation), a class with type arguments, an optional or nullable event, an event class the generated module cannot import, options that are not static or unknown, `order` not a finite integer, `detached` not a boolean, a string argument (the `@nestjs/event-emitter` form), a detached listener whose host reaches a request-scoped external; warnings: union members overlapping by inheritance (registered once), `@OnEvent` on an abstract class no concrete provider extends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | error / warning                                |
 | ZNIGHT080 | Invalid Cloudflare Workers setup (`@znight/cloudflare`, RFC 0016), at startup: `CloudflarePlugin` without `env` where `cloudflare:workers` cannot be loaded, an `env` that is not an object; `createWorker()` on an application without `HttpPlugin` nor `SchedulePlugin`, with an HTTP adapter that has no `fetch`, or with `@Interval` / `@Timeout` jobs that are not disabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | error                                          |
+| ZNIGHT090 | Invalid cache (`@znight/cache`, RFC 0017): `createCache()` whose name, `ttl` or options are not static or are invalid, or a constant that is not exported while a decorator uses it; two caches with one name; a cache argument that is not a `createCache()` constant; a `key` path that is not a parameter nor a property of it, that may be empty or whose type does not fit the key; a parameter that cannot be a key, without `key`; a value type that a shared store cannot keep, without `codec`; a synchronous method or a generator; `@Cacheable` on a class that lives in a request; at boot, invalid `CachePlugin` options, an override naming no cache, a store of strings with a cache without `codec`; at runtime, a key that contains anything but plain values; warning: `@CacheEvict` of a cache that no method fills                                                                                                                                                                                                                                                                                                                                                                                                                                                           | error / warning                                |
 
 Codes are allocated by range (`rfcs/README.md`): `ZNIGHT001`–`029` belong to the core, the
 compiler and the features shipped in 0.1 (http, messaging, config, observability); from
 `ZNIGHT030`, each first-party package reserves a block of ten in the `@znight/core` catalogue
 (`030`–`039` `@znight/openapi`, `040`–`049` `@znight/schedule`, `050`–`059` `@znight/websocket`,
 reserved by RFC 0003, `060`–`069` `@znight/graphql`, RFC 0005, `070`–`079` `@znight/events`,
-RFC 0011, and `080`–`089` `@znight/cloudflare`, RFC 0016). Codes are allocated in order
-inside a block and never change meaning. A package uses its block for its own failure modes, with
+RFC 0011, `080`–`089` `@znight/cloudflare`, RFC 0016, and `090`–`099` `@znight/cache`, RFC 0017).
+Codes are allocated in order inside a block and never change meaning. A package uses its block for its own failure modes, with
 one catch-all code for invalid usage and options, and reuses a lower code when the meaning is the
 same (a decorator on the wrong target is always ZNIGHT005). Third-party packages get no `ZNIGHT`
 code.
@@ -803,6 +806,18 @@ abstract class run on the concrete class providers that inherit them through `ex
 `implements`), unless a class between them redeclares the method: the most-derived declaration wins,
 with its own `@OnEvent` or none. Those providers are roots, like concrete hosts. Everything else is ZNIGHT070 (ZNIGHT005 for the
 target and the method shape). RFC 0011.
+
+### `@znight/cache`
+
+| Decorator                                       | Target                                                                                                    |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@Cacheable(cache, { key? }?)`                  | method — `cache`: a `createCache()` constant; `key`: static list of parameter paths (`'id'`, `'user.id'`) |
+| `@Cacheable({ ttl, nullish?, codec?, key? })`   | method — static; a cache of its own, named `<Class>.<method>` after the provider class                    |
+| `@CacheEvict(cache, { key? } \| { all: true })` | method — as above; without `key` nor `all`, the parameters are the key                                    |
+
+Both add a method interceptor (§6.5, `DecoratorSpec.interceptor`): they follow the rules of
+`@Intercept` for the order, the inheritance and the shape of the method, and what a cache adds to them
+is ZNIGHT090. RFC 0017, §9.11.
 
 ### `@znight/graphql`
 
@@ -1131,7 +1146,9 @@ package root:
   (`schemaVersion: 1`, `package`, `compiler`, `providers`, `edges`, `bindings`, `extensions`):
   providers with token, kind (`class` / `provides`), class identity and import route, provided type,
   heritage closure, scope, name/primary, async/dispose, lifecycle members, injection points (encoded
-  `TypeInfo` + qualifier + optional), interceptor chains with options, extension edges and
+  `TypeInfo` + qualifier + optional), interceptor chains with options (`declaredBy` on the methods a
+  provider inherits, absent otherwise; the uses of extension decorators keep no options, the
+  application generates them, §6.5), extension edges and
   `bindInjection` requests (`lazy: true` on the lazy ones, absent otherwise, so the output of a
   library without lazy edges is unchanged), the data stored by extensions and, optionally, `roots`
   (the sorted tokens
@@ -1161,11 +1178,20 @@ interface CompilerExtension<TData = unknown> {
   analyzeClass?(cls: ClassInfo, ctx: AnalyzeContext<TData>): void
   validate?(ctx: ValidateContext<TData>): void
   generate?(ctx: GenerateContext<TData>): GenNode | undefined
+  interceptorOptions?(use: InterceptorUse, ctx: GenerateContext<TData>): GenNode | undefined
 }
 interface DecoratorSpec {
   targets: ('class' | 'method' | 'property' | 'parameter' | 'constructorParameter')[]
   params: ('static' | 'value')[] // positional arguments
   rest?: 'static' | 'value' // variadic tail, e.g. @UseGuard(...guards)
+  interceptor?: Identity // the method interceptor the decorator adds, e.g. '@znight/cache#CacheableInterceptor'
+}
+interface InterceptorUse {
+  decorator: Identity
+  provider: ProviderNode // a decorated base class gives one use per provider that inherits it
+  declaredBy: Identity // the class declaring the method: the provider class, or a base class
+  method: string
+  index: number // among the uses of the same decorator on the method, in source order
 }
 ```
 
@@ -1184,6 +1210,17 @@ interface DecoratorSpec {
 - **Calls**: core checks targets and argument kinds of declared decorators (ZNIGHT005) first;
   `analyzeClass` is then called only for classes carrying at least one of the extension's
   decorators, in identity order; `validate` after binding; `generate` during emission.
+- **Interceptor decorators** (`DecoratorSpec.interceptor`, RFC 0017 §6): the identity of a method
+  interceptor, a provider or an external of a manifest. Each use of the decorator on a method takes its
+  place in the interceptor chain from the source, exactly like `@Intercept` (§4.5, §8.4: order,
+  inheritance, ZNIGHT005 for a static or `#private` method and for a class that is not a provider), and
+  the binding of the interceptor follows §4.7. The options are not read from the source: the code
+  generator calls `interceptorOptions(use, ctx)` once per provider and use, with the context of
+  `generate`, and writes the node it returns (`undefined`: no options). The metadata has the same shape
+  as for `@Intercept`. Targets other than `method` are refused when the extension is loaded
+  (ZNIGHT018). For a provider of a compiled library, the call happens while the application is
+  compiled, with the data that the library stored: an application that does not load the extension gets
+  the interceptor without options, and a ZNIGHT018 warning.
 - `ClassInfo`: `name`, `identity`, `displayName`, `file`, `relativeFile`, `location`, `exported`,
   `importRoute`/`importError`, `abstract`, `ambient`, `typeParameters`, `decorators`, **`ctor`**
   (`ConstructorInfo`: params resolved through inheritance, `declaredBy`, `visibility`, `error`;
@@ -1402,6 +1439,7 @@ Manifests of the `@znight/*` packages:
 | `@znight/websocket`     | `@znight/websocket/compiler` | `WsConnection` (request), `WsServer`, `WebSocketPlugin` (singleton) → `WebSocketPlugin`                                                  | —                                                                                              |
 | `@znight/events`        | `@znight/events/compiler`    | `EventPublisher` → `EventsPlugin` (singleton)                                                                                            | —                                                                                              |
 | `@znight/cloudflare`    | —                            | `WorkerContext` → `CloudflarePlugin` (singleton)                                                                                         | —                                                                                              |
+| `@znight/cache`         | `@znight/cache/compiler`     | `CacheManager`, `CacheableInterceptor`, `CacheEvictInterceptor` → `CachePlugin` (singleton)                                              | — (added by the extension, §6.5)                                                               |
 
 `@znight/compiler`, `@znight/testing` and `@znight/cli` have no manifest. Subpath exports:
 `@znight/http` (`/node`, `/bun`, `/fastify`, `/express`, `/hono`, `/path`, `/compiler`), `@znight/messaging`
@@ -1409,7 +1447,7 @@ Manifests of the `@znight/*` packages:
 `@znight/openapi` (`/compiler`, `/emit`, `/vite`, `/testing`; RFC 0002), `@znight/schedule`
 (`/compiler`, `/testing`; RFC 0004), `@znight/graphql` (`/compiler`, `/testing`, `/yoga`,
 `/apollo`; RFCs 0005, 0009), `@znight/events` (`/compiler`, `/testing`; RFC 0011), `@znight/websocket` (`/ws`, `/bun`,
-`/testing`, `/compiler`; RFC 0003); `@znight/compiler` has `/bun` (the preload), the CLI the `znight`
+`/testing`, `/compiler`; RFC 0003), `@znight/cache` (`/compiler`, `/testing`; RFC 0017); `@znight/compiler` has `/bun` (the preload), the CLI the `znight`
 bin and `/orphan-guard`.
 
 ## 8. Core runtime (`@znight/core`)
@@ -1644,6 +1682,7 @@ interface ZnightHooks {
   'websocket:connection': WebSocketConnectionEvent // produced by @znight/websocket (opened or closed; emitted only)
   'events:publish': EventPublishEvent // produced by @znight/events (one publication with listeners, RFC 0011)
   'events:listener': EventListenerEvent // produced by @znight/events (one listener invocation, RFC 0011)
+  'cache:call': CacheCallEvent // produced by @znight/cache (one operation on a cache, RFC 0017; emitted only)
   'error:report': ErrorReportEvent // an error turned into a failure, by the package that failed (emitted only)
 } // augmentable by third-party packages
 class Hooks {
@@ -1656,7 +1695,7 @@ class Hooks {
 }
 ```
 
-- The ten hooks and their event types live in `@znight/core`, so producers and observers share
+- The eleven hooks and their event types live in `@znight/core`, so producers and observers share
   them without depending on each other. Event shapes:
   - `HttpRequestEvent`: `method`, `path`, `route` (pattern, `undefined` when unmatched),
     `requestId`, `headers`, `context` (`HttpContext`), `startTime`, `responseHeaders` (mutable),
@@ -1700,8 +1739,12 @@ class Hooks {
   - `EventListenerEvent`: `event`, `payload`, `listener` (`Class.method`), `detached`, `startTime`,
     `error?`. One per listener invocation, inline listeners in the publisher's async context,
     detached ones in their own scope;
+  - `CacheCallEvent`: `cache` (its name), `operation` (`load` / `get` / `set` / `evict` / `clear`),
+    `outcome` (`hit` / `miss` / `shared` / `done` / `error`), `durationMs`, `loadMs?` (time spent in the
+    method, when this `load` ran it) and `error?`. Emitted only, when the operation is over. It MUST NOT
+    hold the key, which may be personal data;
   - `ErrorReportEvent`: `error` (what was thrown, not wrapped, except for `lifecycle`), `source`
-    (`http` / `messaging` / `schedule` / `graphql` / `websocket` / `events` / `lifecycle`),
+    (`http` / `messaging` / `schedule` / `graphql` / `websocket` / `events` / `cache` / `lifecycle`),
     `operation` (a name usable as a transaction name), `requestId` (`undefined` outside HTTP, GraphQL
     and WebSocket), `tags` (flat `string` / `number` / `boolean` values, keys per source below) and
     `context` (the producer's context object). See "Error reporting" below.
@@ -1744,6 +1787,7 @@ turns an error into a failure emits it, so that one listener covers every transp
 | `graphql`   | an unexpected (masked) execution error, and the `cause` of a shown `GraphQLException`, once per cause and result                                                                                                                                               | `query Shelf` (`type name?`)                                   | `operationType`, `operationName?`, `transport`, `coordinate?`, `path?`, `code?`                | `GraphQLContext`                                                           |
 | `websocket` | an unexpected failure of a handler (not a `WsException` other than `INTERNAL`, a 4xx `HttpException` or a timeout; for a mapped failure, the `WsException` of the mapper decides, the original error is reported), of `@OnConnect` or of `@OnDisconnect`       | `ChatGateway.send`                                             | `gateway`, `path`, `event?`, `handler`, `connectionId`                                         | `WsMessageContext` (the `WsConnection` for `@OnConnect` / `@OnDisconnect`) |
 | `events`    | an error of a detached listener or of `emit()` (inline errors of `publish()` reject it: its caller reports them), whatever `onError` does                                                                                                                      | `UserCreated WelcomeMail.send`                                 | `event`, `listener?`, `detached`, `mode`                                                       | the published object                                                       |
+| `cache`     | an eviction that the store lost: the method succeeded, and the old value may be served until its time to live ends                                                                                                                                             | `evict users.by-id`                                            | `cache`, `operation`, `store`                                                                  | `undefined`                                                                |
 | `lifecycle` | a failed `Application.create()` (before the rollback) or `start()`, and each failed shutdown step (before the plugins' `onDispose`)                                                                                                                            | `Application.start()`, the step label (`Plugin "db" onStop()`) | `phase` (`bootstrap` / `start` / `stop`)                                                       | `undefined`                                                                |
 
 Impl.: errors thrown outside the engine by a GraphQL driver (Yoga, Apollo Server, one of their plugins) and
@@ -1823,10 +1867,10 @@ type ParamFunctionOf<P, K> // the function member of P['resolvers'][K]
 ## 9. Feature runtime contracts
 
 Common rules: each feature plugin is created with `XxxPlugin.configure(options)`, has a fixed `name`
-(`http`, `messaging`, `config`, `observability`, `openapi`, `schedule`, `graphql`, `events`,
+(`http`, `messaging`, `config`, `observability`, `openapi`, `schedule`, `graphql`, `events`, `cache`,
 `websocket`), and provides the externals declared in its manifest (§7) during `register`.
 `HttpPlugin`, `MessagingPlugin`, `ObservabilityPlugin`, `OpenApiPlugin`, `SchedulePlugin`,
-`GraphQLPlugin`, `EventsPlugin` and `WebSocketPlugin` also accept a function of the container (§8.2); `ConfigPlugin` only takes an object, since it loads the configuration in `register`, before
+`GraphQLPlugin`, `EventsPlugin`, `CachePlugin` and `WebSocketPlugin` also accept a function of the container (§8.2); `ConfigPlugin` only takes an object, since it loads the configuration in `register`, before
 any provider exists.
 
 ### 9.1 HTTP (`@znight/http`)
@@ -3061,7 +3105,9 @@ with `logging.websocket.messages`. It also wraps `events:publish` and `events:li
 per listener (detached listeners start inside the publication span: children of it), the metrics
 `znight_events_published_total{event}` and
 `znight_event_listener_duration_seconds{event, listener, detached, outcome}`, and a `debug` entry
-`event published` per publication (`tracing.events`, `metrics.events`, `logging.events`). A run vetoed by a
+`event published` per publication (`tracing.events`, `metrics.events`, `logging.events`). It listens to
+`cache:call` (RFC 0017 §4.9) for the metrics `cache_calls_total{cache, operation, outcome}` and
+`cache_load_duration_seconds{cache}` (`metrics.cache`; no span nor log). A run vetoed by a
 `schedule:run` wrapper (§8.3) is `skipped` wherever that wrapper sits relative to the plugin's own:
 a `job skipped` entry at `warn` without `durationMs` nor `err`, counted `skipped` but neither timed
 nor recorded as a success (`last success` keeps aging, so a staleness alert keeps firing), and, when
@@ -3074,8 +3120,8 @@ Each part can be turned off: `metrics: false`, `tracing: false`, `logging.reques
 registered (a registered `http:request` wrapper costs every request, see the fast lane of §9.1): with
 object options, `register` registers only the needed hooks; options given as a function are not
 known yet, so every hook is registered (keeping its position among plugins) and those of disabled
-parts are removed in `onBootstrap`. `@znight/schedule`, `@znight/graphql`, `@znight/websocket` and
-`@znight/events` are not dependencies: the hook events are typed by core (§8.3).
+parts are removed in `onBootstrap`. `@znight/schedule`, `@znight/graphql`, `@znight/websocket`,
+`@znight/events` and `@znight/cache` are not dependencies: the hook events are typed by core (§8.3).
 `onStart`/`onStop` start and stop the `/metrics` server (`node:http`, default port 9464, only when
 metrics are enabled; `metrics.server: false` disables it); `onDispose` removes the wrappers, closes
 the server, flushes the tracer provider and the logger, then switches the logger to flushing every
@@ -4140,6 +4186,76 @@ which it imports types (their plugins are found with `app.getPlugin()`).
 - `createWorker()` throws ZNIGHT080 without either plugin, when the adapter has no `fetch`, and when an
   interval or a timeout is not `disabled`: no timer runs between two requests. The hints of these
   errors are part of their message, the only thing that Cloudflare prints when a Worker fails to load.
+
+### 9.11 Cache (`@znight/cache`)
+
+RFC 0017. A cache is a constant declared with `createCache<K, V>(name, { ttl, nullish?, codec? })`: `K` is
+its key, a tuple, and `V` the type of its values. The compiler extension (`@znight/cache/compiler`) owns
+`#Cacheable` and `#CacheEvict`, which add `CacheableInterceptor` and `CacheEvictInterceptor` (§6.5), and
+generates their options:
+
+```ts
+interceptors: {
+  ['save']: {
+    async: true,
+    chain: [{ dep: 2, options: { ['cache']: UserById, ['key']: (a: Parameters<UserService['save']>) => [a[0]['id']] } }],
+  },
+}
+```
+
+- `key` reads the elements of the key from the arguments; it is absent for `{ all: true }`. A parameter with a static default value gets it (`a[0] === undefined ? 20 : a[0]`): an
+  interceptor sees the arguments before the defaults. The parameter of the function is typed `any[]`
+  when `Parameters<...>` cannot name the method (generic or overloaded method, generic class).
+- `@Cacheable({ ttl })` generates a constant of the module, `createCache('<Class>.<method>', ...)`, where
+  the class is the provider: two subclasses of a cached base class have two caches.
+- `metadata.extensions.cache` is `{ caches: CacheRef[] }`: the exported `createCache()` constants and
+  the caches above, sorted by name. It is absent without cache, so an application that has none
+  generates the same module as before.
+
+**Validation** (ZNIGHT090, §4.8). The types of the decorators refuse a method whose parameters or result
+do not agree with the cache; the extension checks what types cannot say, through type shapes with
+`members: 'instance'` for the keys and `types.assignable()`. It reports only what is certainly wrong: a
+type it cannot read (no annotation, `any`, `unknown`) is accepted. A class reaches a request when its
+scope is `request`, or through transient providers. Eviction of a cache that nothing fills is a
+warning, left out in library mode and when a provider injects `CacheManager`. **Impl.** Constants of
+compiled libraries, and constants that are not exported, are used by `CacheManager` without being in the
+metadata: they are registered at the first use, and `caches` overrides cannot name them.
+
+**Runtime** (`CachePlugin`, name `cache`, options `store` (`memoryCacheStore()`), `prefix`, `timeout`
+(`'500ms'`, at most 10 s) and `caches`, `{ [name]: { ttl?, enabled? } }`):
+
+- `register` supplies `CacheManager` and both interceptors. `onBootstrap` validates the options and
+  registers the caches. Before it, a cached method runs without cache, and an eviction is kept, then done
+  in `onBootstrap`. `onDispose` closes the store; the methods then run without cache.
+- **Keys.** An element is a string, a number, a boolean, a bigint, a `Date`, `null`, `undefined`, or an
+  array or a plain object of them; anything else is ZNIGHT090. The encoding keeps types apart, sorts the
+  properties of objects, and leaves out `undefined` properties and trailing `undefined` elements. Above 200
+  characters it is replaced by its SHA-256. The key in the store is `<prefix><name>:<encoded key>`.
+- **Load (normative).** A call joins the load in flight for its key; else it reads the store, and on a
+  miss runs the method in a **new request scope** (`container.runInScope()`, §8.1), then writes the
+  value. An error reaches every caller that joined, and nothing is written. A load that asks for its own
+  key runs the method instead of waiting for itself. On Cloudflare Workers, loads MUST NOT be shared
+  between callers: a promise belongs to one request there.
+- **Eviction (normative).** `@CacheEvict` evicts once the method succeeded, and before its result is
+  returned; the key is read at that time. A value whose load started before the eviction MUST NOT be
+  served to a call that starts after it in the same process, nor stay in the store: the engine forgets
+  the load in flight, and the store refuses the write (below).
+- **Store contract.** `read(key, groups)` returns `{ hit, value?, token }`; `write(key, { value, ttlMs,
+  token, groups })` MUST be refused (`false`) when the key was written or evicted, or one of its groups
+  invalidated, since the read that gave the token, even if that eviction removed nothing; `evict(key,
+  groups)`; `invalidate(group)` makes every entry of a group a miss; `close?()`. Results may be
+  synchronous. A store MUST remember an eviction for `EVICTION_MEMORY_MS` (one minute); the engine never
+  writes the value of a longer load. `format` is `'reference'` (the values themselves) or `'string'` (the
+  text of the codec; a cache without `codec` is then ZNIGHT090 at boot). `@znight/cache/testing` exports
+  `cacheStoreScenarios`, the conformance suite of a store.
+- `memoryCacheStore({ maxEntries? })` keeps references, `maxEntries` (1 000) per cache, the least
+  recently used leaving first. It belongs to one process: an eviction does not reach another instance.
+- **Failures (normative).** A store that throws, rejects or exceeds `timeout` never makes a method
+  fail: a read is a miss that writes nothing, a failed write is ignored, and a failed eviction is
+  logged at `error` and sent to `error:report` (source `cache`), since the old value stays until its time
+  to live ends. One warning per outage, not per call.
+- `CacheManager` (`get`, `getOrLoad`, `set`, `evict`, `clear`) works on the same entries, loads in flight
+  and options as the decorators.
 
 ## 10. Testing (`@znight/testing`)
 

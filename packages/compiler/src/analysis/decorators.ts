@@ -11,7 +11,6 @@ import type { Decorator, Expression, Function as FunctionNode, VariableDeclarato
 import type { CompilerExtension, DecoratorInfo, DecoratorSpec, DecoratorTarget } from '../extensions/api.ts'
 import type {
   Declaration,
-  InterceptorDeclaration,
   Location,
   Project,
   ScopeRef,
@@ -42,8 +41,11 @@ export interface CatalogEntry {
   /** `'core'`, `'manifest'` or an extension name. */
   readonly owner: string
   readonly spec: DecoratorSpec
-  /** Manifest interceptor decorators: the interceptor they apply. */
-  readonly interceptor: InterceptorDeclaration | undefined
+  /**
+   * Identity of the interceptor the decorator adds to the method: declared by the manifest
+   * (`@Logged`) or by the specification of an extension (`DecoratorSpec.interceptor`).
+   */
+  readonly interceptor: string | undefined
 }
 
 /** Known decorator identities. */
@@ -74,7 +76,7 @@ export class DecoratorCatalog {
           })
           continue
         }
-        this.#entries.set(identity, { identity, owner: extension.name, spec, interceptor: undefined })
+        this.#entries.set(identity, { identity, owner: extension.name, spec, interceptor: spec.interceptor })
       }
     }
   }
@@ -93,7 +95,14 @@ export class DecoratorCatalog {
       const interceptor = identity.startsWith('globalThis#')
         ? undefined
         : this.#manifests.interceptorOf(identity, declaringFile)
-      cached = interceptor ? { identity, owner: MANIFEST_OWNER, spec: INTERCEPTOR_DECORATOR_SPEC, interceptor } : null
+      cached = interceptor
+        ? {
+            identity,
+            owner: MANIFEST_OWNER,
+            spec: INTERCEPTOR_DECORATOR_SPEC,
+            interceptor: interceptor.interceptorIdentity,
+          }
+        : null
       this.#interceptors.set(identity, cached)
     }
     return cached ?? undefined

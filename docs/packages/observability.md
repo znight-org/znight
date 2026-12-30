@@ -205,6 +205,14 @@ and [`@znight/events`](/packages/events) too. Every part is on by default, with 
 - **Metrics**: `znight_events_published_total{event}` and
   `znight_event_listener_duration_seconds{event, listener, detached, outcome}`.
 
+### Caches {#caches}
+
+[`@znight/cache`](/packages/cache) has metrics only (`metrics.cache`):
+
+- `cache_calls_total{cache, operation, outcome}`. `outcome` is `hit`, `miss`, `shared` (the call joined another one),
+  `done` or `error` (the store failed).
+- `cache_load_duration_seconds{cache}`: the time spent in the cached method, when it ran.
+
 The [package README](../../packages/observability/README.md) lists every attribute, label and option.
 
 ## Interceptor decorators

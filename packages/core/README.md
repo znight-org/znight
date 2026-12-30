@@ -388,6 +388,7 @@ without depending on each other:
 | `websocket:connection` | `WebSocketConnectionEvent` | `@znight/websocket`, a connection opened or closed (emitted only)            |
 | `events:publish`       | `EventPublishEvent`        | `@znight/events` (RFC 0011), one publication with at least one listener      |
 | `events:listener`      | `EventListenerEvent`       | `@znight/events`, one listener invocation, inline or detached                |
+| `cache:call`           | `CacheCallEvent`           | `@znight/cache` (RFC 0017), one operation on a cache (emitted only)          |
 | `error:report`         | `ErrorReportEvent`         | every package above and core, one error turned into a failure (emitted only) |
 
 `ScheduledRunEvent` carries `job`, `kind` (`cron` / `interval` / `timeout`), `host`, `method`,
@@ -492,5 +493,6 @@ belong to the core, the compiler and the features of the first release (`ZNIGHT0
 route decision, is reported by `@znight/http`). From `ZNIGHT030`, each package owns a block of ten:
 `ZNIGHT030`–`039` `@znight/openapi`, `ZNIGHT040`–`049` `@znight/schedule`, `ZNIGHT050`–`059`
 `@znight/websocket` (RFC 0003), `ZNIGHT060`–`069` `@znight/graphql` (RFC 0005, RFC 0007),
-`ZNIGHT070`–`079` `@znight/events` (RFC 0011), `ZNIGHT080`–`089` `@znight/cloudflare` (RFC 0016).
+`ZNIGHT070`–`079` `@znight/events` (RFC 0011), `ZNIGHT080`–`089` `@znight/cloudflare` (RFC 0016),
+`ZNIGHT090`–`099` `@znight/cache` (RFC 0017).
 Inside a block, codes are allocated in order; third-party packages get no `ZNIGHT` code.

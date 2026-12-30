@@ -44,7 +44,7 @@ export interface ObservabilityPluginInstance extends Plugin {
  * - `register`: provides `Logger`, `Tracer`, `MetricsRegistry` and the `@Logged` / `@Traced` /
  *   `@Metric` interceptors, wraps the `http:request`, `messaging:message`, `schedule:run`,
  *   `graphql:operation`, `websocket:message` and `events:*` hooks (spans → metrics → logs) and `messaging:publish` (producer spans),
- *   listens to `schedule:run` (run counters) and routes the framework logs through the logger; a
+ *   listens to `schedule:run` (run counters) and `cache:call` (cache metrics) and routes the framework logs through the logger; a
  *   hook whose features are all disabled is not registered (options given as a function: removed in
  *   `onBootstrap`, once they are evaluated); once the logger exists, `getLogger()` loggers write
  *   through it;
@@ -188,6 +188,11 @@ class ObservabilityPluginImpl implements ObservabilityPluginInstance {
         return wrapper === undefined ? next() : wrapper(event, next)
       }),
     )
+    this.#hook('cache', () =>
+      hooks.on('cache:call', event => {
+        this.#kit?.cache?.(event)
+      }),
+    )
     this.#hook('websocketListener', () =>
       hooks.on('websocket:connection', event => {
         this.#kit?.websocketListener?.(event)
@@ -266,6 +271,7 @@ type HookedFeature =
   | 'websocketListener'
   | 'events'
   | 'eventListener'
+  | 'cache'
 
 /**
  * A runtime definition returning an object owned by the plugin. Transient: created on injection

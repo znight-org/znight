@@ -1,5 +1,5 @@
 ---
-description: What is planned for Znight without a date (a cache package, a build-time check of Cron Triggers, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
+description: What is planned for Znight without a date (a Redis store for the cache, a build-time check of Cron Triggers, Service Bus sessions), what is considered, what is deliberately not planned, and what each release brought, from 0.1 to 0.9.
 ---
 
 # Roadmap
@@ -12,11 +12,11 @@ they are implemented.
 
 ## Planned, without a date {#planned}
 
-### `@znight/cache`
+### Redis for `@znight/cache` {#znight-cache}
 
-A cache package: method results cached in shared stores, built on the interceptors. Its design is
-proposed in [RFC 0017](../rfcs/0017-cache.md), not accepted yet.
-Until then, use the [cache recipe](/guide/aop#cache). Its `CacheStore` interface lets you plug Redis in.
+[`@znight/cache`](/packages/cache) keeps the results of your methods in the memory of each process. Next, a Redis store,
+so that every instance shares the entries and the evictions, and a codec for the values that JSON loses
+([RFC 0017](../rfcs/0017-cache.md), milestone 2). Until then, you can write a [store of your own](/packages/cache#stores).
 
 ### Cron Triggers checked at build time {#znight-cloudflare}
 
@@ -85,6 +85,9 @@ to your tests.
 
 0.9.4 adds the [Apollo Server driver](/guide/graphql#apollo): `@znight/graphql/apollo` serves your GraphQL schema with
 Apollo Server 6, on every adapter ([RFC 0009](../rfcs/0009-graphql-drivers.md)).
+
+0.9.5 adds [method caching](/guide/caching): `@znight/cache` keeps the results of your methods, with keys checked at
+build time ([RFC 0017](../rfcs/0017-cache.md)).
 
 ### 0.8: more brokers, more secret stores {#v0-8}
 
@@ -180,3 +183,4 @@ The design documents live in [`rfcs/`](../rfcs/README.md).
 | [0014](../rfcs/0014-messaging-drivers.md)           | Messaging drivers (`@znight/messaging`)   | Implemented (0.8.0), Service Bus sessions planned |
 | [0015](../rfcs/0015-bootstrap-api.md)               | Generated application entry               | Implemented (0.9.0)                               |
 | [0016](../rfcs/0016-cloudflare-workers.md)          | Cloudflare Workers (`@znight/cloudflare`) | Milestones 1 and 2 implemented, 3 planned         |
+| [0017](../rfcs/0017-cache.md)                       | Method caching (`@znight/cache`)          | Milestone 1 implemented, 2 planned                |

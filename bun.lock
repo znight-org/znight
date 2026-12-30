@@ -408,6 +408,23 @@
         "vite": "catalog:",
       },
     },
+    "packages/cache": {
+      "name": "@znight/cache",
+      "version": "0.9.4",
+      "dependencies": {
+        "@znight/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@znight/compiler": "workspace:*",
+        "@znight/testing": "workspace:*",
+      },
+      "peerDependencies": {
+        "@znight/compiler": "workspace:^",
+      },
+      "optionalPeers": [
+        "@znight/compiler",
+      ],
+    },
     "packages/cli": {
       "name": "@znight/cli",
       "version": "0.9.4",
@@ -1683,6 +1700,8 @@
     "@znight-examples/users-api": ["@znight-examples/users-api@workspace:examples/monorepo/services/users-api"],
 
     "@znight-examples/worker": ["@znight-examples/worker@workspace:examples/worker"],
+
+    "@znight/cache": ["@znight/cache@workspace:packages/cache"],
 
     "@znight/cli": ["@znight/cli@workspace:packages/cli"],
 

@@ -292,6 +292,7 @@ function wireInterceptors(
   return draft.interceptors.map(intercepted => ({
     method: intercepted.method.name,
     async: intercepted.method.async,
+    declaredBy: intercepted.declaredBy,
     chain: intercepted.chain.map(link => {
       let dep = indexes.get(link.token)
       if (dep === undefined) {

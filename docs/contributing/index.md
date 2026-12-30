@@ -70,6 +70,7 @@ znight/
 │  ├─ graphql/        # decorators, compiler extension (code-first, schema-first), GraphQLPlugin, engine, Yoga driver
 │  ├─ websocket/      # decorators, compiler extension, WebSocketPlugin, ws and Bun transports
 │  ├─ events/         # @OnEvent, compiler extension, EventsPlugin, EventPublisher
+│  ├─ cache/          # createCache, @Cacheable, @CacheEvict, compiler extension, CachePlugin, memory store
 │  ├─ config/         # decorators, compiler extension, ConfigPlugin, loaders
 │  ├─ observability/  # logger (pino), metrics (prom-client), tracing (OpenTelemetry)
 │  ├─ testing/        # TestBed, TestApp, mock helpers
