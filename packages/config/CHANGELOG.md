@@ -1,5 +1,13 @@
 # @znight/config
 
+## 0.9.5
+
+### Patch Changes
+
+- Updated dependencies [0a60a55]
+  - @znight/core@0.9.5
+  - @znight/compiler@0.9.5
+
 ## 0.9.4
 
 ### Patch Changes
